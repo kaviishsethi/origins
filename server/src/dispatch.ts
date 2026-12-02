@@ -121,6 +121,12 @@ export function fitTweet(text: string, max = TWEET_MAX): string {
 
 const r0 = (v: number): string => `${Math.round(v)}%`;
 
+/** End a sentence with exactly one period (keeps '?', '!' and '…'). */
+export function endSentence(text: string): string {
+  const t = text.trimEnd();
+  return /[.!?…]$/.test(t) ? t : `${t}.`;
+}
+
 /** Pure: the whole dispatch from already-computed inputs. Same inputs, same words. */
 export function buildFieldDispatch(
   world: WorldData,
@@ -152,13 +158,17 @@ export function buildFieldDispatch(
         : `Solana is in its ${eraName} chapter`;
 
   const eraBullet = era
-    ? `Chapter: Solana is in the ${era.earthEra} chapter (${era.regime}) since ${era.startDate}. ${era.triggerReason}`
+    ? endSentence(`Chapter: Solana is in the ${era.earthEra} chapter (${era.regime}) since ${era.startDate}. ${era.triggerReason}`)
     : 'Chapter: no chapter detected.';
+  // Names each rate's venue so "X% and Y%" is never ambiguous: top-ranked first, bottom-ranked second.
+  const aliveToday = hi && lo && hi !== lo ? `${r0(hi.todayRatePct)} (${hi.name}) and ${r0(lo.todayRatePct)} (${lo.name}) are alive today.` : '';
 
   const survivalBullet =
     hi && lo
       ? `Launchpads: ${venue(hi)} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} pools trading to day 30 (±${hi.day30MarginPct} pts); ` +
-        `${venue(lo)} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts). Cohort launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}.`
+        `${venue(lo)} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts); ` +
+        (aliveToday ? `${aliveToday} ` : '') +
+        `Cohort launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}.`
       : 'Launchpads: no pools could be sampled this week.';
 
   const sectorBullet = mover
@@ -189,8 +199,7 @@ export function buildFieldDispatch(
       (era ? ` in the ${era.earthEra} chapter (${era.regime}).` : '.'),
     hi && lo && hi !== lo
       ? `Across ${lab.totalSampledPools} Solana pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo} on ${ranked.length} venues, ` +
-        `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ` +
-        `${r0(lo.todayRatePct)} and ${r0(hi.todayRatePct)} are alive today.`
+        `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ${aliveToday}`
       : '',
     mover ? `${mover.name} had the largest organic 24 h move of the tracked sectors (${signedPct(mover.change24hPct)}).` : '',
   ]

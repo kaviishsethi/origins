@@ -278,7 +278,11 @@ test('field dispatch is deterministic and only restates computed numbers', () =>
   assert.equal(a.headline, '45% of Orca launches still trade at day 30; Pump.fun: 3%');
   assert.equal(a.bullets.length, 4);
   assert.match(a.bullets[0], /^Chapter: Solana is in the Ice age chapter \(Long winter\) since 2026-02-01\. SOL closed 52%/);
+  assert.match(a.bullets[0], /\.$/);
+  assert.doesNotMatch(a.bullets[0], /\.\.$/);
   assert.match(a.bullets[1], /Orca's Deep Lagoon kept 45% of 60 pools trading to day 30 \(±12\.6 pts\)/);
+  assert.match(a.bullets[1], /30% \(Orca\) and 2% \(Pump\.fun\) are alive today\. Cohort launched /);
+  assert.match(a.summaryParagraph, /; 30% \(Orca\) and 2% \(Pump\.fun\) are alive today\./);
   assert.match(a.bullets[2], /^Sectors: AI Agents moved −6\.0% in 24 h to \$3\.0B market cap/);
   assert.match(a.bullets[3], /^Baseline: this is the lab's first weekly snapshot \(300 pools across 5 venues\)/);
   assert.match(a.summaryParagraph, /^SOL trades at \$142\.50 \(−2\.3% in 24 h\) in the Ice age chapter/);
@@ -314,10 +318,12 @@ test('Ice age copy and the dispatch call $262.09 the peak daily close, never the
   const stats = { days: 400, value: 316, peakPrice: 262.09, lowPrice: 100, extended: false, openEnded: false, toLow: false };
   const reason = ice.reason(ERA_THRESHOLDS, stats);
   assert.equal(reason, '316 days below 50% of its $262.09 peak daily close');
+  // A reason without a full stop still gives bullet 1 a clean ending.
   assert.doesNotMatch(ice.rule(ERA_THRESHOLDS), /all-time high/i);
   const world = worldFixture();
   (world.eras[0] as { triggerReason: string }).triggerReason = reason;
   const d = buildFieldDispatch(world, labFixture(), [], NOW);
+  assert.ok(d.bullets[0].endsWith('$262.09 peak daily close.'), d.bullets[0]);
   for (const text of [d.bullets[0], d.xThread[1]]) {
     assert.ok(text.includes('$262.09 peak daily close'), text);
     assert.doesNotMatch(text, /all-time high/i, text);

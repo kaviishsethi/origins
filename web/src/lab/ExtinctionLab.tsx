@@ -157,11 +157,11 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
       </div>
       {iris && (
         // The camera dive: a feathered glow of the destination's sky blooms from the island while two
-        // cloud wisps part outward past the edges; on arrival the glow thins away over the new layer.
+        // flat cumulus banks part outward past the edges; on arrival the glow thins away over the new layer.
         <div className={`lab-iris is-${iris.kind} ${leaving ? 'is-closing' : 'is-opening'}`} style={motionStyle(iris)} aria-hidden>
           <i className="lab-iris-glow" />
-          <i className="lab-iris-cloud is-a" />
-          <i className="lab-iris-cloud is-b" />
+          <DiveCloud side="a" />
+          <DiveCloud side="b" />
         </div>
       )}
 
@@ -197,5 +197,22 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
         </LabDrawer>
       )}
     </div>
+  );
+}
+
+// One cumulus silhouette (flat bottom, five bumps), drawn three times: a biome-tinted shadow shelf, the
+// flat body lifted off it, and an inset highlight. A smaller bank sits behind for depth. No blur, no strokes.
+const CLOUD = 'M20,92 A22,22 0 0 1 34,52 A30,30 0 0 1 86,34 A40,40 0 0 1 160,30 A28,28 0 0 1 206,52 A22,22 0 0 1 222,92 Z';
+
+function DiveCloud({ side }: { side: 'a' | 'b' }) {
+  return (
+    <svg className={`lab-iris-cloud is-${side}`} viewBox="0 0 240 110" preserveAspectRatio="xMidYMid meet">
+      <g transform="translate(118 -6) scale(0.55)">
+        <path className="lab-cloud-far" d={CLOUD} />
+      </g>
+      <path className="lab-cloud-shelf" d={CLOUD} transform="translate(0 6)" />
+      <path className="lab-cloud-body" d={CLOUD} transform="translate(0 -6)" />
+      <path className="lab-cloud-hi" d={CLOUD} transform="translate(46 4) scale(0.62)" />
+    </svg>
   );
 }

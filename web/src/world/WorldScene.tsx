@@ -44,6 +44,7 @@ import {
   BANDS,
   DAY_MS,
   DEEP_STRATA,
+  FOCUS_FRAC,
   PARALLAX,
   STRATA_OFFSETS,
   buildViewport,
@@ -188,16 +189,43 @@ const PUSH_IN = 1.045;
 const PUSH_ORIGIN = { x: 0.6, y: 0.62 } as const;
 /** $TICKER pills and price tags keep this far (CSS px) inside the visible frame's sides. */
 const PILL_INSET_PX = { desktop: 68, portrait: 24 } as const;
+/**
+ * Where an impact lands: scene px ahead of the gecko (already × sc), never on its head and inside the
+ * visible frame (a phone's cropped sides, the living push-in). The one source of truth for both the
+ * meteor and crater here and the cast clearance in SolanaLife, so a creature never stands in the crater.
+ */
+export function impactLeadPx(o: { desktop: boolean; boxW: number; boxH: number; focusFrac?: number; geckoScale: number; reducedMotion?: boolean }): number {
+  const W = o.desktop ? 1600 : 900;
+  const H = o.desktop ? 900 : 1600;
+  const sc = o.desktop ? 1 : 1.3;
+  const cw = o.boxW || W;
+  const fit = Math.max(cw / W, (o.boxH || H) / H);
+  const ox = (cw - W * fit) / 2;
+  const crop = o.reducedMotion ? 0 : 1 - 1 / PUSH_IN;
+  const visR = (cw - (1 - PUSH_ORIGIN.x) * cw * crop - ox) / fit;
+  const focusX = W * (o.focusFrac ?? (o.desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait));
+  return Math.max(Math.min(IMPACT_LEAD_PX * sc, visR - 60 * sc - focusX), GECKO_BOUNDS.right * o.geckoScale + 70 * sc);
+}
+/** The same lead in world days at a held span. */
+export const impactLeadDays = (leadPx: number, spanDays: number, desktop: boolean) => (leadPx * spanDays) / (desktop ? 1600 : 900);
+/** The crater's half-width (scene px × sc, out to its burnt lip at full bloom): the cast keeps clear of it. */
+export const CRATER_HALF_PX = 174;
+
 /** Foreground framing props live only in the outer 22% of the visible frame on each side. */
 const FORE_EDGE = 0.22;
 /** The summit crane: the ground eases down this far (scene px × sc) so the camera rises. */
 const SUMMIT_CRANE_PX = 95;
 /** The smallest on-screen (CSS px) size of any in-scene label: $TICKER pills and the price ruler. */
 const MIN_TYPE_PX = 11.5;
-/** The meteor's entry glint sits at least this far (CSS px) inside the visible top / right edge. */
+/** The meteor's entry glint sits at least this far (CSS px) inside the visible frame edge it enters by. */
 const METEOR_ENTRY_INSET_PX = 28;
-/** The ideal approach angle (deg, motion direction): from the upper right, Kurzgesagt-steep. */
-const METEOR_ANGLE = 122;
+/**
+ * The ideal approach angle (deg, motion direction): from the upper right, Kurzgesagt-steep, in a
+ * landscape frame; a clean ~62° diagonal from the upper left in a portrait one (never a near-vertical
+ * drop hugging the right edge), held to a 52–72° band there.
+ */
+const METEOR_ANGLE = { desktop: 122, portrait: 62 } as const;
+const METEOR_BAND = { desktop: [60, 150], portrait: [52, 72] } as const;
 /** Resting hatch shells fade out over this many days of camera travel away from the hatch. */
 const SHELL_FADE_DAYS = 26;
 
@@ -764,34 +792,108 @@ export function WorldScene(props: WorldSceneProps) {
   // The meteor lands ahead of the gecko on the ground, never on its head, and inside the visible frame
   // (a phone crops its sides). Held in world time (days at the current zoom), so a cooled crater stays
   // put when the walk comes back.
-  const impactLeadPx = Math.max(Math.min(IMPACT_LEAD_PX * sc, vis.r - 60 * sc - vp.focusX), (GECKO_BOUNDS.right * gScale) + 70 * sc);
-  const impactLeadMs = impactLeadPx / vp.pxPerMs;
+  const leadPx = impactLeadPx({ desktop, boxW: cw, boxH: ch, focusFrac, geckoScale: gScale, reducedMotion });
+  const impactLeadMs = leadPx / vp.pxPerMs;
   const impactX = impactP >= 0 ? xAtTs(effect!.ts + impactLeadMs) : null;
   const flagTs = showAthFlag && athTs !== null && eraMoments.some((m) => m.ts === athTs) && (effect?.kind === 'summit' && effect.ts === athTs ? summitP >= 0.25 : focusTs >= athTs) ? athTs : null;
+  // ---- SOL price ruler: faint log-price reference lines, frosted ink tags at the right margin -----
+  // Laid out first: the tags are hard obstacles for the cast and their $TICKER pills.
+  const rulerLines: ReactNode[] = [];
+  const rulerTags: ReactNode[] = [];
+  const rulerBoxes: PillRect[] = [];
+  for (const p of showPriceRuler ? PRICE_TICKS : []) {
+    const lp = Math.log(p);
+    if (lp < vp.lo || lp > vp.hi) continue; // priceToY clamps, so an off-range price would pile up
+    const y = vp.yForPrice(p);
+    if (y < yTop - 30 || y > yBot + 10) continue;
+    const label = `$${p}`;
+    const fs = typeAtLeast(12 * sc);
+    const ph = fs * (20 / 12);
+    const pw = pillWidth(label, fs, fs * (8 / 12));
+    // Inside the visible frame (a phone's cropped sides, the push-in), never clipped at the edge.
+    const px = safeR - pw;
+    rulerBoxes.push({ x: px, y: y - ph / 2, w: pw, h: ph });
+    rulerLines.push(
+      <line key={p} x1={0} x2={f1(px - 8 * sc)} y1={f1(y)} y2={f1(y)} stroke="#fff" opacity="0.11" strokeWidth={1.5 * sc} strokeDasharray="4 8" />,
+    );
+    // A frosted dark-ink pill at full strength: ≥8:1 even over Today's white fog and the Ice-age snow.
+    rulerTags.push(
+      <g key={p}>
+        <rect x={f1(px)} y={f1(y - ph / 2)} width={f1(pw)} height={f1(ph)} rx={f1(ph / 2)} fill={INK_PILL} fillOpacity="0.78" />
+        <text
+          x={f1(px + pw / 2)}
+          y={f1(y)}
+          dy="0.35em"
+          textAnchor="middle"
+          fill="#f4f3ff"
+          fontFamily={PILL_FONT}
+          fontWeight={600}
+          fontSize={f1(fs)}
+          style={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          {label}
+        </text>
+      </g>,
+    );
+  }
+  const hitsRuler = (r: PillRect, pad: number) => rulerBoxes.some((o) => overlaps(r, o, pad));
+
+  // Craters (live or cooled) of this chapter: no ground creature stands in one.
+  const craterZones: Array<[number, number]> = [];
+  for (const m of eraMoments) {
+    if (m.kind !== 'impact' || !(effect && effect.ts === m.ts ? impactP >= 0 : focusTs > m.ts)) continue;
+    const cx = xAtTs(m.ts + impactLeadMs);
+    craterZones.push([cx - CRATER_HALF_PX * sc, cx + CRATER_HALF_PX * sc]);
+  }
+
   const groundCast: ReactNode[] = [];
   const midCast: ReactNode[] = [];
   const tickerPills: Array<{ id: string; text: string; x: number; top: number; bottom: number; ground: boolean }> = [];
+  const castRects: PillRect[] = [];
+  // Holding still, a creature blocked where it stands steps into the nearest open ground instead of
+  // vanishing (so a chapter with living tokens never shows an empty frame); mid-glide it just fades.
+  const holding = Math.abs(scrollVelocity) < 1e-3;
+  const NUDGE_STEPS = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((k) => k * 40 * sc);
   for (const c of creatures ?? []) {
     if (!inEra(c.eraId)) continue;
     const mid = c.depthPlane === 'mid' || c.depthPlane === 'far';
     const factor = mid ? PARALLAX.mid : 1;
-    const x = mid ? layerXAtTs(vp, c.ts, factor) : xAtTs(c.ts);
-    if (x < -VISIBLE_MARGIN || x > W + VISIBLE_MARGIN) continue;
-    const groundY = mid ? parallaxRidgeY(vp, x, BANDS.mid) + 8 * sc : yAtTs(c.ts);
-    let y = mid ? groundY : groundY - (c.dy ?? 0) * sc;
+    const x0 = mid ? layerXAtTs(vp, c.ts, factor) : xAtTs(c.ts);
+    if (x0 < -VISIBLE_MARGIN || x0 > W + VISIBLE_MARGIN) continue;
     const ext = creatureExtent(c.name);
     const s = c.scale * sc;
-    const left = x + (c.flipX ? -ext.right : ext.left) * s;
-    const w = (ext.right - ext.left) * s;
-    const rectAt = (yy: number): PillRect => ({ x: left, y: yy + ext.top * s, w, h: (ext.bottom - ext.top) * s });
-    for (const o of obstacles) {
-      if (y < groundY && overlaps(rectAt(y), o, 0)) y = Math.min(groundY, o.y + o.h - ext.top * s);
-    }
-    const r = rectAt(y);
-    const hidden =
+    const layout = (x: number) => {
+      const groundY = mid ? parallaxRidgeY(vp, x, BANDS.mid) + 8 * sc : yAtTs(tsAtX(x));
+      let y = mid ? groundY : groundY - (c.dy ?? 0) * sc;
+      const left = x + (c.flipX ? -ext.right : ext.left) * s;
+      const w = (ext.right - ext.left) * s;
+      const rectAt = (yy: number): PillRect => ({ x: left, y: yy + ext.top * s, w, h: (ext.bottom - ext.top) * s });
+      for (const o of obstacles) {
+        if (y < groundY && overlaps(rectAt(y), o, 0)) y = Math.min(groundY, o.y + o.h - ext.top * s);
+      }
+      return { x, y, r: rectAt(y) };
+    };
+    const blocked = (r: PillRect) =>
       hitsHud(r) ||
+      hitsRuler(r, 6 * sc) ||
       (geckoBox !== null && overlaps(r, geckoBox, (mid ? 40 : 0) * sc)) ||
-      (mid && flagTs !== null && overlaps(r, flagBox(flagTs), 20 * sc));
+      (mid && flagTs !== null && overlaps(r, flagBox(flagTs), 20 * sc)) ||
+      (!mid && craterZones.some(([l, rr]) => r.x < rr && r.x + r.w > l));
+    let at = layout(x0);
+    let hidden = blocked(at.r);
+    if (hidden && holding) {
+      for (const d of NUDGE_STEPS) {
+        const x = x0 + d;
+        if (x < vis.l + 40 * sc || x > vis.r - 40 * sc) continue;
+        const cand = layout(x);
+        if (blocked(cand.r) || castRects.some((o) => overlaps(cand.r, o, 12 * sc))) continue;
+        at = cand;
+        hidden = false;
+        break;
+      }
+    }
+    const { x, y, r } = at;
+    if (!hidden) castRects.push(r);
     const el = (
       <g
         key={c.id}
@@ -875,11 +977,12 @@ export function WorldScene(props: WorldSceneProps) {
     }
   }
 
-  // Impact: meteor streak from the upper right → blinding white-orange flash → shockwave ring, dust
+  // Impact: meteor streak (upper right in landscape, upper left in portrait) → blinding white-orange flash → shockwave ring, dust
   // and camera shake → a smoldering crater (the shake is the one-shot above).
   //
-  // Where the streak breaks into the sky: a point 28px inside the visible top or right edge whose
-  // approach is closest to the ideal 122°, never inside (or with its upper streak behind) the HUD chrome.
+  // Where the streak breaks into the sky: a point 28px inside the visible top edge (or the right edge
+  // in a landscape frame, the left in a portrait one) whose approach is closest to the ideal angle,
+  // never inside (or with its upper streak behind) the HUD chrome.
   const sky: PillRect[] = (skyObstacles ?? []).map((o) => {
     const pad = 18;
     const x0 = sceneX(o.x - pad);
@@ -890,10 +993,13 @@ export function WorldScene(props: WorldSceneProps) {
   const meteorEntry = (ix: number, iy: number): { ex: number; ey: number; ang: number } => {
     const inset = METEOR_ENTRY_INSET_PX / fit;
     const top = vis.t + inset;
+    const left = vis.l + inset;
     const right = vis.r - inset;
+    const ideal = desktop ? METEOR_ANGLE.desktop : METEOR_ANGLE.portrait;
+    const [angLo, angHi] = desktop ? METEOR_BAND.desktop : METEOR_BAND.portrait;
     const cands: Array<[number, number]> = [];
-    for (let k = 0; k <= 24; k++) cands.push([vis.l + inset + (right - vis.l - inset) * (k / 24), top]);
-    for (let k = 1; k <= 12; k++) cands.push([right, top + (iy - 260 * sc - top) * (k / 12)]);
+    for (let k = 0; k <= 24; k++) cands.push([left + (right - left) * (k / 24), top]);
+    for (let k = 1; k <= 12; k++) cands.push([desktop ? right : left, top + (iy - 260 * sc - top) * (k / 12)]);
     let best: { ex: number; ey: number; ang: number } | null = null;
     let bestErr = Infinity;
     for (const [ex, ey] of cands) {
@@ -901,22 +1007,23 @@ export function WorldScene(props: WorldSceneProps) {
       const dy = iy - ey;
       if (dy < 260 * sc) continue;
       const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-      if (ang < 60 || ang > 150) continue;
+      if (ang < angLo || ang > angHi) continue;
       // The entry and the upper third of the path stay in open sky; a trail that would run on up
       // behind the HUD off-frame is a last resort.
       if ([0, 0.12, 0.24, 0.36].some((t) => inSky(ex + dx * t, ey + dy * t))) continue;
       const len = Math.hypot(dx, dy);
       const trailHidden = [60, 130, 220].some((d) => inSky(ex - (dx / len) * d * sc, ey - (dy / len) * d * sc));
-      const err = Math.abs(ang - METEOR_ANGLE) + (trailHidden ? 1000 : 0);
+      const err = Math.abs(ang - ideal) + (trailHidden ? 1000 : 0);
       if (err < bestErr) {
         bestErr = err;
         best = { ex, ey, ang };
       }
     }
     if (best) return best;
-    const rad = (METEOR_ANGLE * Math.PI) / 180;
+    const rad = (ideal * Math.PI) / 180;
     const D = Math.max(0, (iy - top) / Math.sin(rad));
-    return { ex: ix - Math.cos(rad) * D, ey: top, ang: METEOR_ANGLE };
+    const ex = Math.max(left, Math.min(right, ix - Math.cos(rad) * D));
+    return { ex, ey: top, ang: (Math.atan2(iy - top, ix - ex) * 180) / Math.PI };
   };
   let meteorEl: ReactNode = null;
   let flashEl: ReactNode = null;
@@ -1024,40 +1131,6 @@ export function WorldScene(props: WorldSceneProps) {
     );
   }
 
-  // ---- SOL price ruler: faint log-price reference lines, ink tags at the right margin -------------
-  const priceRuler: ReactNode[] = [];
-  for (const p of showPriceRuler ? PRICE_TICKS : []) {
-    const lp = Math.log(p);
-    if (lp < vp.lo || lp > vp.hi) continue; // priceToY clamps, so an off-range price would pile up
-    const y = vp.yForPrice(p);
-    if (y < yTop - 30 || y > yBot + 10) continue;
-    const label = `$${p}`;
-    const fs = typeAtLeast(12 * sc);
-    const ph = fs * (20 / 12);
-    const pw = pillWidth(label, fs, fs * (8 / 12));
-    // Inside the visible frame (a phone's cropped sides, the push-in), never clipped at the edge.
-    const px = safeR - pw;
-    priceRuler.push(
-      <g key={p}>
-        <line x1={0} x2={f1(px - 8 * sc)} y1={f1(y)} y2={f1(y)} stroke="#fff" opacity="0.11" strokeWidth={1.5 * sc} strokeDasharray="4 8" />
-        <rect x={f1(px)} y={f1(y - ph / 2)} width={f1(pw)} height={f1(ph)} rx={f1(ph / 2)} fill={INK_PILL} opacity="0.58" />
-        <text
-          x={f1(px + pw / 2)}
-          y={f1(y)}
-          dy="0.35em"
-          textAnchor="middle"
-          fill="#fff"
-          fontFamily={PILL_FONT}
-          fontWeight={600}
-          fontSize={f1(fs)}
-          style={{ fontVariantNumeric: 'tabular-nums' }}
-        >
-          {label}
-        </text>
-      </g>,
-    );
-  }
-
   // The ruler recedes during holds and brightens gently while the camera glides.
   const rulerOpacity = (0.55 + 0.45 * clamp01(Math.abs(scrollVelocity) / 900)).toFixed(2);
 
@@ -1096,7 +1169,7 @@ export function WorldScene(props: WorldSceneProps) {
       if (Math.abs(x + pw / 2 - t.x) > pw * 0.5 + 40 * sc) continue;
       const r = { x, y, w: pw, h: pillH };
       if (geckoBox && overlaps(r, geckoBox, 4 * sc)) continue;
-      if (hitsHud(r)) continue;
+      if (hitsHud(r) || hitsRuler(r, 6 * sc)) continue;
       if (placedPills.some((p) => overlaps(r, p, 6 * sc))) continue;
       spot = r;
       break;
@@ -1281,9 +1354,9 @@ export function WorldScene(props: WorldSceneProps) {
             {fossilEls}
             {craters}
 
-            {priceRuler.length > 0 && (
+            {rulerLines.length > 0 && (
               <g pointerEvents="none" className="ws-ruler" style={{ opacity: rulerOpacity }}>
-                {priceRuler}
+                {rulerLines}
               </g>
             )}
 
@@ -1309,6 +1382,9 @@ export function WorldScene(props: WorldSceneProps) {
                 <Raw html={fogEdge(`today-${uid}`, xAtTs(latestTs), W - xAtTs(latestTs), H)} />
               </g>
             )}
+
+            {/* The ruler's tags sit above the fog at full strength, so they stay legible on white. */}
+            {rulerTags.length > 0 && <g pointerEvents="none">{rulerTags}</g>}
 
             {summitGlow > 0 && (
               <circle cx={gx} cy={gy - 60 * sc} r={340 * sc} fill="url(#origins-sun)" opacity={summitGlow} pointerEvents="none" />

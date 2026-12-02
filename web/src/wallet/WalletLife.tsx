@@ -291,6 +291,35 @@ function WalletWalk(props: WalkProps) {
 }
 
 /** What every view of a loaded walk shares: stops, camera, set pieces, scene and HUD numbers. */
+/** The wallet summit's flags (scene px, portrait): its own at 70 × 1.75 ahead, scale 1.4; the ATH flag 158 × 1.3 ahead, scale 1.3. */
+const SUMMIT_FLAGS = [
+  { lead: 70 * 1.75, scale: 1.4 },
+  { lead: 158 * 1.3, scale: 1.3 },
+] as const;
+/** The flag art's height above its foot (props/flag.svg viewBox top), plus room for the cloth's wave and pop. */
+const FLAG_ART_TOP = 190 + 14;
+/** The flag cloth's top stays at least this far (CSS px) below the hero copy. */
+const SUMMIT_COPY_GAP_PX = 24;
+/** The deepest the summit may lower its horizon (scene px). */
+const SUMMIT_HORIZON_MAX = 380;
+
+/**
+ * Portrait summit (stop 05): how far (scene px) the horizon drops so the top of every flag's cloth sits
+ * at least 24px below the bottom of the hero copy. 0 on desktop, or before the copy is measured.
+ */
+function summitHorizon(stops: WalletStop[], world: WorldData, desktop: boolean, copyBottomPx: number | null): number {
+  if (desktop || copyBottomPx === null) return 0;
+  const st = stops.find((x) => x.moment === 'summit');
+  if (!st) return 0;
+  const vp = buildViewport({ daily: world.daily, focusTs: st.focusTs, spanDays: st.spanDays, desktop: false, focusFrac: st.focusFrac });
+  const gx = vp.xAtTs(st.focusTs);
+  const tops = SUMMIT_FLAGS.map((f) => vp.yAtTs(vp.tsAtX(gx + f.lead)) - FLAG_ART_TOP * f.scale);
+  const fit = Math.max(window.innerWidth / vp.W, window.innerHeight / vp.H);
+  const oy = window.innerHeight - vp.H * fit;
+  const clearY = (copyBottomPx + SUMMIT_COPY_GAP_PX - oy) / fit;
+  return clamp(clearY - Math.min(...tops), 0, SUMMIT_HORIZON_MAX);
+}
+
 function useWalkModel(
   world: WorldData,
   life: WalletLifeData,
@@ -298,6 +327,7 @@ function useWalkModel(
   target: number,
   desktop: boolean,
   reducedMotion: boolean,
+  copyBottomPx: number | null = null,
 ) {
   const stops = useMemo(() => buildWalletStops(life, world, { desktop }), [life, world, desktop]);
   const priceAt = useMemo(() => buildPriceSampler(world.daily), [world.daily]);
@@ -310,8 +340,12 @@ function useWalkModel(
   const opacity = overlayOpacity(p);
   const settled = opacity > 0.6;
   const { focusTs, spanDays, focusFrac } = cameraAt(stops, p, desktop);
+  // The portrait summit lowers its horizon under the copy, eased in and out over the glide like the camera.
+  const summitAt = stops.findIndex((x) => x.moment === 'summit');
+  const summitDrop = useMemo(() => summitHorizon(stops, world, desktop, copyBottomPx), [stops, world, desktop, copyBottomPx]);
+  const horizonShift = summitAt < 0 ? 0 : summitDrop * smoothstep(clamp(1 - Math.abs(p - summitAt), 0, 1));
 
-  const vp = buildViewport({ daily: world.daily, focusTs, spanDays, desktop, focusFrac });
+  const vp = buildViewport({ daily: world.daily, focusTs, spanDays, desktop, focusFrac, horizonShift });
   const scene = stopScene(stop, life, vp, desktop, opacity, reducedMotion);
 
   // Set pieces: hatch on stop 01, the impact(s) and the summit play once each time you arrive.
@@ -357,6 +391,7 @@ function useWalkModel(
     focusTs,
     spanDays,
     focusFrac,
+    horizonShift,
     scene,
     paletteOverride,
     activeEraId: eraId,
@@ -399,6 +434,7 @@ function WalkScene({
       focusTs={m.focusTs}
       spanDays={m.spanDays}
       focusFrac={m.focusFrac}
+      horizonShift={m.horizonShift}
       desktop={desktop}
       paletteOverride={m.paletteOverride}
       activeEraId={m.isShare ? undefined : m.activeEraId}
@@ -541,7 +577,8 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
 function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onNavigate }: WalkProps & { life: WalletLifeData }) {
   const [index, setIndex] = useState(0);
   const pos = useEased(index, reducedMotion, 0.14);
-  const m = useWalkModel(world, life, pos, index, false, reducedMotion);
+  const [summitCopy, heroRef] = useSummitCopyBottom();
+  const m = useWalkModel(world, life, pos, index, false, reducedMotion, summitCopy);
   const [inspected, setInspected] = useInspect(m.stop.id);
   const n = m.stops.length;
   const prev = () => setIndex((i) => clamp(i - 1, 0, n - 1));
@@ -593,7 +630,7 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
           </div>
         </div>
       ) : (
-        <StopHero stop={m.stop} count={n} life={life} opacity={m.opacity} desktop={false} />
+        <StopHero stop={m.stop} count={n} life={life} opacity={m.opacity} desktop={false} heroRef={m.stop.moment === 'summit' ? heroRef : undefined} />
       )}
 
       <InspectCard creature={inspected} />
@@ -764,24 +801,52 @@ function stopNote(stop: WalletStop, life: WalletLifeData): string | null {
   }
 }
 
+/**
+ * The bottom (CSS px from the frame top, ignoring the entrance transform) of the summit stop's hero copy,
+ * kept fresh as it resizes; it holds its last value once the walk moves on.
+ */
+function useSummitCopyBottom(): [number | null, (el: HTMLElement | null) => void] {
+  const [bottom, setBottom] = useState<number | null>(null);
+  const roRef = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLElement | null) => {
+    roRef.current?.disconnect();
+    roRef.current = null;
+    if (!el) return;
+    const read = () => setBottom((b) => {
+      const n = el.offsetTop + el.offsetHeight;
+      return b !== null && Math.abs(b - n) < 1 ? b : n;
+    });
+    read();
+    if (typeof ResizeObserver !== 'undefined') {
+      roRef.current = new ResizeObserver(read);
+      roRef.current.observe(el);
+    }
+  }, []);
+  useEffect(() => () => roRef.current?.disconnect(), []);
+  return [bottom, ref];
+}
+
 function StopHero({
   stop,
   count,
   life,
   opacity,
   desktop,
+  heroRef,
 }: {
   stop: WalletStop;
   count: number;
   life: WalletLifeData;
   opacity: number;
   desktop: boolean;
+  heroRef?: (el: HTMLElement | null) => void;
 }) {
   const legend = habitatLegend(life.habitats).filter((h) => h.sharePct > 0);
   const note = stop.explain ?? stopNote(stop, life);
   const badge = stop.id === '07' ? survivalBadge(life) : null;
   return (
     <section
+      ref={heroRef}
       className={`wallet-hero${desktop ? '' : ' wallet-hero-mobile'}${badge ? ' wallet-hero-has-badge' : ''}`}
       style={{ opacity, transform: `translate(${desktop ? '0' : '-50%'}, ${((1 - opacity) * 14).toFixed(1)}px)` }}
       aria-live="polite"

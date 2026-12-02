@@ -11,7 +11,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
+  CRATER_HALF_PX,
   WorldScene,
+  impactLeadDays,
+  impactLeadPx,
   type HudObstacle,
   type WorldCreaturePlacement,
   type WorldFossilPlacement,
@@ -134,11 +137,18 @@ const coinIdOf = (placementId: string) => placementId.slice(placementId.indexOf(
 /**
  * Each chapter's census: the living tokens present during it (born before its end). Tokens born inside
  * the chapter come first, then the biggest earlier tokens still alive in that era. At most 1 hero + 3
- * accents, at least 42 days ahead of / 32 behind every stop's focus (so none touches the gecko) and
- * 38 days from every impact point and the ATH flag, in frame of the chapter's stops, with species
- * matched to the chapter.
+ * accents, at least 42 days ahead of / 32 behind every stop's focus (so none touches the gecko), never
+ * in an impact's landing zone (gecko → crater, from the same landing the scene draws) and 38 days from
+ * the ATH flag, in frame of the chapter's stops, with species matched to the chapter.
  */
-function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[], latestTs: number, desktop: boolean): WorldCreaturePlacement[] {
+function buildCast(
+  world: WorldData,
+  eras: DetectedEra[],
+  keyMoments: KeyMoment[],
+  latestTs: number,
+  desktop: boolean,
+  impactZone: (n: number) => [number, number],
+): WorldCreaturePlacement[] {
   const alive = world.creatures
     .filter((c) => !c.isFossil && c.bornDate && c.marketCapUsd > 0)
     .map((c) => ({ c, born: tsOf(c.bornDate!) }))
@@ -146,15 +156,17 @@ function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[
   const maxMc = Math.max(1, ...alive.map((x) => x.c.marketCapUsd));
   const stopTs = keyMoments.filter((m) => STOP_MOMENTS.has(m.kind)).map((m) => m.ts);
   stopTs.push(latestTs);
-  // Where the set pieces land: each meteor strikes ahead of the gecko; the ATH flag stands ahead of it.
+  // Where the set pieces land: each meteor strikes ahead of the gecko (its zone runs from the gecko's
+  // feet past the crater's far lip); the ATH flag stands ahead of it.
   const athMoment = keyMoments.filter((m) => m.kind === 'summit').reduce<KeyMoment | null>((a, m) => (!a || m.price > a.price ? m : a), null);
-  const setPiecePts = [
-    ...keyMoments
-      .filter((m) => m.kind === 'impact')
-      .sort((a, b) => a.ts - b.ts)
-      .map((m, n) => m.ts + setPieceLeadDays(300, impactSpan(n), desktop) * DAY_MS),
-    ...(athMoment ? [athMoment.ts + setPieceLeadDays(158, SET_PIECE_SPAN.summit, desktop) * DAY_MS] : []),
-  ];
+  const setPiecePts = athMoment ? [athMoment.ts + setPieceLeadDays(158, SET_PIECE_SPAN.summit, desktop) * DAY_MS] : [];
+  const impactZones = keyMoments
+    .filter((m) => m.kind === 'impact')
+    .sort((a, b) => a.ts - b.ts)
+    .map((m, n) => {
+      const [d0, d1] = impactZone(n);
+      return [m.ts + d0 * DAY_MS, m.ts + d1 * DAY_MS] as const;
+    });
 
   const out: WorldCreaturePlacement[] = [];
   for (const era of eras) {
@@ -177,6 +189,7 @@ function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[
       ts <= hi &&
       stopTs.every((t) => clearOfGecko((ts - t) * k)) &&
       setPiecePts.every((t) => Math.abs(ts - t) * k >= SET_PIECE_CLEAR_DAYS * DAY_MS) &&
+      impactZones.every(([z0, z1]) => ts < z0 || ts > z1) &&
       picked.every((p) => Math.abs(p.ts - ts) * k >= MIN_GAP_DAYS * DAY_MS);
     const place = (born: number | null): number | null => {
       const tries: number[] = [];
@@ -273,6 +286,10 @@ interface Milestone {
   setPiece: SetPiece | null;
   /** Lowers the horizon (scene px) for a low-angle shot. */
   horizon: number;
+  /** Where the gecko stands across the frame (fraction of W); absent = the default framing. */
+  focusFrac?: number;
+  /** A foreground push on the gecko (× its close-up scale) for an intimate shot. */
+  geckoBoost?: number;
   today: boolean;
   /** The stop's own price (e.g. the official ATH), shown in the corner HUD while holding on it. */
   hudPrice?: number;
@@ -296,17 +313,40 @@ const STOP_MOMENTS = new Set<KeyMoment['kind']>(['first-price', 'atl', 'impact',
  */
 const SHOT = { wide: 760, establishing: 380, close: 210, peak: 420 } as const;
 const SET_PIECE_SPAN: Record<SetPiece, number> = { hatch: 75, impact: 260, summit: 150 };
-/**
- * Each impact gets its own shot, so two back-to-back impacts never repeat a frame: the first a
- * 260-day low angle, the second a tight, intense 195-day close low angle (clearly apart from the
- * ~380-day establishing shot that follows it), a third a wide 360-day catastrophic panorama.
- */
-const IMPACT_SPANS = [SET_PIECE_SPAN.impact, 195, 360] as const;
-const impactSpan = (n: number) => IMPACT_SPANS[n % IMPACT_SPANS.length];
 /** The ATH crane-out: the span widens to this while the camera rises, so the full peak reads. */
 const SUMMIT_REVEAL_SPAN = 500;
 /** The impact's low angle: the ground drops this far (scene px) so the meteor's sky towers. */
 const IMPACT_HORIZON = { desktop: 70, portrait: 120 } as const;
+/** Portrait impacts stand the gecko a little left of centre, so the strike lands well clear of its snout. */
+const IMPACT_FRAC_PORTRAIT = 0.44;
+
+interface Shot {
+  spanDays: number;
+  horizon: number;
+  focusFrac?: number;
+  geckoBoost: number;
+}
+/**
+ * Each impact gets its own shot, so two back-to-back impacts never repeat a frame: the first a
+ * 260-day low angle; the second (the FTX collapse) an intimate 165-day close-up (145 on a phone) with a
+ * larger foreground gecko stood further left and a horizon 40px deeper, so the crimson sky fills the
+ * frame; a third a wide 360-day catastrophic panorama.
+ */
+function impactShot(n: number, desktop: boolean): Shot {
+  const k = n % 3;
+  const low = desktop ? IMPACT_HORIZON.desktop : IMPACT_HORIZON.portrait;
+  const frac = desktop ? undefined : IMPACT_FRAC_PORTRAIT;
+  if (k === 1) return { spanDays: desktop ? 165 : 145, horizon: low + 40, focusFrac: desktop ? 0.34 : frac, geckoBoost: 1.18 };
+  return { spanDays: spanFor(k === 0 ? SET_PIECE_SPAN.impact : 360, desktop), horizon: low, focusFrac: frac, geckoBoost: 1 };
+}
+/**
+ * The Age of giants frames its sauropod. Landscape stands the gecko at mid-frame (clear of the story
+ * card) so the giant fits whole between it and the price ruler. A phone stands the gecko right of
+ * centre, a touch smaller, on lower ground, so the sauropod behind it reads big and stays under the
+ * copy; if the stop also plants the ATH flag, the gecko stays nearer centre so the flag keeps in frame.
+ * A tablet keeps the default framing (its horizon already clears the copy).
+ */
+const GIANTS_SHOT = { desktopFrac: 0.5, phoneFrac: 0.68, phoneFlagFrac: 0.5, phoneBoost: 0.9, phoneHorizon: 90 } as const;
 /** Phone framing: ~13% tighter, except the hatch close-up, which is already as tight as it goes. */
 const spanFor = (days: number, desktop: boolean) => (desktop || days <= SET_PIECE_SPAN.hatch ? days : Math.round(days * 0.87));
 
@@ -355,7 +395,7 @@ function buildMilestones(
   eras: DetectedEra[],
   keyMoments: KeyMoment[],
   cast: WorldCreaturePlacement[],
-  o: { desktop: boolean; windowDays: number; priceAt: (ts: number) => number; genesisTs: number; latestTs: number },
+  o: { desktop: boolean; tablet: boolean; windowDays: number; priceAt: (ts: number) => number; genesisTs: number; latestTs: number },
 ): Milestone[] {
   const span = (days: number) => spanFor(days, o.desktop);
   const out: Milestone[] = [];
@@ -437,8 +477,7 @@ function buildMilestones(
         const nth = ORDINAL[impacts] ?? `Impact ${impacts + 1}`;
         out.push({
           ...base,
-          spanDays: span(impactSpan(impacts)),
-          horizon: o.desktop ? IMPACT_HORIZON.desktop : IMPACT_HORIZON.portrait,
+          ...impactShot(impacts, o.desktop),
           setPiece: 'impact',
           name: `${nth} impact`,
           big: Number.isFinite(drop) ? `−${drop.toFixed(1)}%` : '—',
@@ -471,6 +510,14 @@ function buildMilestones(
       today: true,
     });
   }
+  // The Age of giants' first stop stands the gecko back so its hero sauropod fits whole in frame.
+  const giants = out.find((m) => m.era.id === 'giants');
+  if (giants && o.desktop) giants.focusFrac = GIANTS_SHOT.desktopFrac;
+  else if (giants && !o.tablet) {
+    giants.focusFrac = giants.setPiece === 'summit' ? GIANTS_SHOT.phoneFlagFrac : GIANTS_SHOT.phoneFrac;
+    giants.geckoBoost = GIANTS_SHOT.phoneBoost;
+    giants.horizon = Math.max(giants.horizon, GIANTS_SHOT.phoneHorizon);
+  }
   // Never the same shot twice in a row: a plain stop framed like its neighbour is pushed wider or tighter.
   for (let i = 1; i < out.length; i++) {
     const a = out[i - 1];
@@ -484,7 +531,7 @@ function buildMilestones(
 // --- The camera: glide between stops, then hold -------------------------------------------------
 
 /** Play film pacing per stop (glide included): a set piece (hatch, impact, ATH) gets room to finish and breathe. */
-const FILM_DWELL_MS = { stop: 4600, setPiece: 5800 } as const;
+const FILM_DWELL_MS = { stop: 5400, setPiece: 6400 } as const;
 
 /** Glide length: ~0.95s for a short hop, up to ~1.2s across a long era. */
 const GLIDE_MS = 950;
@@ -498,6 +545,10 @@ interface Camera {
   spanDays: number;
   /** Horizon drop (scene px), eased between stops like the span. */
   horizon: number;
+  /** The gecko's x as a fraction of the frame, eased like the horizon. */
+  frac: number;
+  /** The gecko's foreground push, eased like the horizon. */
+  boost: number;
   /** Ground travelled (scene px), so the gecko's gait matches the glide. */
   walked: number;
   facing: 1 | -1;
@@ -521,13 +572,16 @@ const WIPE_PEAK_MS = 300;
  */
 function useGlide(
   to: Milestone,
+  defaultFrac: number,
   sceneW: number,
   reducedMotion: boolean,
   holdSpan: number | undefined,
   boundaries: number[],
   onCrossSoon: (boundaryTs: number, forward: boolean) => void,
 ): Camera {
-  const camRef = useRef<Camera>({ focusTs: to.ts, spanDays: to.spanDays, horizon: to.horizon, walked: 0, facing: 1, v: 0, t: 1, arrived: to.key });
+  const toFrac = to.focusFrac ?? defaultFrac;
+  const toBoost = to.geckoBoost ?? 1;
+  const camRef = useRef<Camera>({ focusTs: to.ts, spanDays: to.spanDays, horizon: to.horizon, frac: toFrac, boost: toBoost, walked: 0, facing: 1, v: 0, t: 1, arrived: to.key });
   const [cam, setCam] = useState<Camera>(camRef.current);
   const crossRef = useRef(onCrossSoon);
   crossRef.current = onCrossSoon;
@@ -546,8 +600,9 @@ function useGlide(
       camRef.current = c;
       setCam(c);
     };
-    if (reducedMotion || (days < 0.5 && Math.abs(to.spanDays - from.spanDays) < 1 && Math.abs(to.horizon - from.horizon) < 1)) {
-      commit({ ...from, focusTs: to.ts, spanDays: to.spanDays, horizon: to.horizon, v: 0, t: 1, arrived: to.key });
+    const still = Math.abs(to.spanDays - from.spanDays) < 1 && Math.abs(to.horizon - from.horizon) < 1 && Math.abs(toFrac - from.frac) < 0.005 && Math.abs(toBoost - from.boost) < 0.005;
+    if (reducedMotion || (days < 0.5 && still)) {
+      commit({ ...from, focusTs: to.ts, spanDays: to.spanDays, horizon: to.horizon, frac: toFrac, boost: toBoost, v: 0, t: 1, arrived: to.key });
       return;
     }
     const duration = GLIDE_MS + Math.min(GLIDE_MS_EXTRA, days * 0.3);
@@ -591,12 +646,14 @@ function useGlide(
       const focusTs = focusAt(t);
       const spanDays = from.spanDays + (to.spanDays - from.spanDays) * e + widen * Math.sin(Math.PI * t);
       const horizon = from.horizon + (to.horizon - from.horizon) * e;
+      const frac = from.frac + (toFrac - from.frac) * e;
+      const boost = from.boost + (toBoost - from.boost) * e;
       const dPx = ((focusTs - lastTs) / DAY_MS) * (sceneW / spanDays);
       const dt = (now - lastNow) / 1000;
       walked += Math.abs(dPx);
       lastTs = focusTs;
       lastNow = now;
-      commit({ focusTs, spanDays, horizon, walked, facing, v: t < 1 && dt > 0 ? dPx / dt : 0, t, arrived: t >= 1 ? to.key : null });
+      commit({ focusTs, spanDays, horizon, frac, boost, walked, facing, v: t < 1 && dt > 0 ? dPx / dt : 0, t, arrived: t >= 1 ? to.key : null });
       if (t < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -604,7 +661,7 @@ function useGlide(
       cancelAnimationFrame(raf);
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [to.key, to.ts, to.spanDays, to.horizon, sceneW, reducedMotion]);
+  }, [to.key, to.ts, to.spanDays, to.horizon, toFrac, toBoost, sceneW, reducedMotion]);
 
   return holdSpan !== undefined && cam.arrived === to.key ? { ...cam, spanDays: holdSpan } : cam;
 }
@@ -658,53 +715,124 @@ function withTabletHorizons(milestones: Milestone[], world: WorldData, priceAt: 
   const base = Math.max(0, sceneY(0.46 * vh) + 40 / fit - yTop);
   return milestones.map((m) => {
     const y0 = priceToY(priceAt(m.ts), lo, hi, yTop, yBot);
-    const crest = m.ts < firstDailyTs ? 0 : GECKO_CREST * geckoScaleFor(m.spanDays, false);
+    const crest = m.ts < firstDailyTs ? 0 : GECKO_CREST * geckoScaleFor(m.spanDays, false) * (m.geckoBoost ?? 1);
     const need = clamp(Math.max(base, clearY + crest - y0), 0, TABLET_HORIZON_MAX);
     return need > m.horizon ? { ...m, horizon: Math.round(need) } : m;
   });
 }
 
+/** The hero giant is the biggest living token born in the Age of giants, or this long before it. */
+const HERO_GIANT_LOOKBACK_DAYS = 180;
+/** The sauropod's on-screen scale (scene px per art unit, before the portrait ×1.3) and its target x. */
+const HERO_GIANT = { maxScale: 1.05, minScale: 0.5, targetFrac: 0.8 } as const;
+
+/** The visible scene-px frame for a window (`xMidYMax slice`, less the living push-in's crop). */
+function visibleFrame(desktop: boolean, vw: number, vh: number, reducedMotion: boolean) {
+  const W = desktop ? 1600 : 900;
+  const H = desktop ? 900 : 1600;
+  const fit = Math.max(vw / W, vh / H);
+  const ox = (vw - W * fit) / 2;
+  const oy = vh - H * fit;
+  const crop = reducedMotion ? 0 : 1 - 1 / 1.045; // WorldScene PUSH_IN, origin 60% / 62%
+  const sceneX = (px: number) => (px - ox) / fit;
+  return { W, fit, sceneX, sceneY: (py: number) => (py - oy) / fit, l: sceneX(0.6 * vw * crop), r: sceneX(vw - 0.4 * vw * crop) };
+}
+
+/** A living token's card fields, as every cast member shows them. */
+function tokenFields(c: EcosystemCreature, eras: DetectedEra[]): Pick<WorldCreaturePlacement, 'label' | 'detail' | 'metric'> {
+  const bornEra = eraAt(tsOf(c.bornDate!), eras);
+  return {
+    label: `${c.symbol.toUpperCase()} · ${c.name}`,
+    detail: `Born ${fmtDateStr(c.bornDate!)}${bornEra ? ` · ${bornEra.earthEra}` : ''}`,
+    metric: `${fmtCompactUsd(c.marketCapUsd)} market cap`,
+  };
+}
+
 /**
- * The Age of giants shows a giant: its chapter's hero token stands as one full-size sauropod on the
- * near ground, clear of the gecko (ahead of it in a landscape frame, behind it in a narrow portrait
- * one, its tail free to run off the frame edge), and any other cast standing where it stands steps aside.
+ * The Age of giants shows a giant. The chapter is short (~75 days), so the census may place nobody in
+ * it: the hero is picked straight from the living tokens (the biggest born during the chapter or just
+ * before it, else the biggest alive by its end) and stands as one full-opacity sauropod on the near
+ * ground, whole in frame. Landscape: ahead of the gecko around 0.8W, between its snout and the price
+ * ruler. Portrait: behind it, mirrored to face it, between the frame edge and its tail, low enough to
+ * clear the hero copy. Any other giants-era cast standing where it stands steps aside.
  */
-function withHeroGiant(cast: WorldCreaturePlacement[], milestones: Milestone[], o: { desktop: boolean; tablet: boolean; vw: number; vh: number }): WorldCreaturePlacement[] {
+function withHeroGiant(
+  world: WorldData,
+  eras: DetectedEra[],
+  cast: WorldCreaturePlacement[],
+  milestones: Milestone[],
+  o: { desktop: boolean; tablet: boolean; vw: number; vh: number; reducedMotion: boolean; priceAt: (ts: number) => number; copyBottomPx: number | null },
+): WorldCreaturePlacement[] {
   const stop = milestones.find((m) => m.era.id === 'giants');
-  const hero = cast.find((c) => c.eraId === 'giants');
-  if (!stop || !hero) return cast;
-  const [minX, , artW] = ART.grazer.viewBox.split(/\s+/).map(Number);
-  const extL = -minX; // art units left of its anchor
-  const extR = artW + minX; // art units right of it
-  const W = o.desktop ? 1600 : 900;
+  if (!stop) return cast;
+  const [a, b] = chapterBounds(stop.era, eras);
+  const byCap = (x: EcosystemCreature, y: EcosystemCreature) => y.marketCapUsd - x.marketCapUsd;
+  const alive = world.creatures.filter((c) => !c.isFossil && c.bornDate && c.marketCapUsd > 0 && tsOf(c.bornDate) <= b).sort(byCap);
+  const token = alive.find((c) => tsOf(c.bornDate!) >= a - HERO_GIANT_LOOKBACK_DAYS * DAY_MS) ?? alive[0];
+  if (!token) return cast;
+
+  const [minX, , artW, artH] = ART.grazer.viewBox.split(/\s+/).map(Number);
+  const extL = -minX; // art units left of its anchor (the head, unmirrored)
+  const extR = artW + minX; // art units right of it (the tail)
+  const phone = !o.desktop && !o.tablet;
   const sc = o.desktop ? 1 : 1.3;
-  const gx = W * (o.desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait);
-  const reach = GECKO_REACH * geckoScaleFor(stop.spanDays, !o.desktop && !o.tablet);
-  const gap = 24 * sc;
+  const frame = visibleFrame(o.desktop, o.vw, o.vh, o.reducedMotion);
+  const { W } = frame;
+  const gx = W * (stop.focusFrac ?? (o.desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait));
+  // The ATH summit holds on its crane-out span, so the giant is placed for the frame the viewer holds on
+  // (during the reveal it glides in from beyond the frame edge as the camera widens).
+  const heldSpan = stop.setPiece === 'summit' ? spanFor(SUMMIT_REVEAL_SPAN, o.desktop) : stop.spanDays;
+  const reach = GECKO_REACH * geckoScaleFor(heldSpan, phone) * (stop.geckoBoost ?? 1);
+  const gap = 28 * sc;
+  const pxPerDay = W / heldSpan;
+  const tsAtX = (x: number) => stop.ts + ((x - gx) / pxPerDay) * DAY_MS;
+
   let s: number; // scene px per art unit
   let x: number;
   let flipX: boolean;
   if (o.desktop) {
-    s = 1.05;
+    // Between the gecko's reach and the price ruler's tags (WorldScene: 68px inset, "$250" pill).
+    const fs = Math.max(12, 11.5 / frame.fit);
+    const rulerL = Math.min(frame.sceneX(o.vw - 68), frame.r - 12 / frame.fit) - (4 * fs * 0.6 + fs * (16 / 12)) - 16;
+    // Clear of the gecko, and of the ATH flag's cloth when this stop plants it (WorldScene FLAG_LEAD_PX, art 120 wide × 1.1).
+    const flagR = stop.setPiece === 'summit' ? gx + 158 + 120 * 1.1 : -Infinity;
+    const lo = Math.max(gx + reach, flagR) + gap;
+    s = clamp((rulerL - lo) / artW, HERO_GIANT.minScale, HERO_GIANT.maxScale);
+    const half = (artW * s) / 2;
+    const centre = clamp(HERO_GIANT.targetFrac * W, lo + half, Math.max(lo + half, rulerL - half));
     flipX = false; // head toward the gecko
-    x = gx + reach + gap + extL * s;
+    x = centre + ((extL - extR) / 2) * s;
   } else {
-    const minCx = portraitFit(o.vw, o.vh).visL + 14 * sc;
+    const lo = frame.l + 14 * sc;
+    const hi = gx - reach - gap;
+    s = clamp((hi - lo) / artW, HERO_GIANT.minScale, 1);
+    // Its back stays below the hero copy (the cast's obstacle band: the top 46%, or the tablet's 52%).
+    const { lo: pLo, hi: pHi } = computeLogBounds(world.daily);
+    const groundY = priceToY(o.priceAt(tsAtX(hi - (artW * s) / 2)), pLo, pHi, SAFE.portrait.yTop + stop.horizon, SAFE.portrait.yBot + stop.horizon);
+    const copyPx = Math.max(o.copyBottomPx ?? 0, (o.tablet ? TABLET_COPY_FRAC : 0.46) * o.vh);
+    const clearY = frame.sceneY(copyPx) + 24 / frame.fit;
+    s = Math.max(HERO_GIANT.minScale, Math.min(s, (groundY - clearY) / artH));
     flipX = true; // mirrored: head toward the gecko, tail toward the frame edge
-    s = clamp((gx - reach - gap - minCx) / extL, 0.6, 1);
-    x = gx - reach - gap - extL * s;
+    x = hi - extL * s;
   }
-  const pxPerDay = W / stop.spanDays;
   const left = x - (flipX ? extR : extL) * s;
   const right = x + (flipX ? extL : extR) * s;
+  const hero: WorldCreaturePlacement = {
+    id: `giants:${token.id}`,
+    name: 'grazer',
+    ts: tsAtX(x),
+    eraId: 'giants',
+    scale: s / sc,
+    dy: 0,
+    depthPlane: 'ground',
+    flipX,
+    ...tokenFields(token, eras),
+  };
   const screenX = (c: WorldCreaturePlacement) => gx + ((c.ts - stop.ts) / DAY_MS) * pxPerDay * (c.depthPlane === 'mid' || c.depthPlane === 'far' ? PARALLAX.mid : 1);
-  return cast.flatMap((c) => {
-    if (c === hero) {
-      return [{ ...c, ts: stop.ts + ((x - gx) / pxPerDay) * DAY_MS, scale: s / sc, dy: 0, depthPlane: 'ground' as const, flipX }];
-    }
-    if (c.eraId === 'giants' && screenX(c) > left - 40 * sc && screenX(c) < right + 40 * sc) return [];
-    return [c];
-  });
+  const rest = cast.filter(
+    (c) => c.eraId !== 'giants' || (c.id !== hero.id && (screenX(c) < left - 40 * sc || screenX(c) > right + 40 * sc)),
+  );
+  return [...rest, hero];
 }
 
 // --- The life ------------------------------------------------------------------------------------
@@ -752,7 +880,23 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   const ruleOverlays: WorldRuleOverlays | undefined =
     rulesOn && overlays ? { enabled: true, overlays, thresholds } : undefined;
 
-  const cast = useMemo(() => buildCast(world, eras, keyMoments, latestTs, desktop), [world, eras, keyMoments, latestTs, desktop]);
+  // Each impact's landing zone (days ahead of its stop: the gecko's feet → the crater's far lip), from
+  // the same landing the scene draws, so the census never stands a creature in the crater.
+  const impactZone = useCallback(
+    (n: number): [number, number] => {
+      const shot = impactShot(n, desktop);
+      const gs = (desktop || tablet ? 1.3 : 1.75) * clamp(Math.sqrt(150 / shot.spanDays), 1, 1.3) * shot.geckoBoost;
+      const lead = impactLeadPx({ desktop, boxW: vw, boxH: vh, focusFrac: shot.focusFrac, geckoScale: gs, reducedMotion });
+      const sc = desktop ? 1 : 1.3;
+      const clear = (CRATER_HALF_PX + 70) * sc;
+      return [Math.min(0, impactLeadDays(lead - clear, shot.spanDays, desktop)), impactLeadDays(lead + clear, shot.spanDays, desktop)];
+    },
+    [desktop, tablet, vw, vh, reducedMotion],
+  );
+  const cast = useMemo(
+    () => buildCast(world, eras, keyMoments, latestTs, desktop, impactZone),
+    [world, eras, keyMoments, latestTs, desktop, impactZone],
+  );
   const fossilBeds = useMemo(() => buildFossilBeds(world, eras), [world, eras]);
   const creatureById = useMemo(() => new Map(world.creatures.map((c) => [c.id, c])), [world.creatures]);
 
@@ -760,18 +904,18 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     () =>
       buildMilestones(world, eras, keyMoments, cast, {
         desktop,
+        tablet,
         windowDays: thresholds.asteroidWindowDays,
         priceAt,
         genesisTs,
         latestTs,
       }),
-    [world, eras, keyMoments, cast, desktop, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
+    [world, eras, keyMoments, cast, desktop, tablet, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
   );
   const milestones = useMemo(
     () => (tablet ? withTabletHorizons(baseMilestones, world, priceAt, vw, vh, firstDailyTs) : baseMilestones),
     [tablet, baseMilestones, world, priceAt, vw, vh, firstDailyTs],
   );
-  const castShown = useMemo(() => withHeroGiant(cast, milestones, { desktop, tablet, vw, vh }), [cast, milestones, desktop, tablet, vw, vh]);
   const count = milestones.length;
   const [active, setActive] = useState(0);
   const index = clamp(active, 0, count - 1);
@@ -794,7 +938,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   // ---- the camera glides to the stop, then holds; a set piece plays once on arrival -----------
   // The ATH summit cranes out: while it plays, the held span widens to reveal the whole mountain.
   const [craneSpan, setCraneSpan] = useState<number | undefined>(undefined);
-  const cam = useGlide(stop, desktop ? 1600 : 900, reducedMotion, craneSpan, boundaries, onCrossSoon);
+  const cam = useGlide(stop, desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait, desktop ? 1600 : 900, reducedMotion, craneSpan, boundaries, onCrossSoon);
   const arrived = cam.arrived === stop.key;
   const momentKind = arrived ? stop.setPiece : null;
   const momentP = useMomentClock(momentKind ? stop.key : null, momentKind, reducedMotion);
@@ -932,6 +1076,12 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   // The story card (desktop) and the hero copy band (phone, at least the top 46%) are hard obstacles
   // for the cast and its pills.
   const [cardRect, cardRef] = useOffsetRect();
+  // A portrait hero giant stands below the giants stop's real copy (measured once that card shows).
+  const giantsCopyBottom = !desktop && cardRect && card.era.id === 'giants' ? Math.round(cardRect.y + cardRect.h) : null;
+  const castShown = useMemo(
+    () => withHeroGiant(world, eras, cast, milestones, { desktop, tablet, vw, vh, reducedMotion, priceAt, copyBottomPx: giantsCopyBottom }),
+    [world, eras, cast, milestones, desktop, tablet, vw, vh, reducedMotion, priceAt, giantsCopyBottom],
+  );
   // The meteor never enters behind the HUD chrome along the top edge.
   const [cornerRect, cornerRef] = useOffsetRect();
   const [badgeRect, badgeRef] = useOffsetRect();
@@ -962,11 +1112,12 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     focusTs: cam.focusTs,
     spanDays: cam.spanDays,
     horizonShift: cam.horizon,
+    focusFrac: cam.frac,
     desktop,
     paletteHold,
     activeEraId: era?.id,
     geckoPose,
-    geckoScale: (desktop || tablet ? 1.3 : 1.75) * closeUp,
+    geckoScale: (desktop || tablet ? 1.3 : 1.75) * closeUp * cam.boost,
     geckoFacing: cam.facing,
     distanceWalked: cam.walked,
     hatchProgress: momentEffect?.kind === 'hatch' ? mp : 1,
@@ -1178,12 +1329,26 @@ const nb = (s: string) => s.replace(/ /g, '\u00A0').replace(/-/g, '\u2011').repl
 /** " · " bound to the group after it: a wrap may only fall before the dot, never strand it at a line end. */
 const DOT = ' ·\u00A0';
 
-/** "03 / 11 · Asteroid · 2022 Crash · 2022": the stop's year is dropped when the market name already says it. */
-function stopKicker(m: Milestone, index: number, count: number): string {
+/**
+ * "03 / 11 · Asteroid · 2022 Crash · 7 Nov 2022" as two semantic spans, the chapter and its date, so a
+ * phone sets the date on its own clean second line (its leading dot hidden in CSS) instead of
+ * stranding "· 7 NOV 2021" at the start of a wrap. The year is dropped when the market name says it.
+ */
+function stopKicker(m: Milestone, index: number, count: number): ReactNode {
   const market = ERA_CRYPTO_META[m.era.id].marketName;
   const years = m.when.match(/\d{4}/g) ?? [];
   const redundant = /^\d{4}(–\d{4})?$/.test(m.when) && years.every((y) => market.includes(y));
-  return [`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}`, nb(m.era.earthEra), nb(market), ...(redundant ? [] : [nb(m.when)])].join(DOT);
+  return (
+    <>
+      <span className="kicker-chapter">{[`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}`, nb(m.era.earthEra), nb(market)].join(DOT)}</span>
+      {!redundant && (
+        <span className="kicker-date">
+          <span className="kicker-dot">{DOT}</span>
+          {nb(m.when)}
+        </span>
+      )}
+    </>
+  );
 }
 
 /** The corner HUD's meta line with every group unbreakable: "day 1,234 · 2 Dec 2026 · SOL $142.10". */

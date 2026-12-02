@@ -2,7 +2,7 @@
 // so every label's font-size is its real size), a terrain of plateaus joined by valleys, the rigged
 // gecko walking that terrain by arc length, world keys, and the slide-over drawer.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
 import { delay, type Tower } from './BiomeBackdrop.tsx';
 
@@ -330,21 +330,25 @@ const FLICKER_LAYERS = 5;
  * instead of one per window: every tower body first, then the steady windows, then the twinkling ones
  * bucketed by phase into layers that each animate opacity once. A window a later (nearer) tower would
  * cover is dropped, so pulling windows above the bodies never shows one through a neighbour.
- * Windows keep `.lab-fc-window` inside `.lab-fc-windows`, so the day sky still dims them as one.
+ * Windows sit in one `.lab-fc-windows` group, so the day sky dims them all with a single opacity.
  */
-export function GroupedTowerRow({ towers, baseY, sc, fill = '#2a3a9a', cap = '#3a4cb4' }: { towers: Tower[]; baseY: number; sc: number; fill?: string; cap?: string }) {
+export const GroupedTowerRow = memo(function GroupedTowerRow({ towers, baseY, sc, fill = '#2a3a9a', cap = '#3a4cb4' }: { towers: Tower[]; baseY: number; sc: number; fill?: string; cap?: string }) {
   const ww = 5 * sc;
   const wh = 8 * sc;
-  const steady: Array<{ x: number; y: number }> = [];
-  const layers: Array<Array<{ x: number; y: number }>> = Array.from({ length: FLICKER_LAYERS }, () => []);
-  towers.forEach((t, i) => {
-    for (const w of t.windows) {
-      const hidden = towers.slice(i + 1).some((o) => w.x + ww > o.x && w.x < o.x + o.w && w.y + wh > baseY - o.h);
-      if (hidden) continue;
-      if (w.phase === null) steady.push(w);
-      else layers[Math.min(FLICKER_LAYERS - 1, Math.floor((w.phase / 9) * FLICKER_LAYERS))].push(w);
-    }
-  });
+  // The occlusion pass is O(windows × towers); memo (and the component memo) keep it off re-renders.
+  const { steady, layers } = useMemo(() => {
+    const steady: Array<{ x: number; y: number }> = [];
+    const layers: Array<Array<{ x: number; y: number }>> = Array.from({ length: FLICKER_LAYERS }, () => []);
+    towers.forEach((t, i) => {
+      for (const w of t.windows) {
+        const hidden = towers.slice(i + 1).some((o) => w.x + ww > o.x && w.x < o.x + o.w && w.y + wh > baseY - o.h);
+        if (hidden) continue;
+        if (w.phase === null) steady.push(w);
+        else layers[Math.min(FLICKER_LAYERS - 1, Math.floor((w.phase / 9) * FLICKER_LAYERS))].push(w);
+      }
+    });
+    return { steady, layers };
+  }, [towers, baseY, ww, wh]);
   const win = (w: { x: number; y: number }, j: number) => <rect key={j} className="lab-fc-window" x={f1(w.x)} y={f1(w.y)} width={ww} height={wh} rx={1.5 * sc} fill="#ffd98a" />;
   return (
     <g>
@@ -371,4 +375,4 @@ export function GroupedTowerRow({ towers, baseY, sc, fill = '#2a3a9a', cap = '#3
       </g>
     </g>
   );
-}
+});

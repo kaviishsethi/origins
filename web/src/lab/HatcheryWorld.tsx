@@ -152,6 +152,13 @@ function LoadingState({ lab }: { lab: Resource<ExtinctionLabData> }) {
 
 // --- The stage --------------------------------------------------------------------------------
 
+/** Rig-space reach from the gecko's feet to its tail tip (tail path tip ≈ -114, plus pose squash headroom). */
+const GECKO_TAIL = 126;
+/** Minimum on-screen gap between the gecko's tail tip and the stage's left edge at stop 0. */
+const EDGE_PAD = 24;
+/** The camera's push-in on the active stop. */
+const LANDING_ZOOM = 1.05;
+
 function lensValue(d: DexSurvivalReport, lens: Lens, maxSwaps: number): number {
   if (lens === 'survival') return Math.max(0, Math.min(1, d.day30RatePct / 100));
   return maxSwaps > 0 ? (d.usage24h?.swaps24h ?? 0) / maxSwaps : 0;
@@ -184,16 +191,24 @@ function HatcheryStage({
     const railW = split ? 0 : Math.min(430, Math.max(340, w * 0.3));
     const openR = split ? w : w - railW - 40;
     // The right margin also absorbs the camera's 5% zoom, so the last habitat never slips under the rail.
-    const marginL = split ? 84 : Math.max(90, openR * 0.07);
-    const marginR = split ? 72 : marginL + openR * 0.06 + 30;
     const minGap = split ? 170 : 150;
-    const worldW = Math.max(openR, marginL + marginR + (n - 1) * minGap);
-    const gap = n > 1 ? (worldW - marginL - marginR) / (n - 1) : 0;
+    const layout = (mL: number) => {
+      const mR = split ? 72 : mL + openR * 0.06 + 30;
+      const wW = Math.max(openR, mL + mR + (n - 1) * minGap);
+      const g = n > 1 ? (wW - mL - mR) / (n - 1) : 0;
+      const kk = Math.max(0.34, Math.min(0.95, g / 300, h / 920));
+      return { worldW: wW, gap: g, k: kk, flat: g * 0.29, geckoScale: Math.max(0.4, Math.min(0.8, kk * 0.85)) };
+    };
+    // Stop 0 lands with the camera anchored on it (tx >= 0 there), so on screen the gecko's tail tip sits at
+    // marginL - zoom * (flat + GECKO_TAIL * scale). Raise marginL until that clears EDGE_PAD; a wider margin
+    // only shrinks gap, flat and scale, so one pass sized on the base layout is conservative.
+    const baseL = split ? 84 : Math.max(90, openR * 0.07);
+    const base = layout(baseL);
+    const marginL = Math.max(baseL, LANDING_ZOOM * (base.flat + GECKO_TAIL * base.geckoScale) + EDGE_PAD);
+    const { worldW, gap, k, flat, geckoScale } = layout(marginL);
     const top = split ? h * 0.66 : Math.max(h * 0.52, 380);
     const bottom = split ? h * 0.82 : Math.max(top + 50, Math.min(h - 190, top + h * 0.2));
     const stops: Array<[number, number]> = ranked.map((_, i) => [marginL + i * gap, top + HEIGHTS[i % HEIGHTS.length] * (bottom - top)]);
-    const k = Math.max(0.34, Math.min(0.95, gap / 300, h / 920));
-    const flat = gap * 0.29;
     // The gecko stops on each terrace's left edge; every habitat's creatures and foliage sit right of
     // centre (HabitatArt), so its nose stays ~45–60 px clear of them instead of standing in the fern.
     const terrain = buildTerrain(stops, flat, 30 * k, stops.map(([x]) => x - flat));
@@ -202,7 +217,7 @@ function HatcheryStage({
     const veins = cracks(rng, Math.max(2, Math.round(worldW / 420)), -w * 0.2, worldW + w * 0.2, terrain.profile, k);
     const far = ridgeFn(h * 0.5, 30 * k, 1.3);
     const mid = ridgeFn(h * 0.58, 24 * k, 2.9);
-    return { railW, openR, worldW, gap, stops, k, flat, terrain, beamMax, veins, far, mid };
+    return { railW, openR, worldW, gap, stops, k, flat, geckoScale, terrain, beamMax, veins, far, mid };
   }, [w, h, n, split, ranked]);
 
   const maxSwaps = Math.max(0, ...ranked.map((d) => d.usage24h?.swaps24h ?? 0));
@@ -215,7 +230,7 @@ function HatcheryStage({
   if (geo) {
     const [ax, ay] = geo.stops[index] ?? [0, 0];
     const tx = split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : (geo.openR / 2 - ax) * 0.08;
-    cam = cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : 1.05);
+    cam = cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : LANDING_ZOOM);
     farShift = tx * 0.3;
   }
 
@@ -288,7 +303,7 @@ function HatcheryStage({
                 />
               );
             })}
-            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={Math.max(0.4, Math.min(0.8, geo.k * 0.85))} reducedMotion={reducedMotion} />
+            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={geo.geckoScale} reducedMotion={reducedMotion} />
           </g>
           <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
         </svg>

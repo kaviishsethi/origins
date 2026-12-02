@@ -2899,6 +2899,17 @@ textarea {
   color: rgba(242, 240, 250, 0.9);
   text-shadow: 0 1px 6px rgba(10, 5, 32, 0.6);
 }
+/* The stop kicker is two semantic spans (SolanaLife stopKicker): on a phone the date takes its own
+   clean second line and its leading dot is dropped, never a stray "· 7 NOV 2021" opening line 2. */
+@media (max-width: 699px) {
+  .origins-mobile-hero .kicker-date {
+    display: block;
+    margin-top: 3px;
+  }
+  .origins-mobile-hero .kicker-dot {
+    display: none;
+  }
+}
 
 /* Three-way view switch (components/ModeSwitch.tsx): phone top bars use short labels. */
 .origins-switch-compact button {

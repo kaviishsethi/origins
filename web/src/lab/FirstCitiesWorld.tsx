@@ -88,7 +88,7 @@ export function FirstCitiesWorld({
   const go = (i: number) => setIndex(Math.max(0, Math.min(DISTRICTS.length - 1, i)));
 
   return (
-    <div className={`lab-world lab-world-city${split ? ' is-split' : ''}${day ? ' is-day' : ''}`}>
+    <div className={`lab-world lab-world-city${split ? ' is-split' : ''}`}>
       <CityStage
         data={data}
         citizens={citizens}
@@ -274,6 +274,10 @@ function CityStage(p: StageProps) {
   const { index, split, reducedMotion, day } = p;
   const [ref, { w, h }] = useElementSize<HTMLDivElement>();
   const n = DISTRICTS.length;
+  // Handlers are fresh closures every parent render; read them through a ref so the memoized district
+  // art below does not rebuild when only the sky (NYSE open/closed) changes.
+  const cb = useRef(p);
+  cb.current = p;
 
   const geo = useMemo(() => {
     if (!w || !h) return null;
@@ -305,6 +309,23 @@ function CityStage(p: StageProps) {
     return { openR, worldW, gap, stops, k, flats, terrain, skyBase, towers, far };
   }, [w, h, n, split]);
 
+  const { data, citizens, scaleId, assetId, clockTs } = p;
+  const districts = useMemo(() => {
+    if (!geo) return null;
+    return DISTRICTS.map((d, i) => {
+      const [x, y] = geo.stops[i];
+      return (
+        <District key={d.id} i={i} x={x} y={y} k={geo.k} flat={geo.flats[i]} profile={geo.terrain.profile} active={i === index} onPick={() => cb.current.onPick(i)} label={districtStat(d.id, data)}>
+          {d.id === 'clock' && <ClockTower x={x} y={y} k={geo.k} day={day} ts={clockTs} onSky={() => cb.current.onSky()} compact={split} />}
+          {d.id === 'vault' && data && <VaultTowers x={x} y={y} k={geo.k} items={data.tradfiScale} selected={scaleId} onSelect={(id) => cb.current.onScale(id)} compact={split} />}
+          {d.id === 'plaza' && <Plaza x={x + geo.flats[i] * 0.16} y={y} k={geo.k} width={geo.flats[i] * 1.62} citizens={citizens} selected={assetId} onSelect={(id) => cb.current.onAsset(id)} reducedMotion={reducedMotion} />}
+          {d.id === 'mint' && data && <GoldMint x={x} y={y} k={geo.k} gap={geo.flats[i] * 2.4} data={data} />}
+        </District>
+      );
+    });
+    // clockTs is minute-resolution for the face; while no hour is scrubbed it is "now", so key it to the minute.
+  }, [geo, index, data, citizens, scaleId, assetId, day, Math.floor(clockTs / 60000), split, reducedMotion]);
+
   let cam = '';
   let farShift = 0;
   if (geo) {
@@ -332,17 +353,22 @@ function CityStage(p: StageProps) {
             </linearGradient>
           </defs>
           <SkyLayer id="fc" pal={PAL} w={w} h={h} horizon={geo.skyBase} starCount={split ? 50 : 90} />
-          <rect className="lab-fc-daysky" width={w} height={h} fill="url(#fc-day)" />
-          <g className="lab-fc-sun" style={{ transform: `translateY(${day ? 0 : h * 0.6}px)` }}>
+          {/* NYSE open/closed is a crossfade of pre-mounted layers: only these wrappers' classes change on a
+              toggle (opacity transitions), never gradient stops or per-element fills. The night sky and its
+              stars are the SkyLayer beneath; the opaque day layer covers them. */}
+          <g className={`lab-fc-layer${day ? ' is-on' : ''}`}>
+            <rect width={w} height={h} fill="url(#fc-day)" />
             <circle cx={split ? w * 0.2 : w * 0.46} cy={h * 0.16} r={Math.min(120, h * 0.14)} fill="url(#origins-sun)" />
             <circle cx={split ? w * 0.2 : w * 0.46} cy={h * 0.16} r={Math.min(34, h * 0.04)} fill="#fff6dc" />
           </g>
-          <g className="lab-fc-moon" style={{ transform: `translateY(${day ? h * 0.6 : 0}px)` }}>
+          <g className={`lab-fc-layer${day ? '' : ' is-on'}`}>
             <Moon id="fc" cx={split ? w * 0.84 : w * 0.5} cy={h * (split ? 0.3 : 0.17)} r={Math.min(46, h * 0.05)} kind="pale" crescentFill={PAL.sky[0]} />
           </g>
 
           <g className="lab-cam" style={{ transform: `translateX(${f1(farShift)}px)` }}>
-            <GroupedTowerRow towers={geo.towers} baseY={geo.skyBase} sc={Math.max(0.5, geo.k)} />
+            <g className={`lab-fc-lit${day ? ' is-dim' : ''}`}>
+              <GroupedTowerRow towers={geo.towers} baseY={geo.skyBase} sc={Math.max(0.5, geo.k)} />
+            </g>
             <path d={ridgeBand(geo.far, -w, geo.worldW + w, h)} fill={PAL.far} />
           </g>
 
@@ -354,17 +380,7 @@ function CityStage(p: StageProps) {
               <path key={i} d={groundBand(geo.terrain.profile, -w, geo.worldW + w, h + 60, [0, 8, 40, 100, 190][i] * geo.k)} fill={c} />
             ))}
             <Promenade terrain={geo.terrain} />
-            {DISTRICTS.map((d, i) => {
-              const [x, y] = geo.stops[i];
-              return (
-                <District key={d.id} i={i} x={x} y={y} k={geo.k} flat={geo.flats[i]} profile={geo.terrain.profile} active={i === index} onPick={() => p.onPick(i)} label={districtStat(d.id, p.data)}>
-                  {d.id === 'clock' && <ClockTower x={x} y={y} k={geo.k} day={day} ts={p.clockTs} onSky={p.onSky} compact={split} />}
-                  {d.id === 'vault' && p.data && <VaultTowers x={x} y={y} k={geo.k} items={p.data.tradfiScale} selected={p.scaleId} onSelect={p.onScale} compact={split} />}
-                  {d.id === 'plaza' && <Plaza x={x + geo.flats[i] * 0.16} y={y} k={geo.k} width={geo.flats[i] * 1.62} citizens={p.citizens} selected={p.assetId} onSelect={p.onAsset} reducedMotion={reducedMotion} />}
-                  {d.id === 'mint' && p.data && <GoldMint x={x} y={y} k={geo.k} gap={geo.flats[i] * 2.4} data={p.data} />}
-                </District>
-              );
-            })}
+            {districts}
             <WalkingGecko terrain={geo.terrain} index={index} arrivePose={(i) => POSE[DISTRICTS[i].id]} scale={Math.max(0.4, Math.min(0.75, geo.k * 0.8))} reducedMotion={reducedMotion} />
           </g>
           <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
@@ -478,9 +494,11 @@ function ClockTower({ x, y, k, day, ts, onSky, compact }: { x: number; y: number
       <path d={hand(ha, r * 0.55)} stroke="#15122a" strokeWidth={3.4 * k} strokeLinecap="round" className="lab-fc-hand" />
       <path d={hand(ma, r * 0.82)} stroke="#15122a" strokeWidth={2.2 * k} strokeLinecap="round" className="lab-fc-hand" />
       <circle cx={x} cy={fy} r={2.6 * k} fill="#15122a" />
-      {[0.42, 0.6, 0.78].map((f) => (
-        <rect key={f} className="lab-fc-window" x={x - 8 * k} y={top + th * f} width={16 * k} height={10 * k} rx={2 * k} fill="#ffd98a" />
-      ))}
+      <g className={`lab-fc-windows${day ? ' is-dim' : ''}`}>
+        {[0.42, 0.6, 0.78].map((f) => (
+          <rect key={f} className="lab-fc-window" x={x - 8 * k} y={top + th * f} width={16 * k} height={10 * k} rx={2 * k} fill="#ffd98a" />
+        ))}
+      </g>
       <g
         className={`lab-fc-skypill${day ? ' is-day' : ''}`}
         role="button"

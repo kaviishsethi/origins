@@ -40,7 +40,7 @@
   pointer-events: none;
 }
 /* The camera dive: a feathered disc of the destination's sky (transform/opacity only, so it stays on
-   the compositor), and two translucent cloud wisps sweeping outward past the edges. */
+   the compositor), and two flat SVG cumulus banks parting left and right past the edges. */
 .lab-iris-glow,
 .lab-iris-cloud {
   position: absolute;
@@ -65,11 +65,21 @@
   width: 70vmax;
   height: 34vmax;
   margin: -17vmax 0 0 -35vmax;
-  background:
-    radial-gradient(closest-side, rgba(238, 242, 255, 0.85), rgba(238, 242, 255, 0) 100%) 8% 62% / 46% 74% no-repeat,
-    radial-gradient(closest-side, rgba(238, 242, 255, 0.9), rgba(238, 242, 255, 0) 100%) 46% 30% / 52% 92% no-repeat,
-    radial-gradient(closest-side, rgba(238, 242, 255, 0.8), rgba(238, 242, 255, 0) 100%) 90% 64% / 44% 70% no-repeat;
+  overflow: visible;
   opacity: 0;
+}
+/* Flat Kurzgesagt cumulus: crisp fills only, the shelf and the far bank take the destination's sky. */
+.lab-cloud-body {
+  fill: #f4f3ff;
+}
+.lab-cloud-hi {
+  fill: #ffffff;
+}
+.lab-cloud-shelf {
+  fill: color-mix(in oklab, var(--iris-tint) 34%, #c9c6ee);
+}
+.lab-cloud-far {
+  fill: color-mix(in oklab, var(--iris-tint) 18%, #e4e2fb);
 }
 .lab-iris.is-closing .lab-iris-glow {
   animation: lab-iris-bloom 0.55s cubic-bezier(0.55, 0, 0.7, 0.35) forwards;
@@ -112,12 +122,12 @@
     transform: translate(0, 0) scale(0.25);
     opacity: 0;
   }
-  45% {
-    opacity: 0.75;
+  40% {
+    opacity: 1;
   }
   to {
-    transform: translate(-34vw, -22vh) scale(1);
-    opacity: 0.8;
+    transform: translate(-34vw, -12vh) scale(1);
+    opacity: 1;
   }
 }
 @keyframes lab-cloud-b-in {
@@ -125,31 +135,31 @@
     transform: translate(0, 0) scale(-0.2, 0.2);
     opacity: 0;
   }
-  45% {
-    opacity: 0.65;
+  40% {
+    opacity: 1;
   }
   to {
-    transform: translate(32vw, 20vh) scale(-0.9, 0.9);
-    opacity: 0.7;
+    transform: translate(32vw, 12vh) scale(-0.9, 0.9);
+    opacity: 1;
   }
 }
 @keyframes lab-cloud-a-out {
   from {
-    transform: translate(-34vw, -22vh) scale(1);
-    opacity: 0.8;
+    transform: translate(-34vw, -12vh) scale(1);
+    opacity: 1;
   }
   to {
-    transform: translate(-80vw, -52vh) scale(1.6);
+    transform: translate(-86vw, -24vh) scale(1.6);
     opacity: 0;
   }
 }
 @keyframes lab-cloud-b-out {
   from {
-    transform: translate(32vw, 20vh) scale(-0.9, 0.9);
-    opacity: 0.7;
+    transform: translate(32vw, 12vh) scale(-0.9, 0.9);
+    opacity: 1;
   }
   to {
-    transform: translate(78vw, 50vh) scale(-1.5, 1.5);
+    transform: translate(84vw, 22vh) scale(-1.5, 1.5);
     opacity: 0;
   }
 }
@@ -985,29 +995,21 @@
 }
 
 /* --- First Cities scene ------------------------------------------------------------------- */
-.lab-fc-daysky {
-  opacity: 0;
-  transition: opacity 1.1s ease;
+/* NYSE open/closed: pre-mounted day and night layers crossfade on opacity alone, and the lit windows dim
+   as one group per row, so a toggle touches a handful of wrappers instead of restyling the skyline. */
+.lab-fc-layer,
+.lab-fc-windows {
+  transition: opacity 420ms ease;
+  will-change: opacity;
 }
-.is-day .lab-fc-daysky {
+.lab-fc-layer {
+  opacity: 0;
+}
+.lab-fc-layer.is-on {
   opacity: 1;
 }
-.lab-sky-stars {
-  transition: opacity 1.1s ease;
-}
-.is-day .lab-sky-stars {
-  opacity: 0;
-}
-.lab-fc-sun,
-.lab-fc-moon {
-  transition: transform 1.2s cubic-bezier(0.3, 0.7, 0.3, 1);
-}
-.lab-fc-windows,
-.lab-district .lab-fc-window {
-  transition: opacity 1s ease;
-}
-.is-day .lab-fc-windows,
-.is-day .lab-district .lab-fc-window {
+.lab-fc-lit.is-dim .lab-fc-windows,
+.lab-fc-windows.is-dim {
   opacity: 0.32;
 }
 .lab-fc-promenade-glow {
@@ -2383,9 +2385,8 @@
   .lab-map-plaque,
   .lab-hab-beam-bar,
   .lab-hab-badge,
-  .lab-fc-sun,
-  .lab-fc-moon,
-  .lab-fc-daysky {
+  .lab-fc-layer,
+  .lab-fc-windows {
     transition: none !important;
   }
 }

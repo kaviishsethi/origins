@@ -1,0 +1,21 @@
+# Render Blueprint: one Docker web service (site + API) with a persistent disk for the CoinGecko cache
+# and the Extinction Lab's weekly snapshots. Set COINGECKO_API_KEY in the Render dashboard.
+services:
+  - type: web
+    name: origins
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: COINGECKO_PLAN
+        value: pro
+      - key: COINGECKO_API_KEY
+        sync: false
+    disk:
+      name: origins-data
+      mountPath: /app/server/data
+      sizeGB: 1
