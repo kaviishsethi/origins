@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-32 -76 64 78">
+<title>Egg</title>
+<ellipse cx="0" cy="-37" rx="28" ry="36" fill="#fff3df"/>
+<path d="M10,-71 C30,-57 30,-17 8,-2 C22,-15 24,-51 10,-71Z" fill="#f0d2a2"/>
+<ellipse cx="-9" cy="-51" rx="8" ry="13" fill="#fff" opacity=".9"/>
+<g fill="#f5b878"><circle cx="8" cy="-29" r="5"/><circle cx="-5" cy="-17" r="3.5"/><circle cx="14" cy="-47" r="3"/><circle cx="-14" cy="-31" r="2.4"/></g>
+</svg>

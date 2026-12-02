@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-162 -98 200 124">
+<title>Mayfly (flier, origin at thorax)</title>
+<g stroke="#d8902a" stroke-width="1.8" fill="none" stroke-linecap="round"><path d="M-80,-26 C-110,-46 -130,-60 -156,-74"/><path d="M-80,-26 C-112,-40 -134,-46 -158,-50"/><path d="M-80,-26 C-110,-32 -132,-30 -154,-24"/></g>
+<path d="M-6,-6 C-24,-34 -18,-56 -4,-58 C2,-40 4,-22 0,-6Z" fill="#e8f6ff" opacity=".6"/>
+<path d="M-10,-6 C-38,-8 -62,-14 -82,-30 L-78,-22 C-60,-4 -36,6 -10,6Z" fill="#ffc145"/>
+<path d="M-78,-22 C-60,-4 -36,6 -10,6 L-10,2 C-34,2 -56,-6 -76,-24Z" fill="#d8902a"/>
+<g stroke="#d8902a" stroke-width="2"><path d="M-24,-8 L-26,5"/><path d="M-38,-10 L-41,2"/><path d="M-52,-14 L-55,-3"/><path d="M-64,-19 L-67,-10"/></g>
+<g stroke="#a86a1a" stroke-width="2" fill="none" stroke-linecap="round"><path d="M4,6 L0,18 L-4,22"/><path d="M10,6 L14,18 L18,22"/><path d="M-4,4 L-12,16"/></g>
+<ellipse cx="0" cy="0" rx="16" ry="10" fill="#ffc145"/>
+<path d="M-16,0 C-12,8 12,8 16,0 C12,10 -12,10 -16,0Z" fill="#d8902a"/>
+<circle cx="18" cy="-3" r="9" fill="#ffc145"/>
+<circle cx="22" cy="-5" r="6" fill="#fff"/><circle cx="23.4" cy="-5" r="3.5" fill="#15122a"/><circle cx="21.9" cy="-6.7" r="1.4" fill="#fff"/>
+<path d="M24,-10 L32,-20 M21,-11 L26,-22" stroke="#a86a1a" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M-2,-8 C-10,-62 22,-94 42,-88 C36,-60 22,-30 6,-8Z" fill="#e8f6ff" opacity=".72"/>
+<g stroke="#ffffff" stroke-width="1.5" fill="none" opacity=".9"><path d="M2,-10 C8,-40 22,-70 38,-86"/><path d="M2,-10 C4,-40 12,-66 24,-82"/><path d="M4,-10 C14,-34 24,-50 34,-62"/></g>
+</svg>

@@ -11,4 +11,8 @@ data/
 # Docs: only the current plans are tracked. Drafts, storyboards and scratch stay local.
 docs/*
 !docs/VISION.md
+!docs/CHARACTER.md
 !docs/adr/
+!docs/brand/
+!docs/storyboards/
+# docs/references/ stays local: third-party frames and screenshots we may study but not republish.

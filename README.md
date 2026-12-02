@@ -1,4 +1,4 @@
-# GeckoGraphica
+# Origins
 
 **Solana, A Natural History.** Walk through Solana's whole life, then your wallet's, in a world built from live
 CoinGecko data.
@@ -13,7 +13,7 @@ Built for the Analytics, Data & Media track of
 
 **Read first:** [docs/VISION.md](docs/VISION.md) is the source of truth for the goal, the vision and the solution.
 [GLOSSARY.md](GLOSSARY.md) holds the words the product and the code share. Ideas, decisions and the roadmap are tracked
-in the [GeckoGraphica HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec76b) in Notion.
+in the [Origins HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec76b) in Notion.
 
 ## What's here
 
@@ -22,6 +22,7 @@ in the [GeckoGraphica HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec
 | **Web app** | The world, Solana's life and your wallet's life (placeholder until the renderer) | `web/src/` |
 | **API** | Every CoinGecko call, cached; the key never reaches the browser ([ADR 0001](docs/adr/0001-the-key-stays-on-the-server.md)) | `server/src/` |
 | **Rules** | Era detection, fossils and personas, shared by server and browser | `shared/` |
+| **Art** | The gecko and every creature, plant and prop, as master SVGs; [docs/CHARACTER.md](docs/CHARACTER.md) is the spec | `web/src/art/` |
 
 Two rules hold everywhere: **real data only** (no rebuilt or approximate history), and **the data decides** (every
 era, creature, fossil and persona comes from a rule in `shared/`).

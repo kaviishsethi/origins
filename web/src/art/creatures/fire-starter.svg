@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-118 -80 262 86">
+<title>Fire Starter: fire-breather</title>
+<g stroke="#7a1a40" stroke-width="8" stroke-linecap="round" fill="none"><path d="M-20,-14 Q-28,-6 -32,0"/><path d="M28,-14 Q34,-6 40,0"/></g>
+<path d="M-34,-24 C-62,-26 -88,-22 -100,-30 L-112,-42 L-104,-26 L-116,-18 L-98,-20 C-84,-14 -60,-12 -32,-12Z" fill="#c83a68"/>
+<g fill="#ffb347"><path d="M-32,-38 L-26,-52 L-18,-42Z"/><path d="M-14,-44 L-6,-60 L1,-46Z"/><path d="M4,-46 L12,-60 L19,-46Z"/><path d="M22,-44 L29,-55 L35,-41Z"/></g>
+<path d="M-40,-22 C-40,-46 -8,-52 20,-48 C40,-44 52,-32 50,-20 C48,-10 32,-8 14,-8 L-28,-8 C-38,-8 -40,-14 -40,-22Z" fill="#e0497a"/>
+<path d="M-37,-15 C-12,-10 22,-11 49,-18 C46,-10 32,-8 14,-8 L-28,-8 C-34,-8 -37,-11 -37,-15Z" fill="#ffd27a"/>
+<path d="M-30,-36 C-12,-46 14,-48 34,-40" stroke="#ff8ab0" stroke-width="4" stroke-linecap="round" fill="none"/>
+<path d="M44,-50 L36,-66 L52,-54Z" fill="#ffd27a"/><path d="M56,-54 L54,-72 L64,-56Z" fill="#ffd27a"/>
+<path d="M34,-38 C40,-56 72,-58 80,-44 C84,-34 72,-26 56,-26 C44,-26 32,-30 34,-38Z" fill="#e0497a"/>
+<path d="M36,-32 C46,-28 66,-27 81,-38 C80,-30 70,-26 56,-26 C44,-26 37,-28 36,-32Z" fill="#a82a58"/>
+<circle cx="62" cy="-42" r="7.5" fill="#fff"/><circle cx="63.8" cy="-42" r="4.4" fill="#15122a"/><circle cx="61.9" cy="-44.2" r="1.7" fill="#fff"/>
+<path d="M53,-51 L70,-47" stroke="#a82a58" stroke-width="3" stroke-linecap="round"/>
+<path d="M80,-38 C94,-50 108,-46 120,-56 C116,-42 128,-38 140,-44 C136,-28 118,-22 100,-26 C92,-28 86,-32 80,-34Z" fill="#ff6a1a"/>
+<path d="M84,-36 C96,-44 106,-40 114,-46 C112,-36 120,-34 128,-36 C122,-28 110,-26 98,-28 C92,-30 88,-32 84,-34Z" fill="#ffd23a"/>
+<g stroke="#e0497a" stroke-width="9" stroke-linecap="round" fill="none"><path d="M-26,-14 Q-36,-6 -40,0"/><path d="M22,-13 Q30,-6 32,0"/></g>
+<g fill="#ffd27a"><path d="M-46,0 L-42,-5 L-38,0Z"/><path d="M-38,1 L-34,-4 L-30,1Z"/><path d="M28,1 L32,-4 L36,1Z"/><path d="M36,0 L40,-5 L44,0Z"/></g>
+</svg>
