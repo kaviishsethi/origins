@@ -26,6 +26,9 @@ import type {
   WalletLife,
   WalletProgressEvent,
   WalletSurvivalBenchmark,
+  WalletYearInReview,
+  WalletYearMonth,
+  WalletYearTopToken,
   WorldData,
 } from '../../shared/types.ts';
 
@@ -47,6 +50,25 @@ const SCAN_FLOOR = '2021-01-01';
 const GAP_SWEEP_DAYS = 180;
 /** Parallel slices per narrowing round when finding the hatch day. */
 const BISECT_SLICES = 6;
+
+/** Wrapped covers the rolling year: today and the 364 days before it. */
+const YEAR_DAYS = 365;
+
+/**
+ * The 30-day windows (each ≤30 days for the API) covering the rolling year, newest first. The first is
+ * exactly the recent window, so it is never fetched twice; each next window ends on the day the previous
+ * one starts, so an exclusive `to` on the API side can never skip a day (trades dedupe by id).
+ */
+export function yearWindows(today: string): Array<readonly [string, string]> {
+  const floor = addDays(today, -(YEAR_DAYS - 1));
+  const out: Array<readonly [string, string]> = [];
+  for (let to = today; ; ) {
+    const from = diffDays(floor, to) > 29 ? addDays(to, -29) : floor;
+    out.push([from, to]);
+    if (from <= floor) return out;
+    to = from;
+  }
+}
 
 /** One 30-day checkpoint per calendar quarter from the scan floor to today (each ≤30 days for the API). */
 function quarterlyCheckpoints(today: string): Array<readonly [string, string]> {
@@ -90,7 +112,7 @@ interface RawList<T> {
   meta?: { next_cursor?: string | null };
 }
 
-interface RawTrade {
+export interface RawTrade {
   id?: string;
   attributes?: {
     block_timestamp?: string;
@@ -107,7 +129,7 @@ interface RawTrade {
   };
 }
 
-interface RawTransfer {
+export interface RawTransfer {
   id?: string;
   attributes?: {
     block_timestamp?: string;
@@ -451,6 +473,26 @@ async function buildWalletLife(
     const recentFrom = addDays(today, -29);
     const recentPromise = scanWindow(recentFrom, today, true);
 
+    // The rolling year for Wrapped: every 30-day window of the last 365 days. Transfers first; trades
+    // only for an active window (every trade moves tokens), as the checkpoints do. A busy wallet's 30-day
+    // window can time out upstream (408, not retried); it is then read as two halves that share a day.
+    const scanYearWindow = async (from: string, to: string): Promise<ActivityWindow> => {
+      const window = await scanWindow(from, to);
+      return hasActivity(window) ? scanWindow(from, to, true) : window;
+    };
+    const yearPromise = Promise.all(
+      yearWindows(today).map(async ([from, to]): Promise<ActivityWindow[]> => {
+        try {
+          return [await scanYearWindow(from, to)];
+        } catch (err) {
+          const mid = addDays(from, Math.floor(diffDays(from, to) / 2));
+          if (mid <= from || mid >= to) throw err;
+          return Promise.all([scanYearWindow(from, mid), scanYearWindow(mid, to)]);
+        }
+      }),
+    ).then((windows) => windows.flat());
+    yearPromise.catch(() => {}); // awaited below
+
     // The asteroid impacts come from the detected chapters, never a fixed date.
     const impacts: KeyMoment[] = world.keyMoments.filter((moment) => moment.kind === 'impact');
     const impactWindows = await Promise.all(
@@ -545,21 +587,22 @@ async function buildWalletLife(
       hatchDate = found.date;
       hatchWindow = found.window;
     } else {
-      const recent = await recentPromise;
-      const earliestImpact = impactWindows.find(hasActivity);
-      if (earliestImpact) {
-        hatchDate = windowDates(earliestImpact).sort()[0];
-        hatchWindow = earliestImpact;
-      } else if (hasActivity(recent)) {
-        hatchDate = windowDates(recent).sort()[0];
-        hatchWindow = recent;
+      // No quarterly checkpoint caught it: the earliest active impact or rolling-year window is the hatch
+      // (the year windows include the recent one).
+      const earliest = [...impactWindows, ...(await yearPromise)]
+        .filter(hasActivity)
+        .map((window) => ({ window, date: windowDates(window).sort()[0] }))
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];
+      if (earliest) {
+        hatchDate = earliest.date;
+        hatchWindow = earliest.window;
       }
     }
 
     await recentPromise;
     if (!hatchDate || !hatchWindow) throw new WalletNotFoundError(address);
-    const checkpointResults = await Promise.all(checkpointPromises);
-    return { hatchDate, hatchWindow, recentPromise, impacts, impactWindows, checkpointResults };
+    const [checkpointResults, yearScan] = await Promise.all([Promise.all(checkpointPromises), yearPromise]);
+    return { hatchDate, hatchWindow, recentPromise, impacts, impactWindows, checkpointResults, yearScan };
   })();
   hatchScan.catch(() => {}); // awaited below; never an unhandled rejection if the wallet fails fast
 
@@ -623,11 +666,18 @@ async function buildWalletLife(
     if (token.address && token.symbol) symbolByAddress.set(token.address, token.symbol);
   }
 
-  const { hatchDate, hatchWindow, recentPromise, impacts, impactWindows, checkpointResults } = await hatchScan;
+  const { hatchDate, hatchWindow, recentPromise, impacts, impactWindows, checkpointResults, yearScan } = await hatchScan;
 
-  // The story's windows: recent, the impacts, the hatch, and every active checkpoint with its trades.
+  // The story's windows: recent, the impacts, the hatch, every active checkpoint with its trades, and the
+  // rolling year that Wrapped reads.
   const activeCheckpoints = checkpointResults.filter((r) => r.active).map((r) => r.window);
-  const allWindows: ActivityWindow[] = [await recentPromise, ...impactWindows, ...activeCheckpoints, hatchWindow];
+  const allWindows: ActivityWindow[] = [
+    await recentPromise,
+    ...impactWindows,
+    ...activeCheckpoints,
+    hatchWindow,
+    ...yearScan.filter(hasActivity),
+  ];
   const windowsScanned = new Set([...transferMemo.keys(), ...tradeMemo.keys()]).size;
   const activityDates = new Set<string>();
   for (const window of allWindows) for (const date of windowDates(window)) activityDates.add(date);
@@ -771,6 +821,31 @@ async function buildWalletLife(
 
   const holdStats = buildHoldStats(trades, pnlTokens, daysAlive, balances.length);
 
+  // Transfers name their token, so they label year tokens the ledger and balances never saw.
+  const transferSymbols = new Map<string, { symbol: string; name: string }>();
+  for (const transfer of transfers) {
+    const a = transfer.attributes;
+    if (a?.token_address && a.symbol) transferSymbols.set(a.token_address, { symbol: a.symbol, name: a.name ?? a.symbol });
+  }
+  const yearInReview = buildWalletYearInReview({
+    today,
+    trades,
+    transfers,
+    resolveToken: (tokenAddress, symbolHint) => {
+      const symbol = symbolHint ?? symbolByAddress.get(tokenAddress) ?? transferSymbols.get(tokenAddress)?.symbol;
+      const meta = lookup.resolve({ address: tokenAddress, symbol });
+      const status = tokenStatus.get(tokenAddress);
+      const resolvedSymbol = meta?.symbol || status?.symbol || symbol;
+      if (!resolvedSymbol) return null;
+      return {
+        symbol: resolvedSymbol,
+        name: meta?.name || status?.name || transferSymbols.get(tokenAddress)?.name || resolvedSymbol,
+        category: meta?.category ?? 'other',
+        isFossil: status ? statusIsDead(status, meta?.athChangePct) : meta?.isFossil === true,
+      };
+    },
+  });
+
   // Survival benchmark: every bought creature whose live state is known, alive or dead today.
   let measuredBought = 0;
   let aliveBought = 0;
@@ -908,6 +983,164 @@ async function buildWalletLife(
       oldestActivityDate: hatchDate,
     },
     ...(survivalBenchmark ? { survivalBenchmark } : {}),
+    yearInReview,
+  };
+}
+
+// --- Year in review (Wrapped: the rolling last 365 days) ---
+
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export interface YearTokenMeta {
+  symbol: string;
+  name: string;
+  category: TokenCategory;
+  isFossil: boolean;
+}
+
+/** A trade's USD volume, or 0 when CoinGecko flags it anomalous or the figure is unusable. */
+function tradeVolumeUsd(trade: RawTrade): number {
+  const a = trade.attributes;
+  if (a?.is_anomalous) return 0;
+  const v = Number(a?.volume_in_usd);
+  return Number.isFinite(v) && v >= 0 ? v : 0;
+}
+
+const dateOf = (timestamp: string | undefined): string | null => {
+  const ts = Date.parse(timestamp ?? '');
+  return Number.isFinite(ts) ? isoDay(ts) : null;
+};
+
+/**
+ * The wallet's rolling year (today and the 364 days before it): totals, a 12-month rhythm ending in
+ * today's UTC month, its busiest month and day, top tokens and habitats. Pure: trades and transfers in,
+ * token metadata through `resolveToken`. Activity in the window's partial oldest month counts in the
+ * totals but has no bar, because the rhythm is exactly 12 calendar months.
+ */
+export function buildWalletYearInReview(opts: {
+  today: string;
+  trades: RawTrade[];
+  transfers: RawTransfer[];
+  resolveToken: (address: string, symbol?: string) => YearTokenMeta | null;
+}): WalletYearInReview {
+  const { today, resolveToken } = opts;
+  const windowFrom = addDays(today, -(YEAR_DAYS - 1));
+  const windowTo = today;
+  const inWindow = (date: string | null): date is string => date !== null && date >= windowFrom && date <= windowTo;
+
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7)) - 1;
+  const monthlyActivity: WalletYearMonth[] = [];
+  const monthIndex = new Map<string, WalletYearMonth>();
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(Date.UTC(year, month - i, 1));
+    const entry: WalletYearMonth = {
+      month: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`,
+      label: MONTH_LABELS[d.getUTCMonth()],
+      trades: 0,
+      transfers: 0,
+      volumeUsd: 0,
+    };
+    monthlyActivity.push(entry);
+    monthIndex.set(entry.month, entry);
+  }
+
+  const activeDates = new Set<string>();
+  const days = new Map<string, { date: string; trades: number; volumeUsd: number }>();
+  const tokens = new Map<string, WalletYearTopToken & { category: TokenCategory }>();
+  const metaCache = new Map<string, YearTokenMeta | null>();
+  const meta = (tokenAddress: string): YearTokenMeta | null => {
+    if (!metaCache.has(tokenAddress)) metaCache.set(tokenAddress, resolveToken(tokenAddress));
+    return metaCache.get(tokenAddress)!;
+  };
+  const isQuote = (tokenAddress: string, m: YearTokenMeta | null): boolean =>
+    isSolOrWrapper(m?.symbol, tokenAddress) || isStablecoinSymbol(m?.symbol) || isPureStable(m?.symbol);
+
+  let tradesCount = 0;
+  let volumeUsd = 0;
+  for (const trade of opts.trades) {
+    const a = trade.attributes;
+    const date = dateOf(a?.block_timestamp);
+    if (!inWindow(date)) continue;
+    const volume = tradeVolumeUsd(trade);
+    tradesCount++;
+    volumeUsd += volume;
+    activeDates.add(date);
+    const m = monthIndex.get(date.slice(0, 7));
+    if (m) {
+      m.trades++;
+      m.volumeUsd += volume;
+    }
+    const day = days.get(date) ?? { date, trades: 0, volumeUsd: 0 };
+    day.trades++;
+    day.volumeUsd += volume;
+    days.set(date, day);
+
+    // The traded token is the side that is neither SOL nor a stablecoin: bought on a buy, sold on a sell.
+    const buy = a?.kind === 'buy';
+    const sides = buy ? [a?.to_token_address, a?.from_token_address] : [a?.from_token_address, a?.to_token_address];
+    const tokenAddress = sides.find((side): side is string => !!side && !isQuote(side, meta(side)));
+    if (!tokenAddress) continue;
+    const tokenMeta = meta(tokenAddress);
+    const entry = tokens.get(tokenAddress) ?? {
+      symbol: tokenMeta?.symbol || `${tokenAddress.slice(0, 4)}…${tokenAddress.slice(-4)}`,
+      name: tokenMeta?.name || tokenMeta?.symbol || tokenAddress,
+      address: tokenAddress,
+      trades: 0,
+      volumeUsd: 0,
+      isFossil: tokenMeta?.isFossil === true,
+      category: tokenMeta?.category ?? 'other',
+    };
+    entry.trades++;
+    entry.volumeUsd += volume;
+    tokens.set(tokenAddress, entry);
+  }
+
+  let transfersCount = 0;
+  for (const transfer of opts.transfers) {
+    const date = dateOf(transfer.attributes?.block_timestamp);
+    if (!inWindow(date)) continue;
+    transfersCount++;
+    activeDates.add(date);
+    const m = monthIndex.get(date.slice(0, 7));
+    if (m) m.transfers++;
+  }
+
+  for (const m of monthlyActivity) m.volumeUsd = round2(m.volumeUsd);
+
+  const byTradesThenVolume = <T extends { trades: number; volumeUsd: number }>(a: T, b: T): number =>
+    b.trades - a.trades || b.volumeUsd - a.volumeUsd;
+
+  let busiestMonth: WalletYearMonth | null = null;
+  if (tradesCount > 0) {
+    busiestMonth = [...monthlyActivity].filter((m) => m.trades > 0).sort(byTradesThenVolume)[0] ?? null;
+  } else if (transfersCount > 0) {
+    busiestMonth = [...monthlyActivity].filter((m) => m.transfers > 0).sort((a, b) => b.transfers - a.transfers)[0] ?? null;
+  }
+
+  const topDay = [...days.values()].sort(byTradesThenVolume)[0];
+  const ranked = [...tokens.values()].sort(byTradesThenVolume);
+
+  const counts: Record<TokenCategory, number> = { meme: 0, defi: 0, infra: 0, bluechip: 0, other: 0 };
+  for (const token of ranked) counts[token.category] += token.trades;
+  const habitats = habitatSlices(counts);
+
+  return {
+    windowFrom,
+    windowTo,
+    tradesCount,
+    transfersCount,
+    volumeUsd: round2(volumeUsd),
+    activeDays: activeDates.size,
+    activeMonths: monthlyActivity.filter((m) => m.trades + m.transfers > 0).length,
+    monthlyActivity,
+    busiestMonth,
+    biggestDay: topDay ? { date: topDay.date, trades: topDay.trades, volumeUsd: round2(topDay.volumeUsd) } : null,
+    topTokens: ranked.slice(0, 5).map(({ category: _category, ...token }) => ({ ...token, volumeUsd: round2(token.volumeUsd) })),
+    uniqueTokensTraded: ranked.length,
+    deadTokensTried: ranked.filter((token) => token.isFossil).length,
+    habitats,
+    primaryHabitatName: habitats[0]?.habitatName ?? HABITAT_NAMES.other,
   };
 }
 
@@ -1180,6 +1413,11 @@ function buildHabitats(
     }
   }
 
+  return habitatSlices(counts);
+}
+
+/** Trade counts per category → habitat slices, largest first, shares summing to exactly 100. */
+function habitatSlices(counts: Record<TokenCategory, number>): WalletHabitatSlice[] {
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
   const categories = (Object.keys(counts) as TokenCategory[])
     .filter((category) => counts[category] > 0)
@@ -1503,7 +1741,7 @@ export async function getWalletLife(
 ): Promise<WalletLife> {
   if (!isValidSolanaAddress(address)) throw new InvalidWalletAddressError(address);
 
-  const key = `origins:wallet:v10:${address}:${todayIso()}`;
+  const key = `origins:wallet:v11:${address}:${todayIso()}`;
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });

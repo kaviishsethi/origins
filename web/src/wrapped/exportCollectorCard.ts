@@ -1,7 +1,8 @@
 // Solana Wrapped collector card export: the Card 05 holo finale as a 1080×1350 PNG.
 //
 // Same pipeline as the wallet share card (wallet/exportCard.ts): one self-contained SVG string with the
-// real master creature from ART, a mini terrain sampled from world.daily, and Outfit inlined as data:
+// real master creature from ART, a mini terrain of the Wrapped year (the trailing 365 days of world.daily),
+// and Outfit inlined as data:
 // URIs, rasterised client-side through <img> → <canvas>. Nothing external is referenced, so the canvas is
 // never CORS-tainted. Flat editorial palette only; the foil is white stripes at low opacity.
 
@@ -11,7 +12,7 @@ import { buildPriceSampler, computeLogBounds } from '../world/terrain.ts';
 import type { WorldData } from '../../../shared/types.ts';
 import { embeddedOutfitCss } from '../wallet/exportCard.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
-import type { WrappedDeck, WrappedHoloTier } from './wrappedDeck.ts';
+import { WRAPPED_YEAR_DAYS, wrappedYearDaily, type WrappedDeck, type WrappedHoloTier } from './wrappedDeck.ts';
 
 export const COLLECTOR_CARD_WIDTH = 1080;
 export const COLLECTOR_CARD_HEIGHT = 1350;
@@ -75,9 +76,9 @@ interface Terrain {
   trail: string;
 }
 
-/** Three stacked ridges and the SOL price line on a log scale across the whole series. */
-function miniTerrain(world: WorldData, sinceTs: number | null): Terrain {
-  const daily = world.daily;
+/** Three stacked ridges and the SOL price line on a log scale across the card's trailing window. */
+function miniTerrain(world: WorldData, days: number, sinceTs: number | null): Terrain {
+  const daily = wrappedYearDaily(world, days);
   if (daily.length < 2) return { strata: [], priceLine: '', trail: '' };
   const firstTs = daily[0].ts;
   const lastTs = daily[daily.length - 1].ts;
@@ -138,7 +139,7 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   const holo = deck.cards[4];
   const frame = TIER_FRAME[deck.holoTier];
   const sinceTs = deck.kind === 'wallet' && holo.highlightSinceDate ? Date.parse(`${holo.highlightSinceDate}T00:00:00Z`) : null;
-  const terrain = holo.showTerrain === false ? null : miniTerrain(world, Number.isFinite(sinceTs) ? sinceTs : null);
+  const terrain = holo.showTerrain === false ? null : miniTerrain(world, holo.terrainDays ?? WRAPPED_YEAR_DAYS, Number.isFinite(sinceTs) ? sinceTs : null);
   const strataFill = ['#3b4a92', '#2b3577', '#1e2559'];
   const groundY = AY + AH - 64;
   const creature = placeArt(creatureKey(holo.creature ?? deck.personaId), 540, groundY + 6, 500, AH * 0.5);
@@ -156,6 +157,7 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   const stats = holo.stats.slice(0, 4);
   const gridTop = traits.length ? 980 : 948;
   const rowH = 118;
+  const windowLine = `${deck.windowLabel} · last 12 months`;
   const footer = `${COINGECKO_ATTRIBUTION_TEXT}${holo.source.includes('DeFiLlama') ? ' · DeFiLlama' : ''} · origins`;
 
   // Foil: diagonal white bands across the art window, very low opacity.
@@ -210,7 +212,8 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
     .map((s, i) => statCell(s.label, s.value, s.tone ?? 'default', i % 2 ? 572 : 112, gridTop + 38 + Math.floor(i / 2) * rowH))
     .join('')}
 
-  <text x="540" y="${gridTop + rowH * 2 + 62}" text-anchor="middle" fill="${MUTED}" font-size="21" font-weight="500">${esc(footer)}</text>
+  <text x="540" y="${gridTop + rowH * 2 + 38}" text-anchor="middle" fill="${IVORY}" font-size="23" font-weight="700" letter-spacing="1.5" style="font-variant-numeric:tabular-nums">${esc(windowLine.toUpperCase())}</text>
+  <text x="540" y="${gridTop + rowH * 2 + 66}" text-anchor="middle" fill="${MUTED}" font-size="21" font-weight="500">${esc(footer)}</text>
 </svg>`;
 }
 

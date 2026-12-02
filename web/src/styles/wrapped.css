@@ -178,6 +178,10 @@
   font: 800 clamp(32px, 4vw, 46px) / 1.05 var(--font);
   letter-spacing: -0.025em;
 }
+.wr-window {
+  color: var(--wr-ivory);
+  white-space: nowrap;
+}
 .wr-table-head p {
   margin: 8px 0 0;
   font: 500 16px/1.4 var(--font);
@@ -391,6 +395,7 @@
   cursor: pointer;
 }
 .wr-pack {
+  --tear: 0;
   position: relative;
   height: min(416px, calc(100dvh - 260px));
   aspect-ratio: 286 / 416;
@@ -438,44 +443,71 @@
   z-index: 3;
   clip-path: inset(0 0 calc(100% - var(--seam)) 0);
   transform-origin: 0% var(--seam);
-  transform: translate(calc(var(--tear) * 16px), calc(var(--tear) * -20px)) rotate(calc(var(--tear) * -10deg));
+  transform: translate3d(calc(var(--tear) * 16px), calc(var(--tear) * -20px), 0) rotate(calc(var(--tear) * -10deg));
   transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.3s ease;
 }
 .wr-pack.is-dragging .wr-pack-cap {
   transition: none;
 }
+/* Beat 1: the cap shears off and spins up and away. */
 .wr-pack.is-ripping .wr-pack-cap {
-  transform: translate(60px, -140px) rotate(-24deg);
+  transform: translate3d(46px, -170px, 0) rotate(-28deg);
   opacity: 0;
-  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.42s ease 0.08s;
+  transition: transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease 0.1s;
 }
-.wr-pack-cards {
+
+/* The five-card deck tucked in the pouch: a sliver peeks as the cap lifts, then (beat 2) it rises and fans. */
+.wr-pouch-cards {
   position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 12%;
-  height: 62%;
+  left: 15%;
+  right: 15%;
+  top: 9%;
+  height: 60%;
   z-index: 0;
-  transition: transform 0.46s cubic-bezier(0.2, 0.7, 0.2, 1) 0.06s;
 }
-.wr-pack-cards i {
+.wr-pouch-cards i {
   position: absolute;
   inset: 0;
-  border-radius: 10px;
-  background: var(--wr-panel);
-  border: 2px solid var(--wr-gold);
+  border-radius: 9px;
+  background: var(--wr-deep);
+  border: 1.5px solid var(--c);
+  box-shadow: inset 0 0 0 4px var(--wr-deep), inset 0 0 0 5px rgba(244, 241, 234, 0.16), 0 -4px 14px rgba(8, 6, 26, 0.5);
+  transform-origin: 50% 100%;
+  transform: translate3d(0, calc(var(--i) * 1.5px), 0);
 }
-.wr-pack-cards i:nth-child(1) {
-  transform: translate(-6px, 4px) rotate(-3deg);
-  border-color: var(--wr-teal);
+.wr-pouch-cards i::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  width: 26%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border: 1.5px solid var(--c);
+  opacity: 0.7;
 }
-.wr-pack-cards i:nth-child(2) {
-  transform: translate(6px, 2px) rotate(2.5deg);
-  border-color: var(--wr-sky);
+.wr-pack.is-ripping .wr-pouch-cards i {
+  animation: wr-pouch-rise 0.46s cubic-bezier(0.2, 0.9, 0.25, 1) 0.22s forwards;
 }
-.wr-pack.is-ripping .wr-pack-cards {
-  transform: translateY(-30%);
+
+/* The light inside the pouch, erupting up out of the opened rim. */
+.wr-rip-flare {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: var(--seam);
+  height: 76%;
+  z-index: 2;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  transform: translate3d(0, -100%, 0) scaleY(0);
+  opacity: 0;
+  background: radial-gradient(50% 100% at 50% 100%, rgba(255, 250, 236, 0.95), rgba(244, 185, 66, 0.55) 34%, rgba(244, 185, 66, 0) 72%);
 }
+.wr-pack.is-ripping .wr-rip-flare {
+  animation: wr-flare 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
 .wr-seam {
   position: absolute;
   left: 2%;
@@ -483,21 +515,53 @@
   top: var(--seam);
   z-index: 4;
   border-top: 2px dashed rgba(244, 185, 66, 0.75);
-  transition: opacity 0.2s ease;
+  transition: opacity 0.25s ease 0.06s;
 }
-.wr-seam-lit {
+/* The energy slit: a glowing seam that widens with the tear, and the soft bloom leaking out of it. */
+.wr-tear-beam,
+.wr-tear-bloom {
   position: absolute;
   left: 0;
-  top: -2px;
-  height: 2px;
-  width: calc(var(--tear) * 100%);
-  background: var(--wr-gold);
-  box-shadow: 0 0 10px rgba(244, 185, 66, 0.8);
+  right: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(var(--tear));
+  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.28s ease;
+  pointer-events: none;
+}
+.wr-tear-beam {
+  top: -3.5px;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(244, 185, 66, 0.95), #f4f1ea 55%, #fffaf0);
+  box-shadow: 0 0 10px rgba(244, 185, 66, 0.9), 0 0 24px rgba(244, 241, 234, 0.45);
+}
+.wr-tear-bloom {
+  top: -36px;
+  height: 70px;
+  opacity: min(1, calc(var(--tear) * 1.4));
+  background: radial-gradient(60% 46% at 50% 50%, rgba(255, 250, 236, 0.5), rgba(244, 185, 66, 0.2) 48%, transparent 74%);
+}
+.wr-pack.is-dragging .wr-tear-beam,
+.wr-pack.is-dragging .wr-tear-bloom {
+  transition: none;
+}
+/* The tab rides the tear without animating `left`: its track slides by (tear − 1) of its own width. */
+.wr-tear-track {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 86%;
+  height: 0;
+  transform: translate3d(calc((var(--tear) - 1) * 100%), 0, 0);
+  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.wr-pack.is-dragging .wr-tear-track {
+  transition: none;
 }
 .wr-tear-tab {
   position: absolute;
   top: -15px;
-  left: calc(var(--tear) * 86%);
+  left: 100%;
   width: 30px;
   height: 28px;
   border-radius: 6px 10px 10px 6px;
@@ -531,29 +595,36 @@
 }
 .wr-sparks {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
   top: var(--seam);
+  height: 0;
   z-index: 5;
   pointer-events: none;
 }
 .wr-spark {
   position: absolute;
-  left: -5px;
-  top: -5px;
-  width: 10px;
-  height: 10px;
+  left: var(--x);
+  top: 0;
+  width: var(--s);
+  height: var(--s);
+  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
   opacity: 0;
-}
-.wr-spark.is-dot {
-  border-radius: 50%;
 }
 .wr-spark.is-diamond {
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  width: 12px;
-  height: 12px;
+}
+.wr-spark.is-star {
+  width: calc(var(--s) * 1.5);
+  height: calc(var(--s) * 1.5);
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+}
+.wr-spark.is-rect {
+  height: calc(var(--s) * 0.42);
+  border-radius: 1px;
 }
 .wr-pack.is-ripping .wr-spark {
-  animation: wr-spark 0.62s cubic-bezier(0.15, 0.7, 0.3, 1) forwards;
+  animation: wr-spark 0.66s cubic-bezier(0.12, 0.75, 0.3, 1) var(--delay) forwards;
 }
 .wr-pack.is-charging .wr-pack-inner {
   animation: wr-charge 1.7s ease-in-out infinite;
@@ -604,20 +675,62 @@
 }
 
 /* --- The collector card ------------------------------------------------------------------ */
+/* Layers: .wr-card (perspective, size container, deal-off motion) → .wr-card-tilt (pointer tilt) →
+   .wr-card-spin (the 3D flip) → .wr-card-front / .wr-card-back (two backface-hidden faces). */
 .wr-card {
   position: relative;
   container-type: inline-size;
   aspect-ratio: 5 / 7;
   border-radius: 18px;
-  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition: transform 0.08s linear;
-  box-shadow: 0 24px 50px rgba(8, 6, 26, 0.55);
+  perspective: 1100px;
 }
-.wr-card.is-settling {
+.wr-card-tilt,
+.wr-card-spin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.wr-card-tilt {
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.08s linear;
+}
+.wr-card.is-settling .wr-card-tilt {
   transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .wr-card.is-clickable {
   cursor: pointer;
+}
+.wr-card-front,
+.wr-card-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  box-shadow: 0 24px 50px rgba(8, 6, 26, 0.55);
+}
+.wr-card-back {
+  transform: rotateY(180deg);
+  overflow: hidden;
+  background: var(--wr-deep);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 26px color-mix(in srgb, var(--accent) 34%, transparent),
+    0 24px 50px rgba(8, 6, 26, 0.55);
+}
+.wr-card-back.is-holo {
+  box-shadow: inset 0 0 0 2px var(--wr-gold), inset 0 0 40px rgba(244, 185, 66, 0.28), 0 0 44px rgba(244, 185, 66, 0.5), 0 24px 50px rgba(8, 6, 26, 0.55);
+}
+.wr-card-back svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wr-back-word {
+  font: 800 15px var(--font);
+  letter-spacing: 0.36em;
+}
+.wr-back-sub {
+  font: 700 7.5px var(--font);
+  letter-spacing: 0.3em;
 }
 .wr-card-face {
   position: absolute;
@@ -784,7 +897,112 @@
   display: block;
   height: 100%;
   border-radius: 999px;
+  transform-origin: 0 50%;
 }
+
+/* 12-month rhythm: one column per month, the peak in gold with its pill, the month to date hatched. */
+.wr-visual.is-rhythm {
+  display: flex;
+  flex-direction: column;
+  gap: 1.8cqw;
+  padding: 2.6cqw 3.4cqw 2.4cqw;
+}
+.wr-rhythm {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 1cqw;
+}
+.wr-rhythm-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  outline: none;
+  border-radius: 1cqw;
+}
+.wr-rhythm-col:focus-visible {
+  box-shadow: 0 0 0 1px var(--wr-ivory);
+}
+.wr-rhythm-track {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  border-bottom: 1px solid rgba(244, 241, 234, 0.2);
+}
+.wr-rhythm-plot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: 7cqw;
+}
+.wr-rhythm-bar {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 0;
+  border-radius: 0.9cqw 0.9cqw 0 0;
+  background: color-mix(in srgb, var(--accent) 52%, rgba(244, 241, 234, 0.2));
+  transform-origin: 50% 100%;
+  transition: background 0.15s ease;
+}
+.wr-rhythm-col.is-peak .wr-rhythm-bar {
+  background: var(--wr-gold);
+}
+.wr-rhythm-col.is-partial .wr-rhythm-bar {
+  background: repeating-linear-gradient(135deg, rgba(244, 241, 234, 0.42) 0 0.8cqw, rgba(244, 241, 234, 0.08) 0.8cqw 1.6cqw);
+  box-shadow: inset 0 0 0 1px rgba(244, 241, 234, 0.5);
+}
+.wr-rhythm-col.is-hover .wr-rhythm-bar,
+.wr-rhythm-col:focus-visible .wr-rhythm-bar {
+  background: var(--wr-ivory);
+}
+.wr-rhythm-col.is-peak.is-hover .wr-rhythm-bar {
+  background: #f8cd6f;
+}
+.wr-rhythm-pill {
+  position: absolute;
+  left: 50%;
+  margin-bottom: 1.2cqw;
+  transform: translateX(-50%);
+  padding: 0.9cqw 1.6cqw;
+  border-radius: 999px;
+  background: var(--wr-gold);
+  color: var(--wr-ink);
+  font: 700 2.6cqw/1 var(--font);
+  white-space: nowrap;
+  z-index: 1;
+}
+.wr-rhythm-pill.is-left {
+  left: 0;
+  transform: none;
+}
+.wr-rhythm-pill.is-right {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.wr-rhythm-label {
+  margin-top: 1.2cqw;
+  font: 600 2.3cqw/1 var(--font);
+  color: var(--wr-mute);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wr-rhythm-col.is-peak .wr-rhythm-label {
+  color: var(--wr-gold);
+}
+.wr-rhythm-caption {
+  margin: 0;
+  font: 500 2.6cqw/1.2 var(--font);
+  color: var(--wr-mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .wr-card-hero {
   margin-top: 3.8cqw;
 }
@@ -893,44 +1111,213 @@
   white-space: nowrap;
 }
 
-/* Foil sheens: a soft gold sweep on rares, the golden-ivory-teal prismatic foil on the holo. */
-.wr-card-foil {
+/* Foil. Rares: a soft gold sheen that follows the pointer. Holo: a warm gold / ivory / teal / sky
+   specular band, plus a diamond micro-lattice that shows only inside that band. */
+.wr-card-foil,
+.wr-card-lattice,
+.wr-holo-autosweep {
   position: absolute;
   inset: 0;
   border-radius: 18px;
   pointer-events: none;
   mix-blend-mode: screen;
+}
+.wr-card-foil {
   background-size: 240% 240%;
   background-position: var(--mx, 50%) var(--my, 50%);
   background-image: linear-gradient(118deg, transparent 32%, rgba(244, 185, 66, 0.14) 48%, transparent 64%);
 }
 .wr-card.is-holo .wr-card-foil {
-  background-image: linear-gradient(118deg, transparent 22%, rgba(244, 185, 66, 0.28) 38%, rgba(244, 241, 234, 0.34) 50%, rgba(79, 209, 165, 0.24) 62%, transparent 78%);
+  background-image: linear-gradient(
+    118deg,
+    transparent 41%,
+    rgba(244, 185, 66, 0.22) 45.5%,
+    rgba(244, 241, 234, 0.32) 49%,
+    rgba(79, 209, 165, 0.2) 52.5%,
+    rgba(110, 168, 254, 0.16) 55.5%,
+    transparent 59%
+  );
 }
 .wr-card.is-holo .wr-card-foil.is-static {
   background-position: 50% 50%;
   opacity: 0.5;
 }
-.wr-card.is-arriving .wr-card-foil {
-  animation: wr-sweep 1.5s cubic-bezier(0.3, 0.6, 0.3, 1) 0.15s both;
+.wr-card-lattice {
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M10 1.5 18.5 10 10 18.5 1.5 10Z' fill='none' stroke='%23f4f1ea' stroke-opacity='.6' stroke-width='.7'/%3E%3Ccircle cx='10' cy='10' r='.9' fill='%23f4b942'/%3E%3C/svg%3E");
+  background-size: 6cqw 6cqw;
+  -webkit-mask-image: linear-gradient(118deg, transparent 45%, #000 48.5%, #000 51.5%, transparent 55%);
+  mask-image: linear-gradient(118deg, transparent 45%, #000 48.5%, #000 51.5%, transparent 55%);
+  -webkit-mask-size: 240% 240%;
+  mask-size: 240% 240%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: var(--mx, 50%) var(--my, 50%);
+  mask-position: var(--mx, 50%) var(--my, 50%);
+}
+/* The landing sweep: two diagonal light bands glide across once, then the pointer foil takes over. */
+.wr-holo-autosweep {
+  overflow: hidden;
+}
+.wr-holo-autosweep i {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(244, 185, 66, 0.34) 30%,
+    rgba(255, 250, 236, 0.6) 50%,
+    rgba(79, 209, 165, 0.28) 66%,
+    rgba(110, 168, 254, 0.2) 80%,
+    transparent
+  );
+  transform: translate3d(-140%, 0, 0) skewX(-18deg);
+  animation: wr-autosweep 1.2s cubic-bezier(0.45, 0.05, 0.3, 1) calc(var(--kd) + 60ms) both;
+}
+.wr-holo-autosweep i + i {
+  opacity: 0.6;
+  animation-delay: calc(var(--kd) + 300ms);
+}
+
+/* Kinetic data: each piece lands once the face turns forward (--kd after mount). */
+.wr-card.is-kinetic .wr-rhythm-bar {
+  animation: wr-rise-y 0.52s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--kd) + var(--i) * 38ms) both;
+}
+.wr-card.is-kinetic .wr-rhythm-pill {
+  animation: wr-fade-in 0.3s ease-out calc(var(--kd) + 560ms) both;
+}
+.wr-card.is-kinetic .wr-bar-track span {
+  animation: wr-grow-x 0.56s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--kd) + var(--i) * 70ms) both;
+}
+.wr-card.is-kinetic .wr-terrain-draw {
+  animation: wr-draw 0.78s ease-out var(--kd) both;
+}
+.wr-card.is-kinetic .wr-card-stats > div {
+  animation: wr-stat-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--kd) + 90ms + var(--i) * 60ms) both;
 }
 
 /* --- Stage 3 · Reveal -------------------------------------------------------------------- */
 .wr-reveal {
-  --card-h: min(520px, calc(100dvh - 190px));
+  --card-h: min(520px, calc(100dvh - 222px));
   --card-w: calc(var(--card-h) * 5 / 7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.wr-reveal:not(.is-desktop) {
+  --card-w: min(320px, 86vw, calc((100dvh - 296px) * 5 / 7));
+}
+.wr-reveal.is-finale:not(.is-desktop) {
+  --card-w: min(320px, 86vw, calc((100dvh - 432px) * 5 / 7));
+}
+.wr-reveal-body {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 16px;
 }
-.wr-reveal:not(.is-desktop) {
-  --card-w: min(320px, 86vw, calc((100dvh - 260px) * 5 / 7));
-}
-.wr-reveal.is-finale:not(.is-desktop) {
-  --card-w: min(320px, 86vw, calc((100dvh - 400px) * 5 / 7));
+.wr-reveal.is-finale:not(.is-desktop) .wr-reveal-body {
   gap: 14px;
 }
+
+/* Story strip. */
+.wr-story-bars {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  width: var(--bars-w, var(--card-w));
+  max-width: 100%;
+}
+.wr-story-bar {
+  appearance: none;
+  position: relative;
+  flex: 1 1 0;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.wr-story-bar:disabled {
+  cursor: default;
+}
+.wr-story-bar::before,
+.wr-story-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
+}
+.wr-story-bar::before {
+  background: rgba(244, 241, 234, 0.18);
+}
+.wr-story-bar::after {
+  background: rgba(244, 241, 234, 0.72);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+}
+.wr-story-bar.is-seen::after {
+  transform: scaleX(1);
+}
+.wr-story-bar.is-on::after {
+  transform: scaleX(1);
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.wr-story-bar:not(:disabled):hover::before {
+  background: rgba(244, 241, 234, 0.34);
+}
+
+/* Ambient spotlight behind the card: one orb per card, crossfaded so each slide has its own mood. The
+   layer is exactly the stage (no scroll overflow); each gradient is centred on the card (--gx). */
+.wr-stage-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.wr-stage-glow i {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.65s ease;
+  will-change: opacity;
+}
+.wr-stage-glow i.is-on {
+  opacity: 1;
+}
+.wr-stage-glow .is-sky {
+  background: radial-gradient(circle 560px at var(--gx, 50%) 50%, rgba(110, 168, 254, 0.26), rgba(110, 168, 254, 0.08) 55%, transparent);
+}
+.wr-stage-glow .is-amber,
+.wr-stage-glow .is-gold {
+  background: radial-gradient(circle 560px at var(--gx, 50%) 50%, rgba(244, 185, 66, 0.24), rgba(244, 185, 66, 0.07) 55%, transparent);
+}
+.wr-stage-glow .is-coral {
+  background: radial-gradient(circle 560px at var(--gx, 50%) 50%, rgba(240, 113, 103, 0.24), rgba(240, 113, 103, 0.07) 55%, transparent);
+}
+.wr-stage-glow .is-teal {
+  background: radial-gradient(circle 560px at var(--gx, 50%) 50%, rgba(79, 209, 165, 0.24), rgba(79, 209, 165, 0.07) 55%, transparent);
+}
+.wr-stage-glow .is-holo {
+  background: radial-gradient(
+    circle 600px at var(--gx, 50%) 50%,
+    rgba(255, 248, 230, 0.3),
+    rgba(244, 185, 66, 0.3) 26%,
+    rgba(244, 185, 66, 0.1) 56%,
+    transparent
+  );
+}
+
 .wr-deck {
   position: relative;
   width: var(--card-w);
@@ -955,11 +1342,87 @@
   z-index: 0;
   opacity: 0.7;
 }
-.wr-card.is-entering {
-  animation: wr-enter 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+/* Arrivals. */
+.wr-card.is-flip-enter .wr-card-spin {
+  animation: wr-flip-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.wr-card.is-arriving {
-  animation: wr-arrive 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+.wr-card.is-flip-suspense .wr-card-spin {
+  animation: wr-card-suspense 0.46s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.wr-card.is-flip-boss .wr-card-spin {
+  animation: wr-boss-flip 0.7s both;
+}
+/* Departures: the outgoing card flies off the table over the incoming one. */
+.wr-deck .wr-card.is-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.wr-card.wr-card-exit-next {
+  animation: wr-exit-next 0.34s cubic-bezier(0.55, 0, 0.75, 0.4) forwards;
+}
+.wr-card.wr-card-exit-prev {
+  animation: wr-exit-prev 0.34s cubic-bezier(0.55, 0, 0.75, 0.4) forwards;
+}
+
+/* The face-down Holo's aura, and the shockwave + star burst at the flip's apex. */
+.wr-card-aura {
+  position: absolute;
+  inset: -16% -22%;
+  z-index: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 248, 230, 0.5), rgba(244, 185, 66, 0.3) 45%, transparent 75%);
+  animation: wr-aura 0.46s ease-out both;
+}
+.wr-card-aura.is-fading {
+  animation: wr-aura-out 0.42s ease-out forwards;
+}
+.wr-holo-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.wr-burst-ring {
+  position: absolute;
+  left: calc(var(--card-w) * -0.6);
+  top: calc(var(--card-w) * -0.6);
+  width: calc(var(--card-w) * 1.2);
+  height: calc(var(--card-w) * 1.2);
+  border-radius: 50%;
+  border: 3px solid var(--wr-gold);
+  box-shadow: 0 0 24px rgba(244, 185, 66, 0.55), inset 0 0 24px rgba(244, 241, 234, 0.35);
+  opacity: 0;
+  animation: wr-ring 0.8s cubic-bezier(0.15, 0.7, 0.3, 1) 0.28s forwards;
+}
+.wr-burst-ring.is-2 {
+  border-color: var(--wr-ivory);
+  border-width: 1.5px;
+  animation-delay: 0.38s;
+}
+.wr-burst-star {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--s);
+  height: var(--s);
+  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  opacity: 0;
+  animation: wr-burst-star 0.82s cubic-bezier(0.12, 0.75, 0.3, 1) 0.28s forwards;
+}
+.wr-burst-star.is-diamond {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.wr-burst-star.is-star {
+  width: calc(var(--s) * 1.6);
+  height: calc(var(--s) * 1.6);
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
 }
 
 .wr-controls {
@@ -968,60 +1431,49 @@
   justify-content: center;
   gap: 14px;
 }
-.wr-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
 .wr-count {
   font: 700 14px/1 var(--font);
   color: var(--wr-ivory);
-}
-.wr-dot-row {
-  display: inline-flex;
-}
-.wr-dot-row button {
-  appearance: none;
-  width: 18px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  position: relative;
-}
-.wr-dot-row button::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  margin: -3.5px 0 0 -3.5px;
-  border-radius: 50%;
-  background: rgba(244, 241, 234, 0.25);
-  transition: background 0.2s ease, transform 0.2s ease;
-}
-.wr-dot-row button.is-seen::after {
-  background: rgba(244, 241, 234, 0.6);
-}
-.wr-dot-row button.is-on::after {
-  background: var(--wr-gold);
-  transform: scale(1.35);
+  min-width: 52px;
+  text-align: center;
 }
 
 /* Card 05 finale: card + share rail as one tight unit on desktop. */
 .wr-reveal.is-finale.is-desktop {
+  --bars-w: calc(var(--card-w) + 44px + 340px);
+  --gx: calc(50% - 192px);
+}
+.wr-reveal.is-finale.is-desktop .wr-reveal-body {
   flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 44px;
-  max-width: 780px;
 }
 .wr-rail {
   width: 340px;
   display: flex;
   flex-direction: column;
+  transition: opacity 0.2s ease;
+}
+.wr-rail.is-waiting {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.wr-rail.is-entering > * {
+  animation: wr-rail-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.wr-rail.is-entering > :nth-child(1) {
+  animation-delay: 0.18s;
+}
+.wr-rail.is-entering > :nth-child(2) {
+  animation-delay: 0.24s;
+}
+.wr-rail.is-entering > :nth-child(3) {
+  animation-delay: 0.3s;
+}
+.wr-rail.is-entering > :nth-child(n + 4) {
+  animation-delay: 0.36s;
 }
 .wr-rail h2 {
   font: 700 26px/1.15 var(--font);
@@ -1100,6 +1552,7 @@
 }
 .wr-spread-slot {
   appearance: none;
+  position: relative;
   flex: none;
   width: min(220px, calc((100vw - 150px) / 5), calc((100dvh - 290px) * 5 / 7));
   padding: 0;
@@ -1110,18 +1563,33 @@
   cursor: pointer;
   border-radius: 18px;
   transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Dealt in from the middle of the table, one after another (backwards fill keeps hover free). */
+  animation: wr-deal-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) calc(60ms + var(--i) * 65ms) backwards;
 }
 .wr-spread-slot:hover,
 .wr-spread-slot:focus-visible {
-  transform: translateY(-10px);
+  transform: translateY(-10px) rotate(calc((var(--i) - 2) * 1.6deg));
 }
 .wr-spread-slot .wr-card {
   width: 100%;
-  transform: none;
+}
+.wr-spread-slot .wr-card-front {
   box-shadow: 0 16px 32px rgba(8, 6, 26, 0.5);
 }
-.wr-spread-slot:nth-child(5) .wr-card {
-  box-shadow: 0 16px 36px rgba(244, 185, 66, 0.22);
+.wr-spread-slot.is-holo .wr-card-front {
+  box-shadow: 0 16px 36px rgba(244, 185, 66, 0.26), 0 0 0 1px rgba(244, 185, 66, 0.3);
+}
+.wr-spread-slot.is-holo::before {
+  content: '';
+  position: absolute;
+  left: -18%;
+  right: -18%;
+  top: 8%;
+  bottom: -12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(244, 185, 66, 0.34), rgba(244, 185, 66, 0.1) 60%, transparent);
+  pointer-events: none;
 }
 
 /* --- Motion ------------------------------------------------------------------------------ */
@@ -1148,48 +1616,189 @@
 @keyframes wr-spark {
   0% {
     opacity: 1;
-    transform: rotate(var(--a)) translateX(0) scale(0.4);
+    transform: rotate(var(--a)) translateX(0) rotate(0deg) scale(0.3);
   }
   70% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: rotate(var(--a)) translateX(var(--d)) scale(1);
+    transform: rotate(var(--a)) translateX(var(--d)) rotate(var(--r)) scale(1);
   }
 }
-@keyframes wr-enter {
-  from {
-    opacity: 0;
-    transform: perspective(1000px) translateX(36px) rotateY(-16deg);
-  }
-}
-@keyframes wr-arrive {
+@keyframes wr-flare {
   0% {
     opacity: 0;
-    transform: perspective(1000px) scale(0.9) rotateY(-20deg);
+    transform: translate3d(0, -100%, 0) scaleY(0);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, -100%, 0) scaleY(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -100%, 0) scaleY(1.3);
+  }
+}
+@keyframes wr-pouch-rise {
+  to {
+    transform: translate3d(0, -40%, 0) rotate(calc((var(--i) - 2) * 6deg));
+  }
+}
+@keyframes wr-flip-in {
+  0% {
+    transform: translate3d(0, 3%, 0) rotateY(-165deg) scale(0.92);
+  }
+  70% {
+    transform: rotateY(6deg) scale(1.01);
+  }
+  100% {
+    transform: rotateY(0deg) scale(1);
+  }
+}
+@keyframes wr-card-suspense {
+  0% {
+    transform: translate3d(0, 6%, 0) rotateY(180deg) scale(0.82);
+  }
+  40% {
+    transform: rotateY(180deg) rotateZ(1.6deg) scale(0.9);
+  }
+  70% {
+    transform: rotateY(180deg) rotateZ(-1.2deg) scale(0.905);
+  }
+  100% {
+    transform: rotateY(180deg) rotateZ(0deg) scale(0.9);
+  }
+}
+@keyframes wr-boss-flip {
+  0% {
+    transform: rotateY(180deg) scale(0.9);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1);
+  }
+  62% {
+    transform: rotateY(-8deg) scale(1.04);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
+  }
+  100% {
+    transform: rotateY(0deg) scale(1);
+  }
+}
+@keyframes wr-exit-next {
+  to {
+    opacity: 0;
+    transform: translate3d(-115%, -8%, 0) rotate(-14deg) scale(0.92);
+  }
+}
+@keyframes wr-exit-prev {
+  to {
+    opacity: 0;
+    transform: translate3d(115%, -6%, 0) rotate(12deg) scale(0.92);
+  }
+}
+@keyframes wr-aura {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
   }
   60% {
     opacity: 1;
-    transform: perspective(1000px) scale(1.025);
-    box-shadow: 0 0 60px rgba(244, 185, 66, 0.45), 0 24px 50px rgba(8, 6, 26, 0.55);
+  }
+  100% {
+    opacity: 0.9;
+    transform: scale(1.08);
   }
 }
-@keyframes wr-sweep {
+@keyframes wr-aura-out {
   from {
-    background-position: 0% 0%;
+    opacity: 0.9;
+    transform: scale(1.08);
   }
   to {
-    background-position: 100% 100%;
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes wr-ring {
+  0% {
+    opacity: 1;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes wr-burst-star {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--a)) translateX(calc(var(--card-w) * 0.3)) rotate(0deg) scale(0.3);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(calc(var(--card-w) * var(--k))) rotate(135deg) scale(1);
+  }
+}
+@keyframes wr-autosweep {
+  to {
+    transform: translate3d(440%, 0, 0) skewX(-18deg);
+  }
+}
+@keyframes wr-rise-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes wr-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes wr-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes wr-stat-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+@keyframes wr-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes wr-rail-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--rail-from, 14px), 0, 0);
+  }
+}
+@keyframes wr-deal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(calc((2 - var(--i)) * 70%), 48px, 0) rotate(calc((var(--i) - 2) * -7deg)) scale(0.86);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wr-card,
-  .wr-card.is-settling,
+  .wr-card-tilt,
+  .wr-card.is-settling .wr-card-tilt,
   .wr-mini-pack,
   .wr-pack-cap,
-  .wr-pack-cards {
+  .wr-tear-beam,
+  .wr-tear-bloom,
+  .wr-tear-track,
+  .wr-stage-glow i,
+  .wr-story-bar::after,
+  .wr-rail {
     transition: none;
   }
   .wr-mini-pack,
@@ -1199,12 +1808,21 @@
   }
   .wr-tear-tab,
   .wr-pack.is-charging .wr-pack-inner,
-  .wr-card.is-entering,
-  .wr-card.is-arriving,
-  .wr-card.is-arriving .wr-card-foil {
-    animation: none;
+  .wr-pack.is-ripping .wr-pouch-cards i,
+  .wr-card .wr-card-spin,
+  .wr-card.is-kinetic *,
+  .wr-card.wr-card-exit-next,
+  .wr-card.wr-card-exit-prev,
+  .wr-rail.is-entering > *,
+  .wr-spread-slot {
+    animation: none !important;
   }
-  .wr-sparks {
+  .wr-sparks,
+  .wr-rip-flare,
+  .wr-card-aura,
+  .wr-holo-burst,
+  .wr-holo-autosweep,
+  .wr-card.is-ghost {
     display: none;
   }
 }
@@ -1293,6 +1911,9 @@
   }
   .wr-count {
     display: none;
+  }
+  .wr-rail {
+    --rail-from: 0px;
   }
   .wr-spread {
     gap: 14px;

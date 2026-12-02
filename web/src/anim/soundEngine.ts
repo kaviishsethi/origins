@@ -458,6 +458,28 @@ export function playCardFlip(rare = false): void {
   }
 }
 
+/** Face-down holo suspense: a soft low swell (G2 + D3) that rises into the flip. */
+export function playAnticipationPulse(): void {
+  if (muted || !ctx || !master) return;
+  const ac = ctx;
+  const out = master;
+  const t = ac.currentTime + 0.005;
+  [98, 146.83].forEach((hz, i) => {
+    const o = ac.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(hz, t);
+    o.frequency.exponentialRampToValueAtTime(hz * 1.06, t + 0.42);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(i ? 0.06 : 0.1, t + 0.32);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.55);
+    o.onended = () => o.disconnect();
+  });
+}
+
 /** Holo reveal: a warm ascending major-9th bell arpeggio (C5 E5 G5 B5 D6 over ~480 ms). */
 export function playHoloReveal(): void {
   if (muted || !ctx || !master) return;

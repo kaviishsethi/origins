@@ -453,6 +453,52 @@ export interface WalletLife {
   };
   /** How the wallet's picks survived, against Solana's own launch survival rate. */
   survivalBenchmark?: WalletSurvivalBenchmark;
+  /** The rolling last 365 days, for Wallet Wrapped. Absent on lives cached before it existed. */
+  yearInReview?: WalletYearInReview;
+}
+
+/** One calendar month of a wallet's rolling year. */
+export interface WalletYearMonth {
+  /** 'YYYY-MM', e.g. '2026-02' */
+  month: string;
+  /** Short month label, e.g. 'Feb' */
+  label: string;
+  trades: number;
+  transfers: number;
+  volumeUsd: number;
+}
+
+/** A token the wallet traded in its rolling year. */
+export interface WalletYearTopToken {
+  symbol: string;
+  name: string;
+  address: string;
+  trades: number;
+  volumeUsd: number;
+  isFossil: boolean;
+}
+
+/** A wallet's rolling last 365 days (Wallet Wrapped). */
+export interface WalletYearInReview {
+  /** Rolling 365-day start 'YYYY-MM-DD' */
+  windowFrom: string;
+  /** Rolling 365-day end 'YYYY-MM-DD' */
+  windowTo: string;
+  tradesCount: number;
+  transfersCount: number;
+  volumeUsd: number;
+  activeDays: number;
+  activeMonths: number;
+  /** Exactly 12 consecutive months ending in windowTo's month, oldest first */
+  monthlyActivity: WalletYearMonth[];
+  busiestMonth: WalletYearMonth | null;
+  biggestDay: { date: string; trades: number; volumeUsd: number } | null;
+  /** Up to 5 most-traded non-SOL, non-stable tokens in the last 12 months (by trades desc, then volumeUsd desc) */
+  topTokens: WalletYearTopToken[];
+  uniqueTokensTraded: number;
+  deadTokensTried: number;
+  habitats: WalletHabitatSlice[];
+  primaryHabitatName: string;
 }
 
 /** The wallet's token survival rate set against Solana's day-30 launch survival. */
