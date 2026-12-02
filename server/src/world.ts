@@ -9,6 +9,7 @@
 import { cgGet, cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { DiskCache } from './cache.ts';
+import { ACTIVE_VOLUME_USD, CHECKPOINT_RULES, isActiveAtCheckpoint, LIQUIDITY_USD } from './extinction.ts';
 import {
   collectKeyMoments,
   computeRuleOverlays,
@@ -35,7 +36,7 @@ import type {
 const cache = new DiskCache();
 
 /** Bump on any chapter-copy change so stale wording never survives a deploy; Dispatch keys on it too. */
-export const WORLD_CACHE_VERSION = 'v10';
+export const WORLD_CACHE_VERSION = 'v11';
 const WORLD_KEY = `origins:world:${WORLD_CACHE_VERSION}`;
 const WORLD_TTL_MS = 30 * 60_000;
 
@@ -651,8 +652,6 @@ async function withBirth(
 
 // --- Pools: the survival study and onchain fossils ---
 
-const ACTIVE_VOLUME_USD = 100;
-
 /** The launch cohort: pools created 31–45 days ago, sampled in evenly spaced hour slices. */
 const COHORT = { hoursMin: 31 * 24, hoursMax: 45 * 24, slices: 8, perSlice: 5 } as const;
 const CHECKPOINT_DAYS = [1, 7, 30] as const;
@@ -706,8 +705,6 @@ interface CohortPool {
   volume24hUsd: number;
   /** Traded USD per day since launch (day 0 = launch day). */
   volumeByDay: Map<number, number>;
-  /** Last day since launch with at least ACTIVE_VOLUME_USD traded; -1 if never. */
-  lastActiveDay: number;
 }
 
 async function measurePool(cfg: CoinGeckoConfig, pool: RawPool): Promise<CohortPool | null> {
@@ -727,14 +724,12 @@ async function measurePool(cfg: CoinGeckoConfig, pool: RawPool): Promise<CohortP
   }
   const launchDay = Math.floor(createdMs / DAY_MS);
   const volumeByDay = new Map<number, number>();
-  let lastActiveDay = -1;
   for (const row of body.data?.attributes?.ohlcv_list ?? []) {
     const [tsSec, , , , , volume] = row;
     if (!Number.isFinite(tsSec) || !Number.isFinite(volume)) continue;
     const day = Math.floor((tsSec * 1000) / DAY_MS) - launchDay;
     if (day < 0) continue;
     volumeByDay.set(day, (volumeByDay.get(day) ?? 0) + volume);
-    if (volume >= ACTIVE_VOLUME_USD) lastActiveDay = Math.max(lastActiveDay, day);
   }
   return {
     pool,
@@ -742,7 +737,6 @@ async function measurePool(cfg: CoinGeckoConfig, pool: RawPool): Promise<CohortP
     reserveUsd: Number(a.reserve_in_usd) || 0,
     volume24hUsd: Number(a.volume_usd?.h24) || 0,
     volumeByDay,
-    lastActiveDay,
   };
 }
 
@@ -774,8 +768,9 @@ interface PoolResults {
 /**
  * The survival study: ONE launch cohort followed through time. Pools created 31–45 days ago are
  * sampled in evenly spaced hour slices (never sorted by volume: that would sample only the winners),
- * then each pool's daily OHLCV says whether it was still trading on day 1, 7 and 30. "Today" adds the
- * live check: $1k+ liquidity AND $100+ traded in the last 24 h, so locked-liquidity zombies are dead.
+ * then each pool's daily OHLCV says whether it was still trading on day 1, 7 and 30 (the Extinction Lab's
+ * sustained-activity rule). "Today" adds the live check: $10k+ liquidity AND $1k+ traded in the last
+ * 24 h, so locked-liquidity zombies are dead.
  */
 async function loadSurvivalStudy(cfg: CoinGeckoConfig): Promise<PoolResults> {
   const width = (COHORT.hoursMax - COHORT.hoursMin) / COHORT.slices;
@@ -795,7 +790,7 @@ async function loadSurvivalStudy(cfg: CoinGeckoConfig): Promise<PoolResults> {
   const n = measured.length;
 
   const aliveToday = (p: CohortPool): boolean =>
-    p.reserveUsd >= FOSSIL.minLiquidityUsd && p.volume24hUsd >= ACTIVE_VOLUME_USD && p.lastActiveDay >= 30;
+    p.reserveUsd >= LIQUIDITY_USD && p.volume24hUsd >= ACTIVE_VOLUME_USD;
 
   const cohortRow = (
     ageLabel: string,
@@ -823,7 +818,7 @@ async function loadSurvivalStudy(cfg: CoinGeckoConfig): Promise<PoolResults> {
 
   const cohorts: SurvivalCohort[] = [
     ...CHECKPOINT_DAYS.map((day) =>
-      cohortRow(`Day ${day}`, day, (p) => p.lastActiveDay >= day, (p) => p.volumeByDay.get(day) ?? 0),
+      cohortRow(`Day ${day}`, day, (p) => isActiveAtCheckpoint(p, day), (p) => p.volumeByDay.get(day) ?? 0),
     ),
     cohortRow('Today', null, aliveToday, (p) => p.volume24hUsd),
   ];
@@ -839,13 +834,13 @@ async function loadSurvivalStudy(cfg: CoinGeckoConfig): Promise<PoolResults> {
   const headlineFinding =
     n === 0
       ? 'The survival study could not sample any pools right now.'
-      : `Of ${n} Solana pools launched ${from} to ${to}, ${pct(day7)} were still trading on day 7 and ` +
-        `${pct(day30)} on day 30; only ${pct(today)} are alive today ($1k+ liquidity and trading) ` +
+      : `Of ${n} GeckoTerminal-indexed Solana pools launched ${from} to ${to}, ${pct(day7)} were still trading $1k+/day on day 7 and ` +
+        `${pct(day30)} on day 30; only ${pct(today)} are alive today ($10k+ liquidity and $1k+ traded in 24 h) ` +
         `(±${day30.marginOfErrorPct} pts at 95% confidence).`;
 
   const study: SurvivalStudy = {
     generatedAt: new Date(now).toISOString(),
-    liquidityThresholdUsd: FOSSIL.minLiquidityUsd,
+    liquidityThresholdUsd: LIQUIDITY_USD,
     activeVolumeThresholdUsd: ACTIVE_VOLUME_USD,
     sampleSize: n,
     marginOfErrorPct: day30.marginOfErrorPct,
@@ -853,8 +848,12 @@ async function loadSurvivalStudy(cfg: CoinGeckoConfig): Promise<PoolResults> {
     cohortLaunchedTo: to,
     method:
       `The same ${n} pools at every checkpoint: the newest ${COHORT.perSlice} pools in ${COHORT.slices} evenly spaced launch hours ` +
-      `(CoinGecko megafilter). A pool is still trading on day N if its daily OHLCV shows $${ACTIVE_VOLUME_USD}+ traded on day N or later; ` +
-      `alive today also needs $${FOSSIL.minLiquidityUsd.toLocaleString('en-US')}+ liquidity and $${ACTIVE_VOLUME_USD}+ volume in the last 24 h.`,
+      `(CoinGecko megafilter; only GeckoTerminal-indexed pools). A day is active with $${ACTIVE_VOLUME_USD.toLocaleString('en-US')}+ traded. ` +
+      `Day 1: active on launch day or the next. ` +
+      ([7, 30] as const)
+        .map((d) => `Day ${d}: active on a day ${CHECKPOINT_RULES[d].from}–${CHECKPOINT_RULES[d].to} and on ${CHECKPOINT_RULES[d].minActiveDays}+ days since launch. `)
+        .join('') +
+      `Alive today needs $${LIQUIDITY_USD.toLocaleString('en-US')}+ liquidity and $${ACTIVE_VOLUME_USD.toLocaleString('en-US')}+ volume in the last 24 h.`,
     cohorts,
     headlineFinding,
     newPoolsLast24h: newPoolsPerDay,

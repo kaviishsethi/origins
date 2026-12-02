@@ -249,13 +249,6 @@
   letter-spacing: -0.02em;
   text-shadow: 0 2px 18px rgba(10, 5, 32, 0.55);
 }
-.lab-world-finding {
-  margin: 10px 0 0;
-  font: 600 15.5px/1.45 var(--font);
-  color: rgba(255, 255, 255, 0.95);
-  text-shadow: 0 1px 10px rgba(10, 5, 32, 0.8);
-  text-wrap: pretty;
-}
 .lab-state {
   display: flex;
   align-items: center;
@@ -519,7 +512,7 @@
   position: absolute;
   z-index: 5;
   transform: translateX(-50%);
-  width: min(310px, calc(100vw - 32px));
+  width: min(330px, calc(100vw - 32px));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -557,7 +550,7 @@
   font-size: 11px;
 }
 .lab-map-plaque strong {
-  font: 800 21px/1.1 var(--font);
+  font: 800 25px/1.1 var(--font);
 }
 .lab-map-stat {
   font: 600 13px/1.35 var(--font);
@@ -580,12 +573,8 @@
    Layers 1A and 1B · the walkable worlds
    ============================================================================================= */
 .lab-world {
-  --rail: clamp(340px, 30vw, 430px);
   position: absolute;
   inset: 0;
-}
-.lab-world-city {
-  --rail: clamp(360px, 31vw, 450px);
 }
 .lab-stage {
   position: absolute;
@@ -605,7 +594,7 @@
   z-index: 5;
   left: 24px;
   top: 76px;
-  max-width: min(470px, calc(100vw - var(--rail) - 96px));
+  max-width: min(580px, calc(100vw - 48px));
   pointer-events: none;
 }
 .lab-world-nav {
@@ -619,17 +608,34 @@
   border-color: rgba(255, 255, 255, 0.32);
   font-weight: 700;
 }
+/* Bottom centre while the world is in view: the board's reopen button above the milestone dock. */
 .lab-world-hud {
   position: absolute;
   z-index: 5;
   left: 24px;
-  right: calc(var(--rail) + 48px);
+  right: 24px;
   bottom: 22px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   pointer-events: none;
+  animation: lab-fade 0.25s ease both;
+}
+.lab-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+.lab-hud-state {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(21, 18, 42, 0.92);
+}
+.lab-hud-state p {
+  font-size: 14px;
 }
 .lab-world-hud > * {
   pointer-events: auto;
@@ -752,8 +758,7 @@
   display: flex;
   gap: 8px;
 }
-.lab-steppers .origins-icon-btn,
-.lab-insp-steps .origins-icon-btn {
+.lab-steppers .origins-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -764,77 +769,11 @@
   height: 44px;
   background: rgba(21, 18, 42, 0.86);
 }
-.lab-steppers .origins-icon-btn:disabled,
-.lab-insp-steps .origins-icon-btn:disabled {
+.lab-steppers .origins-icon-btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
 
-/* The inspector rail: opaque enough that the art never bleeds through a chart. */
-.lab-insp {
-  position: absolute;
-  z-index: 6;
-  right: 24px;
-  top: 76px;
-  bottom: 22px;
-  width: var(--rail);
-  box-sizing: border-box;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px 18px 16px;
-  border-radius: 22px;
-  background: rgba(21, 18, 42, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: 0 16px 44px rgba(10, 7, 26, 0.4);
-  scrollbar-width: thin;
-}
-/* The rail scrolls; its blocks keep their height instead of shrinking to fit. */
-.lab-insp > * {
-  flex-shrink: 0;
-}
-.lab-insp .lab-world-finding {
-  margin: 0;
-  font-size: 15px;
-  text-shadow: none;
-}
-.lab-insp-card {
-  --hab: #14f195;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  animation: lab-fade 0.3s ease both;
-}
-.lab-insp-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-.lab-insp-head .lab-kicker {
-  color: var(--hab);
-  font-size: 11px;
-}
-.lab-insp-head h2,
-.lab-insp-district {
-  margin: 4px 0 2px;
-  font: 800 26px/1.1 var(--font);
-}
-.lab-insp-district {
-  font-size: 22px;
-}
-.lab-insp-title {
-  margin: 0;
-  font: 800 19px/1.25 var(--font);
-  text-wrap: balance;
-}
-.lab-insp-steps {
-  display: flex;
-  gap: 6px;
-  flex: none;
-}
 .lab-insp-big {
   display: flex;
   align-items: baseline;
@@ -856,16 +795,6 @@
   width: 100%;
   height: auto;
   margin: 2px 0;
-}
-.lab-insp-embed {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.lab-insp .lab-actions {
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 /* Real pools as compact rows (four columns fit a 390 px phone). */
@@ -905,8 +834,15 @@
   min-width: 0;
 }
 .lab-pool-token a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: inherit;
   text-decoration: none;
+}
+.lab-pool-ext {
+  flex: none;
+  color: var(--mute);
 }
 .lab-pool-token a:hover .lab-ticker {
   border-color: var(--solana-end);
@@ -1193,8 +1129,7 @@
   background: linear-gradient(90deg, #ffd27a, #ffb347);
   color: #2a1a08;
 }
-.lab-tickers,
-.lab-citizens {
+.lab-tickers {
   display: flex;
   flex-wrap: nowrap;
   gap: 6px;
@@ -1202,12 +1137,10 @@
   scrollbar-width: none;
   padding-bottom: 2px;
 }
-.lab-tickers::-webkit-scrollbar,
-.lab-citizens::-webkit-scrollbar {
+.lab-tickers::-webkit-scrollbar {
   display: none;
 }
-.lab-tickers button,
-.lab-citizens button {
+.lab-tickers button {
   appearance: none;
   flex: none;
   height: 34px;
@@ -1219,26 +1152,10 @@
   font: 700 13px/1 var(--font);
   cursor: pointer;
 }
-.lab-citizens button {
-  height: 44px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 12px;
-}
-.lab-citizens small {
-  font: 600 11px/1 var(--font);
-  color: var(--mute);
-}
-.lab-tickers .is-on,
-.lab-citizens .is-on {
+.lab-tickers .is-on {
   background: #14f195;
   border-color: #14f195;
   color: #0b0a24;
-}
-.lab-citizens .is-on small {
-  color: #0b4a30;
 }
 .lab-rwa-chart-wrap {
   width: 100%;
@@ -1254,42 +1171,478 @@
   color: #ffd27a;
   font-variant-numeric: tabular-nums;
 }
-.lab-scale-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
+
+/* --- Milestone Data Board ------------------------------------------------------------------
+   Centred over the world, never wider than 960 px; head and step bar stay put while the body scrolls.
+   Near-opaque instead of a backdrop blur: a blur over the animated scene would repaint every frame. */
+.lab-board-wrap {
+  --hab: #14f195;
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  justify-content: center;
+  padding: 76px 24px 20px;
+  box-sizing: border-box;
+  pointer-events: none;
 }
-.lab-scale-list button {
-  appearance: none;
+.lab-board-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: rgba(8, 6, 24, 0.42);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: lab-fade 0.25s ease both;
+}
+.lab-board {
+  position: relative;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  max-width: 960px;
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 24px;
+  background: rgba(21, 18, 42, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hab) 18%, transparent), 0 24px 70px rgba(8, 6, 24, 0.55);
+  pointer-events: auto;
+  outline: none;
+  animation: lab-board-in 0.36s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes lab-board-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.975);
+  }
+}
+.lab-board-head {
+  flex: none;
+  padding: 20px 32px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-board-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.lab-board-head .lab-kicker {
+  color: var(--hab);
+}
+.lab-board-title {
+  margin: 4px 0 0;
+  font: 800 30px/1.12 var(--font);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.lab-board-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 24px 32px 28px;
+  scrollbar-width: thin;
+  animation: lab-fade 0.3s ease both;
+}
+.lab-board-body > * {
+  flex-shrink: 0;
+}
+.lab-board-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  align-items: baseline;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 10px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-board-step {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  max-width: 42%;
+  padding: 6px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.04);
   color: var(--paper);
-  font: 600 13px/1.2 var(--font);
+  font: 700 14px/1.2 var(--font);
   text-align: left;
   cursor: pointer;
 }
-.lab-scale-list button.is-on {
-  border-color: #9fb4ff;
-  background: rgba(122, 146, 255, 0.14);
+.lab-board-step span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
-.lab-scale-list strong {
-  color: #14f195;
-  font: 800 15px/1 var(--font);
-  font-variant-numeric: tabular-nums;
+.lab-board-step small {
+  font: 700 11px/1.2 var(--font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mute);
 }
-.lab-scale-list small {
+.lab-board-step.is-next {
+  text-align: right;
+}
+.lab-board-step:hover:not(:disabled) {
+  border-color: var(--hab);
+}
+.lab-board-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.lab-board-dots {
+  display: flex;
+  gap: 6px;
+}
+.lab-board-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+}
+.lab-board-dots i.is-on {
+  width: 20px;
+  border-radius: 4px;
+  background: var(--hab);
+}
+.lab-board-lead {
+  margin: 0;
+  font: 800 24px/1.3 var(--font);
+  text-wrap: balance;
+}
+.lab-board-sub,
+.lab-board-caption {
+  margin: 0;
+  font: 500 13px/1.45 var(--font);
+  color: var(--mute);
+}
+.lab-board-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.lab-board-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.lab-board-panel-head .lab-tickers {
+  min-width: 0;
+  max-width: 100%;
+}
+.lab-board-panel-head .lab-sky-btn {
+  width: auto;
+  flex: none;
+}
+.lab-board-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+/* "Compare All 5" needs the full width: it drops under the survival column. */
+.lab-board-cols.is-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lab-board-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.lab-board-split .lab-rwa-method {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lab-board-actions {
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-caveat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 210, 122, 0.08);
+  border: 1px solid rgba(255, 210, 122, 0.3);
+  border-left-width: 4px;
+}
+.lab-caveat p {
+  margin: 0;
+  font: 500 13px/1.5 var(--font);
+  color: rgba(242, 240, 250, 0.9);
+}
+.lab-caveat b {
   color: #ffd27a;
-  font: 700 12px/1 var(--font);
+}
+
+/* Three (or four) big scannable numbers. */
+.lab-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.lab-kpis.is-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.lab-kpi {
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.lab-kpi dt {
+  font: 700 11px/1.3 var(--font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-kpi dd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+.lab-kpi strong {
+  font: 800 30px/1.05 var(--font);
   font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.lab-kpi.is-mint strong {
+  color: #14f195;
+}
+.lab-kpi.is-gold strong {
+  color: #ffd27a;
+}
+.lab-kpi.is-up strong {
+  color: #14f195;
+}
+.lab-kpi.is-down strong {
+  color: #ff8a6a;
+}
+.lab-kpi dd > span {
+  display: block;
+  font: 500 12.5px/1.4 var(--font);
+  color: rgba(242, 240, 250, 0.82);
+}
+.lab-kpi dd b {
+  color: #fff;
+}
+.lab-kpi-split {
+  display: block;
+  margin: 2px 0 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: #ff8a6a;
+  overflow: hidden;
+}
+.lab-kpi-split i {
+  display: block;
+  height: 100%;
+  background: #14f195;
+}
+.lab-kpi-split-label {
+  display: flex;
+  justify-content: space-between;
+  font: 600 11.5px/1.2 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-kpi-split-label .is-buy {
+  color: #7dffa0;
+}
+.lab-kpi-split-label .is-sell {
+  color: #ffb09a;
+}
+
+/* Reopen: a sleek pill at the bottom centre while the world is in view. */
+.lab-board-reopen {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+  color: #0b0a24;
+  font: 700 14px/1.2 var(--font);
+  box-shadow: 0 10px 30px rgba(8, 6, 24, 0.45);
+  cursor: pointer;
+}
+.lab-board-reopen span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lab-board-reopen b {
+  font-weight: 800;
+}
+.lab-board-reopen:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+/* Board 2: the three asset classes side by side. */
+.lab-scale-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.lab-rwa-scale-card {
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.lab-rwa-scale-card .lab-kicker {
+  color: #9fb4ff;
+}
+.lab-rwa-scale-card.is-on {
+  border-color: #9fb4ff;
+  box-shadow: 0 0 0 1px #9fb4ff;
+}
+.lab-rwa-scale-card:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.lab-rwa-scale-sub {
+  margin: 2px 0 0;
+  font: 600 12px/1.3 var(--font);
+  color: var(--mute);
+}
+.lab-rwa-scale-rows {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+.lab-rwa-scale-rows div {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.lab-rwa-scale-rows dt {
+  font: 700 11px/1.3 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-rwa-scale-rows dd {
+  margin: 0;
+  font: 500 13px/1.35 var(--font);
+  color: rgba(242, 240, 250, 0.86);
+}
+.lab-rwa-scale-rows strong {
+  font: 800 16px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-rwa-scale-rows .is-tok {
+  color: #14f195;
+}
+.lab-rwa-scale-rows .is-trad {
+  color: #ffd27a;
+}
+
+/* Board 3: every Solana RWA as a card. */
+.lab-rwa-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.lab-rwa-asset.is-on {
+  border-color: #14f195;
+  box-shadow: 0 0 0 1px #14f195;
+}
+
+@media (max-width: 860px) {
+  .lab-board-cols,
+  .lab-board-split,
+  .lab-scale-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-kpis.is-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .lab-board-wrap {
+    padding: 60px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  .lab-board {
+    border-radius: 20px;
+  }
+  .lab-board-head {
+    padding: 14px 18px 12px;
+  }
+  .lab-board-nav {
+    margin-bottom: 10px;
+  }
+  .lab-board-title {
+    font-size: 22px;
+  }
+  .lab-board-body {
+    gap: 16px;
+    padding: 16px 18px 22px;
+  }
+  .lab-board-lead {
+    font-size: 18px;
+  }
+  .lab-board-panel {
+    padding: 14px;
+  }
+  .lab-kpis {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .lab-kpis.is-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lab-kpi {
+    padding: 12px 14px;
+  }
+  .lab-kpi strong {
+    font-size: 24px;
+  }
+  .lab-board-foot {
+    padding: 8px 10px;
+  }
+  .lab-board-step {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .lab-board-side .lab-tabs {
+    flex-wrap: wrap;
+    border-radius: 18px;
+  }
+  .lab-board-side .lab-tabs button {
+    flex: 1 1 auto;
+  }
+  .lab-world.is-split .lab-board-reopen {
+    width: 100%;
+  }
 }
 
 /* --- Drawer (Compare all 5, Weekly Dispatch) ---------------------------------------------- */
@@ -1757,66 +2110,11 @@
   }
 }
 
-/* --- Launchpads: live 24 h usage on each DEX card ------------------------------------------ */
-.lab-usage {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 8px 0 6px;
-  padding: 9px 10px 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
 .lab-usage-kicker {
   font: 700 11px/1.2 var(--font);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--mute);
-}
-.lab-usage-stats {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 10px;
-  row-gap: 2px;
-  font: 500 12.5px/1.3 var(--font);
-  color: rgba(242, 240, 250, 0.82);
-}
-.lab-usage-stats strong {
-  font-weight: 700;
-  color: #fff;
-  font-variant-numeric: tabular-nums;
-}
-.lab-usage-split {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.lab-usage-bar {
-  display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: #ff8a6a;
-  overflow: hidden;
-}
-.lab-usage-bar i {
-  display: block;
-  height: 100%;
-  background: #14f195;
-}
-.lab-usage-split-label {
-  display: flex;
-  justify-content: space-between;
-  font: 600 11px/1.2 var(--font);
-  font-variant-numeric: tabular-nums;
-}
-.lab-usage-split-label .is-buy {
-  font-weight: 600;
-  color: #7dffa0;
-}
-.lab-usage-split-label .is-sell {
-  font-weight: 600;
-  color: #ffb09a;
 }
 
 /* A. Scale */
@@ -1837,14 +2135,6 @@
   font-variant-numeric: tabular-nums;
   color: var(--tok);
   text-shadow: 0 0 24px rgba(20, 241, 149, 0.25);
-}
-.lab-rwa-scale-of {
-  margin: 6px 0 0;
-  font: 500 14px/1.4 var(--font);
-  color: rgba(242, 240, 250, 0.86);
-}
-.lab-rwa-scale-of strong {
-  color: #fff;
 }
 .lab-rwa-ruler {
   position: relative;
@@ -1981,93 +2271,6 @@
 .lab-rwa-callout text {
   fill: #fff;
   font: 600 11.5px var(--font);
-}
-.lab-rwa-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-}
-.lab-rwa-stat {
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(10, 16, 64, 0.55);
-  border: 1px solid rgba(122, 146, 255, 0.2);
-}
-.lab-rwa-stat dt {
-  font: 700 11px/1.2 var(--font);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #c0ccff;
-}
-.lab-rwa-stat dd {
-  margin: 6px 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  font: 500 13.5px/1.35 var(--font);
-  color: rgba(242, 240, 250, 0.86);
-}
-.lab-rwa-stat dd strong {
-  font: 800 30px/1 var(--font);
-  font-variant-numeric: tabular-nums;
-}
-.lab-rwa-stat dd b {
-  color: #fff;
-}
-.lab-rwa-rates {
-  flex-direction: column;
-  align-items: flex-start !important;
-}
-.lab-rwa-rates strong {
-  font-size: 22px !important;
-}
-.lab-rwa-rates .is-open strong {
-  color: #ffd27a;
-}
-.lab-rwa-rates .is-closed strong {
-  color: #c0ccff;
-}
-.lab-rwa-sharebars {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 10px;
-}
-.lab-rwa-sharebar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 70px;
-  align-items: center;
-  gap: 8px;
-}
-.lab-rwa-sharebar::before {
-  content: '';
-  grid-area: 1 / 1;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
-}
-.lab-rwa-sharebar i {
-  grid-area: 1 / 1;
-  height: 8px;
-  border-radius: 4px;
-}
-.lab-rwa-sharebar.is-move i {
-  background: linear-gradient(90deg, #9945ff, #14f195);
-}
-.lab-rwa-sharebar.is-time i {
-  background: #4a5ccc;
-}
-.lab-rwa-sharebar em {
-  font: 600 11px/1 var(--font);
-  font-style: normal;
-  color: var(--mute);
-}
-.lab-rwa-read {
-  margin: 8px 0 0;
-  font: 500 12.5px/1.4 var(--font);
-  color: rgba(242, 240, 250, 0.74);
 }
 
 /* C. Adoption */
@@ -2271,7 +2474,7 @@
   color: rgba(242, 240, 250, 0.82);
 }
 
-/* --- Phones and portrait tablets: the stage on top (~42%), the inspector sheet below (~58%) --- */
+/* --- Phones and portrait tablets: the world fills the screen, the Data Board is a near-full sheet --- */
 @media (max-width: 767px) {
   .lab-topbar {
     padding: 12px 16px 0;
@@ -2295,7 +2498,7 @@
     padding: 10px 14px 12px;
   }
   .lab-map-plaque strong {
-    font-size: 18px;
+    font-size: 20px;
   }
   .lab-map-plaque.is-outpost {
     width: 220px;
@@ -2323,9 +2526,6 @@
     opacity: 0;
   }
 }
-.lab-world.is-split .lab-stage {
-  bottom: 58%;
-}
 .lab-world.is-split .lab-world-head {
   left: 16px;
   top: 60px;
@@ -2343,37 +2543,21 @@
 .lab-world.is-split .lab-world-hud {
   left: 16px;
   right: 16px;
-  bottom: calc(58% + 10px);
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: flex-end;
-}
-.lab-world.is-split .lab-insp {
-  left: 0;
-  right: 0;
-  top: 42%;
-  bottom: 0;
-  width: auto;
-  padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
-  border-radius: 22px 22px 0 0;
-  border-width: 1px 0 0;
-}
-.lab-world.is-split .lab-insp .lab-dock {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 0 -16px;
-  padding: 0 16px 2px;
-}
-.lab-world.is-split .lab-insp .lab-dock::-webkit-scrollbar {
-  display: none;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  gap: 8px;
 }
 .lab-world-city.is-split .lab-world-hud {
-  justify-content: flex-end;
+  flex-direction: row;
+  align-items: stretch;
 }
-/* On a phone the inspector names the district; the scene keeps its landmarks clear. */
-.lab-world.is-split .lab-district .lab-hab-badge {
-  display: none;
+.lab-world-city.is-split .lab-board-reopen {
+  flex: 1;
+  min-width: 0;
+}
+.lab-world.is-split .lab-hud-row {
+  flex-wrap: nowrap;
+  width: 100%;
+  justify-content: space-between;
 }
 .lab-world.is-split .lab-lens button {
   padding: 8px 11px;
@@ -2383,9 +2567,6 @@
   .lab-world .lab-world-nav .origins-pill-sm {
     padding: 7px 11px;
     min-height: 34px;
-  }
-  .lab-insp-head h2 {
-    font-size: 23px;
   }
 }
 
@@ -2407,9 +2588,12 @@
   .lab-map-lh-beam,
   .lab-map-lh-halo,
   .lab-view,
-  .lab-insp-card,
   .lab-drawer,
-  .lab-drawer-scrim {
+  .lab-drawer-scrim,
+  .lab-board,
+  .lab-board-scrim,
+  .lab-board-body,
+  .lab-world-hud {
     animation: none !important;
   }
   .lab-cam,
@@ -2938,4 +3122,10 @@
   color: #fff;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+}
+
+/* In a board column the 260-unit egg grid and survival bars keep near their drawn size, so labels stay ~14 px. */
+.lab-board-panel .lab-eggs,
+.lab-board-panel .lab-bars {
+  max-width: 340px;
 }

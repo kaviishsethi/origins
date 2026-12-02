@@ -1,19 +1,22 @@
-// First Cities' inspector panes (/api/rwa), one per district of the walkable city (FirstCitiesWorld):
-//   Clocktower · While Wall Street sleeps: a tokenized stock's 7-day hourly price over golden NYSE-open
-//     bands and indigo closed nights; scrubbing an hour tells the city which sky to show.
-//   Vault Towers · Scale: each tokenized asset class next to its cited TradFi market, on one log ruler.
-//   Exchange Plaza · Citizens: holders, holder concentration and 24 h onchain trading per Solana RWA.
-//   Gold Mint · Strata: tokenized gold's 90-day market cap, the issuers CoinGecko tracks, the method.
+// The four RWAs vs. Wall Street Data Boards (/api/rwa), one per milestone of the walkable world
+// (FirstCitiesWorld). Each leads with one conclusion built from live numbers, three scannable KPIs and
+// one full-width visual:
+//   1 · 24/7 vs. Wall Street: a tokenized stock's 7-day hourly price over golden NYSE-open bands and
+//     indigo closed nights; scrubbing an hour (or the sky preview) turns the world's sky.
+//   2 · TradFi Scale: each tokenized asset class next to its cited TradFi market, on one log ruler.
+//   3 · Solana RWA Holders: holders, holder concentration and 24 h onchain trading per Solana RWA.
+//   4 · Tokenized Gold & Issuers: tokenized gold's 90-day market cap, the issuers CoinGecko tracks, the method.
 //
 // Charts measure their own width so 1 SVG unit = 1 CSS px: an 11 px label is 11 px on every screen.
 
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { OffHoursAsset, OffHoursPoint, RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
 import { Attribution } from '../components/Attribution.tsx';
 import { ExternalLinkIcon } from '../ui/icons.tsx';
 import { fmtCompactUsd, fmtDateStr, fmtUsd } from '../world/terrain.ts';
 import { createRng } from '../world/atmosphere.ts';
-import { change24hPct, dexLabel, fmtCount, fmtHourUtc, fmtMultiple, fmtRate, fmtShare, fmtSignedPct, holderBands, inSentence } from './labData.ts';
+import { SkyIcon } from './LabIcon.tsx';
+import { change24hPct, dexLabel, fmtCount, fmtFloorCount, fmtHourUtc, fmtRate, fmtRunway, fmtShare, fmtSignedPct, holderBands } from './labData.ts';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -33,89 +36,85 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   return [ref, w];
 }
 
-// --- Clocktower: while Wall Street sleeps ----------------------------------------------------
+/** One big scannable number with its label and a plain-English line beneath. */
+export function Kpi({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'mint' | 'gold' | 'up' | 'down' }) {
+  return (
+    <div className={`lab-kpi${tone ? ` is-${tone}` : ''}`}>
+      <dt>{label}</dt>
+      <dd>
+        <strong>{value}</strong>
+        {sub && <span>{sub}</span>}
+      </dd>
+    </div>
+  );
+}
 
-export function ClockPane({
+// --- Board 1 · 24/7 markets vs. Wall Street -------------------------------------------------
+
+export function ClockBoard({
   assets,
   tickerId,
   onTicker,
   onHour,
+  day,
+  onSky,
 }: {
   assets: OffHoursAsset[];
   tickerId: string;
   onTicker: (id: string) => void;
   onHour: (p: OffHoursPoint | null) => void;
+  /** The world's sky right now (NYSE open = Wall Street daytime). */
+  day: boolean;
+  onSky: () => void;
 }) {
   const a = assets.find((x) => x.coinId === tickerId) ?? assets[0];
   if (!a) return <p className="lab-muted">No tokenized stock has a full week of hourly prices yet.</p>;
-  const moreThanClock = a.offHoursMoveSharePct > a.offHoursTimeSharePct;
+  const closed = Math.round(a.offHoursTimeSharePct);
   return (
     <>
-      <h2 className="lab-insp-title">${a.symbol} kept trading through every night and weekend</h2>
-      <div className="lab-tickers" role="tablist" aria-label="Tokenized stock">
-        {assets.map((x) => (
-          <button key={x.coinId} type="button" role="tab" aria-selected={x.coinId === a.coinId} className={x.coinId === a.coinId ? 'is-on' : undefined} onClick={() => onTicker(x.coinId)}>
-            ${x.symbol}
-          </button>
-        ))}
-      </div>
-      <div className="lab-rwa-legend" aria-hidden>
-        <span className="is-open">NYSE open</span>
-        <span className="is-closed">NYSE closed · Solana 24/7</span>
-      </div>
-      <DayNightChart key={a.coinId} a={a} onHover={onHour} />
-      <dl className="lab-rwa-stats">
-        <div className="lab-rwa-stat">
-          <dt>Off-hours share of price movement</dt>
-          <dd>
-            <strong>{Math.round(a.offHoursMoveSharePct)}%</strong>
-            <span>
-              of the 7-day movement, during the <b>{Math.round(a.offHoursTimeSharePct)}%</b> of hours the NYSE was closed
-            </span>
-          </dd>
-          <ShareBars move={a.offHoursMoveSharePct} time={a.offHoursTimeSharePct} />
-          <p className="lab-rwa-read">
-            {moreThanClock
-              ? 'More than its share of the clock: the price moved most while Wall Street was shut.'
-              : 'Less than its share of the clock: nights are quieter per hour, but they are most of the week, so most of the move still came off-hours.'}
-          </p>
-        </div>
-        <div className="lab-rwa-stat">
-          <dt>Average hourly move</dt>
-          <dd className="lab-rwa-rates">
-            <span className="is-open">
-              <strong>{fmtRate(a.nyseOpenAvgAbsMovePct)}</strong> NYSE open
-            </span>
-            <span className="is-closed">
-              <strong>{fmtRate(a.offHoursAvgAbsMovePct)}</strong> off-hours
-            </span>
-          </dd>
-        </div>
-        <div className="lab-rwa-stat">
-          <dt>Biggest off-hours move</dt>
-          <dd>
-            <strong className={a.biggestOffHoursMovePct < 0 ? 'is-down' : 'is-up'}>{fmtSignedPct(a.biggestOffHoursMovePct)}</strong>
-            <span>in one hour, {fmtHourUtc(a.biggestOffHoursMoveAt)}, NYSE closed</span>
-          </dd>
-        </div>
+      <h3 className="lab-board-lead">Wall Street is closed {closed}% of the week — Solana’s tokenized stocks never stop trading</h3>
+      <dl className="lab-kpis">
+        <Kpi label="NYSE closed this week" value={`${closed}%`} sub={`of ${a.hourlyPoints.length.toLocaleString('en-US')} hours, while $${a.symbol} kept trading`} tone="gold" />
+        <Kpi
+          label="Average hourly move"
+          value={fmtRate(a.offHoursAvgAbsMovePct)}
+          sub={
+            <>
+              off-hours vs <b>{fmtRate(a.nyseOpenAvgAbsMovePct)}</b> NYSE open
+            </>
+          }
+        />
+        <Kpi
+          label="Biggest off-hours move"
+          value={fmtSignedPct(a.biggestOffHoursMovePct)}
+          sub={`in one hour, ${fmtHourUtc(a.biggestOffHoursMoveAt)}`}
+          tone={a.biggestOffHoursMovePct < 0 ? 'down' : 'up'}
+        />
       </dl>
+      <section className="lab-board-panel">
+        <div className="lab-board-panel-head">
+          <div className="lab-tickers" role="tablist" aria-label="Tokenized stock">
+            {assets.map((x) => (
+              <button key={x.coinId} type="button" role="tab" aria-selected={x.coinId === a.coinId} className={x.coinId === a.coinId ? 'is-on' : undefined} onClick={() => onTicker(x.coinId)}>
+                ${x.symbol}
+              </button>
+            ))}
+          </div>
+          <button type="button" className={`lab-sky-btn${day ? ' is-day' : ''}`} aria-pressed={day} onClick={onSky}>
+            <SkyIcon day={!day} />
+            {day ? 'Preview NYSE Closed Sky' : 'Preview NYSE Open Sky'}
+          </button>
+        </div>
+        <div className="lab-rwa-legend" aria-hidden>
+          <span className="is-open">NYSE open</span>
+          <span className="is-closed">NYSE closed · Solana 24/7</span>
+        </div>
+        <DayNightChart key={a.coinId} a={a} onHover={onHour} />
+        <p className="lab-board-caption">
+          {Math.round(a.offHoursMoveSharePct)}% of ${a.symbol}’s 7-day price movement came during those closed hours. Hover or drag the chart to read any hour; the world’s sky follows.
+        </p>
+      </section>
     </>
-  );
-}
-
-function ShareBars({ move, time }: { move: number; time: number }) {
-  const w = (v: number) => `${Math.max(0, Math.min(100, v))}%`;
-  return (
-    <div className="lab-rwa-sharebars" aria-hidden>
-      <span className="lab-rwa-sharebar is-move">
-        <i style={{ width: w(move) }} />
-        <em>movement</em>
-      </span>
-      <span className="lab-rwa-sharebar is-time">
-        <i style={{ width: w(time) }} />
-        <em>hours</em>
-      </span>
-    </div>
   );
 }
 
@@ -343,102 +342,134 @@ function DayNightSvg({ a, compact, onHover, VW }: { a: OffHoursAsset; compact: b
   );
 }
 
-// --- Vault Towers: scale ----------------------------------------------------------------------
+// --- Board 2 · How small onchain RWAs still are vs. TradFi ----------------------------------
 
 /** The log ruler every scale card shares: $1B to $100T, so the three gaps compare at a glance. */
 const RULER_LO = 9;
 const RULER_HI = 14;
 const rulerPct = (usd: number) => ((Math.log10(Math.max(usd, 10 ** RULER_LO)) - RULER_LO) / (RULER_HI - RULER_LO)) * 100;
+/** Four ticks, spaced so their labels never touch on a 260 px card. */
 const RULER_TICKS: Array<[number, string]> = [
   [9, '$1B'],
-  [10, '$10B'],
   [11, '$100B'],
   [12, '$1T'],
-  [13, '$10T'],
   [14, '$100T'],
 ];
 
 export const SCALE_NAME: Record<TradFiScaleItem['id'], string> = { gold: 'Gold', equities: 'US equities', money: 'Stablecoins' };
+const SCALE_TITLE: Record<TradFiScaleItem['id'], string> = { equities: 'US Equities', gold: 'Gold', money: 'Stablecoins vs. US M2' };
+const SCALE_ORDER: TradFiScaleItem['id'][] = ['equities', 'gold', 'money'];
 
-export function VaultPane({ items, selected, onSelect }: { items: TradFiScaleItem[]; selected: TradFiScaleItem['id']; onSelect: (id: TradFiScaleItem['id']) => void }) {
-  const s = items.find((x) => x.id === selected) ?? items[0];
-  if (!s) return <p className="lab-muted">The TradFi benchmarks are not available yet.</p>;
-  const tok = rulerPct(s.tokenizedUsd);
-  const trad = rulerPct(s.tradfiUsd);
+export function ScaleBoard({ items, selected, onSelect }: { items: TradFiScaleItem[]; selected: TradFiScaleItem['id']; onSelect: (id: TradFiScaleItem['id']) => void }) {
+  const list = SCALE_ORDER.map((id) => items.find((s) => s.id === id)).filter((s): s is TradFiScaleItem => !!s);
+  if (!list.length) return <p className="lab-muted">The TradFi benchmarks are not available yet.</p>;
+  const eq = list.find((s) => s.id === 'equities');
   return (
     <>
-      <h2 className="lab-insp-title">The onchain city is still a few streets wide</h2>
-      <div className="lab-tickers" role="tablist" aria-label="Asset class">
-        {items.map((x) => (
-          <button key={x.id} type="button" role="tab" aria-selected={x.id === s.id} className={x.id === s.id ? 'is-on' : undefined} onClick={() => onSelect(x.id)}>
-            {SCALE_NAME[x.id]}
-          </button>
-        ))}
+      <h3 className="lab-board-lead">
+        {eq
+          ? `Tokenized stocks are just ${fmtShare(eq.sharePct)} of US equities — a ${fmtRunway(eq.headroomMultiple)} runway`
+          : 'Every tokenized market is still a sliver of the one it copies'}
+      </h3>
+      <div className="lab-scale-cards">
+        {list.map((s) => {
+          const tok = rulerPct(s.tokenizedUsd);
+          const trad = rulerPct(s.tradfiUsd);
+          const on = s.id === selected;
+          const pick = () => onSelect(s.id);
+          return (
+            <article
+              key={s.id}
+              className={`lab-rwa-scale-card is-${s.id}${on ? ' is-on' : ''}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={on}
+              aria-label={`${SCALE_TITLE[s.id]}: ${fmtShare(s.sharePct)} onchain. Highlight its tower in the world`}
+              onClick={pick}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  pick();
+                }
+              }}
+            >
+              <p className="lab-kicker">{SCALE_TITLE[s.id]}</p>
+              <p className="lab-rwa-share">{fmtShare(s.sharePct)}</p>
+              <p className="lab-rwa-scale-sub">onchain today</p>
+              <dl className="lab-rwa-scale-rows">
+                <div>
+                  <dt>Onchain</dt>
+                  <dd>
+                    <strong className="is-tok">{fmtCompactUsd(s.tokenizedUsd)}</strong> {s.label}
+                  </dd>
+                </div>
+                <div>
+                  <dt>TradFi</dt>
+                  <dd>
+                    <strong className="is-trad">{fmtCompactUsd(s.tradfiUsd)}</strong> {s.tradfiLabel}
+                  </dd>
+                </div>
+              </dl>
+              <p className="lab-rwa-headroom">
+                <strong>{fmtRunway(s.headroomMultiple)}</strong> headroom
+              </p>
+              <div className="lab-rwa-ruler" role="img" aria-label={`${s.label} ${fmtCompactUsd(s.tokenizedUsd)} against ${s.tradfiLabel} ${fmtCompactUsd(s.tradfiUsd)}, on a log scale`}>
+                <span className="lab-rwa-ruler-track" />
+                <span className="lab-rwa-ruler-gap" style={{ left: `${tok}%`, width: `${Math.max(0, trad - tok)}%` }} />
+                <span className="lab-rwa-ruler-mark is-tok" style={{ left: `${tok}%` }} />
+                <span className="lab-rwa-ruler-mark is-trad" style={{ left: `${trad}%` }} />
+                {RULER_TICKS.map(([e, label]) => (
+                  <span key={e} className={`lab-rwa-ruler-tick${e === RULER_LO ? ' is-first' : e === RULER_HI ? ' is-last' : ''}`} style={{ left: `${((e - RULER_LO) / (RULER_HI - RULER_LO)) * 100}%` }}>
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <p className="lab-rwa-cite">Source: {s.sourceCitation}</p>
+            </article>
+          );
+        })}
       </div>
-      <article className={`lab-rwa-scale-card is-${s.id}`}>
-        <p className="lab-rwa-share">{fmtShare(s.sharePct)}</p>
-        <p className="lab-rwa-scale-of">
-          is onchain: <strong>{fmtCompactUsd(s.tokenizedUsd)}</strong> {inSentence(s.label)} vs <strong>{fmtCompactUsd(s.tradfiUsd)}</strong> {inSentence(s.tradfiLabel)}
-        </p>
-        <p className="lab-rwa-headroom">
-          <strong>{fmtMultiple(s.headroomMultiple)}</strong> headroom before it matches the market it copies
-        </p>
-        <div className="lab-rwa-ruler" role="img" aria-label={`${s.label} ${fmtCompactUsd(s.tokenizedUsd)} against ${s.tradfiLabel} ${fmtCompactUsd(s.tradfiUsd)}, on a log scale`}>
-          <span className="lab-rwa-ruler-track" />
-          <span className="lab-rwa-ruler-gap" style={{ left: `${tok}%`, width: `${Math.max(0, trad - tok)}%` }} />
-          <span className="lab-rwa-ruler-mark is-tok" style={{ left: `${tok}%` }} />
-          <span className="lab-rwa-ruler-mark is-trad" style={{ left: `${trad}%` }} />
-          {RULER_TICKS.map(([e, label]) => (
-            <span key={e} className={`lab-rwa-ruler-tick${e === RULER_LO ? ' is-first' : e === RULER_HI ? ' is-last' : ''}`} style={{ left: `${((e - RULER_LO) / (RULER_HI - RULER_LO)) * 100}%` }}>
-              {label}
-            </span>
-          ))}
-        </div>
-        <p className="lab-rwa-cite">Benchmark: {s.sourceCitation}. One shared log ruler: every step is ten times bigger. The towers in the city are drawn to linear scale.</p>
-      </article>
-      <ul className="lab-scale-list">
-        {items.map((x) => (
-          <li key={x.id}>
-            <button type="button" className={x.id === s.id ? 'is-on' : undefined} onClick={() => onSelect(x.id)}>
-              <span>{SCALE_NAME[x.id]}</span>
-              <strong>{fmtShare(x.sharePct)}</strong>
-              <small>{fmtMultiple(x.headroomMultiple)}</small>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <p className="lab-board-caption">One shared log ruler: every step is ten times bigger. Onchain values are CoinGecko category market caps; the vault towers in the world are drawn to linear scale.</p>
     </>
   );
 }
 
-// --- Exchange Plaza: citizens -----------------------------------------------------------------
+// --- Board 3 · Who holds Solana RWAs onchain ------------------------------------------------
 
-export function PlazaPane({ assets, offHours, selected, onSelect }: { assets: SolanaRwaAsset[]; offHours: OffHoursAsset[]; selected: string; onSelect: (id: string) => void }) {
+export function HoldersBoard({ assets, offHours, selected }: { assets: SolanaRwaAsset[]; offHours: OffHoursAsset[]; selected: string }) {
   const byId = useMemo(() => new Map(offHours.map((o) => [o.coinId, o])), [offHours]);
-  const s = assets.find((x) => x.coinId === selected) ?? assets[0];
-  if (!s) return <p className="lab-muted">No Solana RWAs are indexed yet.</p>;
+  if (!assets.length) return <p className="lab-muted">No Solana RWAs are indexed yet.</p>;
+  const top = [...assets].filter((a) => a.holdersCount !== null).sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))[0];
+  const holders = assets.reduce((s, a) => s + (a.holdersCount ?? 0), 0);
+  const traders = assets.reduce((s, a) => s + a.uniqueTraders24h, 0);
+  const volume = assets.reduce((s, a) => s + a.dexVolume24hUsd, 0);
   return (
     <>
-      <h2 className="lab-insp-title">Who lives in the city, and how busy its streets are</h2>
-      <div className="lab-citizens" role="tablist" aria-label="Solana RWA">
-        {assets.map((x) => (
-          <button key={x.coinId} type="button" role="tab" aria-selected={x.coinId === s.coinId} className={x.coinId === s.coinId ? 'is-on' : undefined} onClick={() => onSelect(x.coinId)}>
-            ${x.symbol}
-            <small>{x.holdersCount === null ? '—' : fmtCount(x.holdersCount)}</small>
-          </button>
+      <h3 className="lab-board-lead">
+        {top?.holdersCount
+          ? `$${top.symbol} leads Solana RWAs with ${fmtFloorCount(top.holdersCount)} onchain holders and ${fmtFloorCount(top.uniqueTraders24h)} daily traders*`
+          : 'Solana RWAs, by onchain holders and daily trading'}
+      </h3>
+      <dl className="lab-kpis">
+        <Kpi label={`Holders · all ${assets.length} RWAs`} value={fmtCount(holders)} sub="onchain wallets, summed per token" tone="mint" />
+        <Kpi label="Traders 24h*" value={fmtCount(traders)} sub="across each token’s top Solana pools" />
+        <Kpi label="DEX volume 24h" value={fmtCompactUsd(volume)} sub={`${assets.length} tokenized assets on Solana`} />
+      </dl>
+      <div className="lab-rwa-asset-grid">
+        {assets.map((s) => (
+          <AssetCard key={s.coinId} s={s} hours={byId.get(s.coinId)} on={s.coinId === selected} />
         ))}
       </div>
-      <AssetCard s={s} hours={byId.get(s.coinId)} />
-      <p className="lab-footnote">Holders from CoinGecko onchain token data; trading summed across each token’s top Solana pools in the last 24 h. *Pool-level.</p>
+      <p className="lab-footnote">Holders from CoinGecko onchain token data; trading summed across each token’s top Solana pools in the last 24 h. *Pool-level: a wallet trading in two pools counts in both.</p>
     </>
   );
 }
 
-function AssetCard({ s, hours }: { s: SolanaRwaAsset; hours: OffHoursAsset | undefined }) {
+function AssetCard({ s, hours, on }: { s: SolanaRwaAsset; hours: OffHoursAsset | undefined; on: boolean }) {
   const bands = holderBands(s);
   const ch = hours ? change24hPct(hours) : null;
   return (
-    <div className="lab-rwa-asset">
+    <article className={`lab-rwa-asset${on ? ' is-on' : ''}`}>
       <div className="lab-rwa-asset-head">
         <span className="lab-ticker">${s.symbol}</span>
         <span className={`lab-rwa-kind is-${s.kind}`}>{s.kind === 'xstock' ? 'xStock' : 'RWA'}</span>
@@ -493,56 +524,67 @@ function AssetCard({ s, hours }: { s: SolanaRwaAsset; hours: OffHoursAsset | und
       </dl>
       <div className="lab-rwa-asset-foot">
         {s.topDex && <span className="lab-rwa-dex">Top DEX · {dexLabel(s.topDex)}</span>}
-        <a href={`https://www.geckoterminal.com/solana/tokens/${s.mint}`} target="_blank" rel="noopener noreferrer">
+        <a href={`https://www.geckoterminal.com/solana/tokens/${s.mint}`} target="_blank" rel="noopener noreferrer" aria-label={`$${s.symbol} on GeckoTerminal (opens in a new tab)`}>
           GeckoTerminal
           <ExternalLinkIcon />
         </a>
       </div>
-    </div>
+    </article>
   );
 }
 
-// --- Gold Mint: strata, issuers, method ------------------------------------------------------
+// --- Board 4 · Tokenized gold (90d) and RWA issuers -----------------------------------------
 
-export function MintPane({ data }: { data: RwaBiomeData }) {
+export function GoldBoard({ data }: { data: RwaBiomeData }) {
   const h = data.goldHistory90d;
+  const first = h[0]?.marketCapUsd ?? 0;
+  const last = h[h.length - 1]?.marketCapUsd ?? 0;
+  const change = h.length >= 2 && first > 0 ? ((last - first) / first) * 100 : null;
   return (
     <>
-      {h.length >= 2 ? (
-        <>
-          <h2 className="lab-insp-title">
-            Tokenized gold {fmtCompactUsd(h[0].marketCapUsd)} to {fmtCompactUsd(h[h.length - 1].marketCapUsd)}
-          </h2>
-          <p className="lab-muted">
-            90-day market cap, {fmtDateStr(h[0].date)} – {fmtDateStr(h[h.length - 1].date)} ·{' '}
-            <span className={h[h.length - 1].marketCapUsd < h[0].marketCapUsd ? 'is-down' : 'is-up'}>
-              {fmtSignedPct(((h[h.length - 1].marketCapUsd - h[0].marketCapUsd) / h[0].marketCapUsd) * 100, 1)}
-            </span>
-          </p>
+      <h3 className="lab-board-lead">
+        {h.length
+          ? `Tokenized gold holds ~${fmtCompactUsd(last)} onchain, and CoinGecko tracks ${data.totalTrackedIssuers} RWA issuers`
+          : `CoinGecko tracks ${data.totalTrackedIssuers} RWA issuers`}
+      </h3>
+      <dl className="lab-kpis">
+        <Kpi label="Tokenized gold today" value={h.length ? fmtCompactUsd(last) : '—'} sub="market cap, CoinGecko /rwas/gold" tone="gold" />
+        <Kpi
+          label="90-day change"
+          value={change === null ? '—' : fmtSignedPct(change, 1)}
+          sub={h.length >= 2 ? `${fmtDateStr(h[0].date)} – ${fmtDateStr(h[h.length - 1].date)}` : 'history not available yet'}
+          tone={change === null ? undefined : change < 0 ? 'down' : 'up'}
+        />
+        <Kpi label="RWA issuers tracked" value={String(data.totalTrackedIssuers)} sub="across every tokenized asset class" />
+      </dl>
+      {h.length >= 2 && (
+        <section className="lab-board-panel">
+          <p className="lab-kicker">Tokenized gold market cap · 90 days</p>
           <GoldStrata history={h} />
-        </>
-      ) : (
-        <h2 className="lab-insp-title">Tokenized gold history is not available yet</h2>
+        </section>
       )}
-      <div className="lab-rwa-issuers">
-        <p className="lab-rwa-issuers-count">
-          <strong>{data.totalTrackedIssuers}</strong> RWA issuers tracked by CoinGecko
-        </p>
-        {data.featuredIssuers.length > 0 && (
-          <ul>
-            {data.featuredIssuers.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="lab-rwa-method">
-        <p className="lab-kicker">Method</p>
-        <p>{data.method}</p>
-        <p className="lab-muted">
-          *Traders and swaps are pool-level: a wallet trading in two pools counts in both. Updated{' '}
-          {new Date(data.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC · <Attribution variant="footer" />
-        </p>
+      <div className="lab-board-split">
+        <div className="lab-rwa-issuers">
+          <p className="lab-kicker">Issuer wall</p>
+          <p className="lab-rwa-issuers-count">
+            <strong>{data.totalTrackedIssuers}</strong> RWA issuers tracked by CoinGecko
+          </p>
+          {data.featuredIssuers.length > 0 && (
+            <ul>
+              {data.featuredIssuers.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="lab-rwa-method">
+          <p className="lab-kicker">Method</p>
+          <p>{data.method}</p>
+          <p className="lab-muted">
+            *Traders and swaps are pool-level: a wallet trading in two pools counts in both. Updated{' '}
+            {new Date(data.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC · <Attribution variant="footer" />
+          </p>
+        </div>
       </div>
     </>
   );
@@ -554,10 +596,10 @@ function GoldStrata({ history }: { history: RwaBiomeData['goldHistory90d'] }) {
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const VW = Math.max(260, width);
-  const VH = 150;
-  const top = 16;
-  const bottom = 104;
-  const padR = 52;
+  const VH = Math.round(Math.max(170, Math.min(240, VW * 0.3)));
+  const top = 30;
+  const bottom = VH - 50;
+  const padR = 56;
   const vals = history.map((d) => d.marketCapUsd);
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
@@ -573,6 +615,8 @@ function GoldStrata({ history }: { history: RwaBiomeData['goldHistory90d'] }) {
     setHover(Math.max(0, Math.min(history.length - 1, Math.round((vx / (VW - padR)) * (history.length - 1)))));
   };
   const hp = hover !== null ? history[hover] : null;
+  const tipW = 132;
+  const tipX = hover !== null ? Math.max(2, Math.min(VW - padR - tipW, X(hover) - tipW / 2)) : 0;
   return (
     <div ref={wrapRef} className="lab-rwa-chart-wrap">
       {width > 0 && (
@@ -584,8 +628,8 @@ function GoldStrata({ history }: { history: RwaBiomeData['goldHistory90d'] }) {
           height={VH}
           role="img"
           aria-label={`Tokenized gold market cap from ${fmtCompactUsd(vals[0])} to ${fmtCompactUsd(vals[vals.length - 1])} over 90 days`}
-          onPointerMove={(e) => pick(e.clientX)}
-          onPointerDown={(e) => pick(e.clientX)}
+          onPointerMove={(e: ReactPointerEvent<SVGSVGElement>) => pick(e.clientX)}
+          onPointerDown={(e: ReactPointerEvent<SVGSVGElement>) => pick(e.clientX)}
           onPointerLeave={() => setHover(null)}
         >
           {[hi, lo].map((v) => (
@@ -597,16 +641,16 @@ function GoldStrata({ history }: { history: RwaBiomeData['goldHistory90d'] }) {
             </g>
           ))}
           <path d={layer(0)} fill="#ffd27a" />
-          <path d={layer(14)} fill="#f0b44a" />
-          <path d={layer(30)} fill="#c98a2e" />
-          <path d={layer(50)} fill="#8f5f22" />
+          <path d={layer(16)} fill="#f0b44a" />
+          <path d={layer(34)} fill="#c98a2e" />
+          <path d={layer(56)} fill="#8f5f22" />
           <path d={ridge} fill="none" stroke="#fff6dc" strokeWidth={2.2} strokeLinejoin="round" />
           {hp && hover !== null && (
             <g pointerEvents="none" className="lab-rwa-callout is-ink">
               <line x1={f1(X(hover))} x2={f1(X(hover))} y1={top - 6} y2={VH} className="lab-rwa-chart-hover" />
               <circle cx={f1(X(hover))} cy={f1(Y(hp.marketCapUsd))} r={4.5} className="lab-rwa-chart-dot" />
-              <rect x={f1(Math.max(2, Math.min(VW - padR - 124, X(hover) - 62)))} y={2} width={124} height={22} rx={7} />
-              <text x={f1(Math.max(2, Math.min(VW - padR - 124, X(hover) - 62)) + 8)} y={17}>
+              <rect x={f1(tipX)} y={2} width={tipW} height={22} rx={7} />
+              <text x={f1(tipX + 8)} y={17}>
                 {fmtDateStr(hp.date)} · {fmtCompactUsd(hp.marketCapUsd)}
               </text>
             </g>

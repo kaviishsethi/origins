@@ -41,10 +41,32 @@ export const DEXES: readonly DexMeta[] = [
 ];
 
 /** A pool trades on a day only with at least this much volume; alive today also needs it in 24 h. */
-export const ACTIVE_VOLUME_USD = 100;
-/** Alive today needs this much liquidity (the same line as the world's fossil rule). */
-export const LIQUIDITY_USD = 1_000;
+export const ACTIVE_VOLUME_USD = 1_000;
+/** Alive today needs this much liquidity: below it a pool is dust, not a market. */
+export const LIQUIDITY_USD = 10_000;
 export const CHECKPOINT_DAYS = [1, 7, 30] as const;
+export type CheckpointDay = (typeof CHECKPOINT_DAYS)[number];
+
+/**
+ * Sustained checkpoint activity. A pool is still trading at day N only if it traded $1,000+ on at least
+ * one day inside N's window AND on at least `minActiveDays` days from launch to the window's end, so a
+ * dead pool with one stray bot swap weeks later never counts as alive at every earlier checkpoint.
+ */
+export const CHECKPOINT_RULES: Readonly<Record<CheckpointDay, { from: number; to: number; minActiveDays: number }>> = {
+  1: { from: 0, to: 1, minActiveDays: 1 },
+  7: { from: 6, to: 8, minActiveDays: 3 },
+  30: { from: 28, to: 32, minActiveDays: 5 },
+};
+
+/**
+ * Base symbols of established tokens and tokenized stocks (xStocks). Their pools on Meteora and Orca are
+ * secondary liquidity for an existing asset, not new launches, so the lab counts and surfaces them.
+ */
+export const ESTABLISHED_SYMBOLS: ReadonlySet<string> = new Set([
+  'TSLA', 'NVDA', 'NVDAX', 'SPY', 'SPYX', 'QQQ', 'QQQX', 'META', 'AMZN', 'AAPL', 'MSFT', 'GOOGL', 'TTWO',
+  'BABA', 'CRCL', 'CRCLX', 'MSTR', 'MSTRX', 'SOL', 'WSOL', 'USDC', 'USDT', 'WBTC', 'WETH', 'JUP', 'RAY',
+  'ORCA', 'BONK', 'JTO', 'PYTH', 'RENDER', 'WIF', 'USDY', 'ONYC',
+]);
 
 /** Launched 31–45 days ago, in 4 evenly spaced slices; megafilter pages hold 20 pools. */
 export const COHORT = { hoursMin: 31 * 24, hoursMax: 45 * 24, slices: 4, target: 60 } as const;
@@ -145,17 +167,23 @@ export function marginOfErrorPct(p: number, n: number): number {
   return round1(1.96 * Math.sqrt((p * (1 - p)) / n) * 100);
 }
 
-/** Last day since launch with at least ACTIVE_VOLUME_USD traded; -1 if never. */
-export function lastActiveDay(pool: MeasuredPool): number {
-  let last = -1;
-  for (const [day, volume] of pool.volumeByDay) if (volume >= ACTIVE_VOLUME_USD && day > last) last = day;
-  return last;
+/** Days since launch with at least ACTIVE_VOLUME_USD traded, within [from, to] (whole history by default). */
+export function activeDays(pool: Pick<MeasuredPool, 'volumeByDay'>, from = 0, to = Infinity): number {
+  let count = 0;
+  for (const [day, volume] of pool.volumeByDay) if (day >= from && day <= to && volume >= ACTIVE_VOLUME_USD) count++;
+  return count;
 }
 
-export function activeDays(pool: MeasuredPool): number {
-  let count = 0;
-  for (const volume of pool.volumeByDay.values()) if (volume >= ACTIVE_VOLUME_USD) count++;
-  return count;
+/** Still trading at checkpoint `day` (1, 7 or 30): see CHECKPOINT_RULES. */
+export function isActiveAtCheckpoint(pool: Pick<MeasuredPool, 'volumeByDay'>, day: CheckpointDay): boolean {
+  const rule = CHECKPOINT_RULES[day];
+  return activeDays(pool, rule.from, rule.to) >= 1 && activeDays(pool, 0, rule.to) >= rule.minActiveDays;
+}
+
+/** An established token or xStock (e.g. 'SOL', 'TSLAx'): a secondary pool, not a new launch. */
+export function isEstablishedAsset(baseSymbol: string): boolean {
+  const sym = baseSymbol.trim().toUpperCase();
+  return ESTABLISHED_SYMBOLS.has(sym) || (sym.endsWith('X') && ESTABLISHED_SYMBOLS.has(sym.slice(0, -1)));
 }
 
 /** Alive today: real liquidity AND real trading, so locked-liquidity zombies with no volume are dead. */
@@ -191,7 +219,7 @@ export function evaluateCohort(pools: MeasuredPool[]): SurvivalCohort[] {
   };
   return [
     ...CHECKPOINT_DAYS.map((day) =>
-      row(`Day ${day}`, day, (p) => lastActiveDay(p) >= day, (p) => p.volumeByDay.get(day) ?? 0),
+      row(`Day ${day}`, day, (p) => isActiveAtCheckpoint(p, day), (p) => p.volumeByDay.get(day) ?? 0),
     ),
     row('Today', null, isAliveToday, (p) => p.volume24hUsd),
   ];
@@ -231,6 +259,7 @@ export function buildDexReport(meta: DexMeta, pools: MeasuredPool[]): DexSurviva
     day30MarginPct: day30.marginOfErrorPct,
     medianLiquidityUsd: round2(median(pools.map((p) => p.reserveUsd))),
     medianVolume24hUsd: round2(median(pools.map((p) => p.volume24hUsd))),
+    establishedAssetPools: pools.filter((p) => isEstablishedAsset(p.baseSymbol)).length,
     aliveExamples: alive.slice(0, EXAMPLES).map(sampleOf),
     fossilExamples: dead.slice(0, EXAMPLES).map(sampleOf),
   };
@@ -257,19 +286,35 @@ export function marginsOverlap(a: DexSurvivalReport, b: DexSurvivalReport): bool
   return Math.abs(a.day30RatePct - b.day30RatePct) <= a.day30MarginPct + b.day30MarginPct;
 }
 
+const usd = (v: number): string => `$${v.toLocaleString('en-US')}`;
+const AGE_WINDOW = `${COHORT.hoursMin / 24}–${COHORT.hoursMax / 24} days ago`;
+
+/** 'A', 'A and B', 'A, B and C'. */
+function listOf(items: string[]): string {
+  return items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? '');
+}
+
 /**
- * The Lab's one-line finding: cohort size and both ends of the day-30 ranking, nothing else. Margins and
- * cohort dates live in the structured DEX and cohort fields; the caveat appears only when the 95% margins
- * of the top and bottom venues overlap.
+ * The Lab's finding in plain words: what was sampled (GeckoTerminal-indexed pools, not every launch), the
+ * day-30 rule, both ends of the ranking, and the caveats that change how to read it: venues whose sample
+ * includes secondary pools for established tokens, and margins that overlap.
  */
 export function headlineFinding(ranked: DexSurvivalReport[]): string {
   if (ranked.length === 0) return 'The Extinction Lab could not sample any pools right now.';
   const hi = ranked[0];
   const lo = ranked[ranked.length - 1];
   const n = ranked.reduce((sum, r) => sum + r.sampleSize, 0);
-  if (hi === lo) return `Of ${n} ${hi.name} launches, ${pct(hi.day30RatePct)} were still trading at day 30.`;
+  const rule = `trading ${usd(ACTIVE_VOLUME_USD)}+/day at day 30`;
+  const sampled = `Of ${n} GeckoTerminal-indexed pools launched ${AGE_WINDOW}`;
+  const established = ranked.filter((r) => (r.establishedAssetPools ?? 0) > 0);
+  const secondary = established.length
+    ? ` ${listOf(established.map((r) => `${r.name} (${r.establishedAssetPools})`))} ${
+        established.length > 1 ? 'samples include' : 'sample includes'
+      } secondary pools for established tokens and xStocks, not new launches.`
+    : '';
+  if (hi === lo) return `${sampled}, ${pct(hi.day30RatePct)} of ${hi.name}'s were still ${rule}.${secondary}`;
   const caveat = marginsOverlap(hi, lo) ? ' Provisional: the gap is inside the 95% margins.' : '';
-  return `Of ${n} Solana launches, ${hi.name} kept ${pct(hi.day30RatePct)} trading at day 30. ${lo.name} kept ${pct(lo.day30RatePct)}.${caveat}`;
+  return `${sampled}, ${hi.name} kept ${pct(hi.day30RatePct)} ${rule}; ${lo.name} kept ${pct(lo.day30RatePct)}.${secondary}${caveat}`;
 }
 
 /** Round-robin across the launch-hour slices, deduplicated by address, so a thin slice is topped up evenly. */
@@ -346,6 +391,7 @@ export function aggregateDexUsage(pools: RawUsagePool[]): DexUsage24h {
     buySharePct: swaps > 0 ? round1((buys / swaps) * 100) : 0,
     volume24hUsd: Math.round(volume),
     tvlUsd: Math.round(tvl),
+    volumeToTvlRatio: tvl > 0 ? round2(volume / tvl) : 0,
   };
 }
 
@@ -568,8 +614,14 @@ export function assembleLab(
     method:
       `For each DEX, up to ${COHORT.target} pools launched ${COHORT.hoursMin / 24}–${COHORT.hoursMax / 24} days ago: the newest pools in ` +
       `${COHORT.slices} evenly spaced launch-hour slices (CoinGecko megafilter, sorted by creation time, never by volume), deduplicated by address. ` +
-      `The same pools are checked at every checkpoint. A pool is still trading on day N if its daily OHLCV shows $${ACTIVE_VOLUME_USD}+ traded ` +
-      `on day N or later; alive today needs $${LIQUIDITY_USD.toLocaleString('en-US')}+ liquidity and $${ACTIVE_VOLUME_USD}+ volume in the last 24 h. ` +
+      `Only pools GeckoTerminal has indexed can be sampled: tens of thousands of Pump.fun bonding curves fail before they are ever indexed, ` +
+      `so Pump.fun's true failure rate is higher than shown, while Meteora and Orca samples also include secondary pools for established ` +
+      `tokens and xStocks (counted per DEX). The same pools are checked at every checkpoint; a day counts as active only with ` +
+      `${usd(ACTIVE_VOLUME_USD)}+ traded in the daily OHLCV. Day 1: active on launch day or the day after. ` +
+      `Day 7: active on a day ${CHECKPOINT_RULES[7].from}–${CHECKPOINT_RULES[7].to} and on ${CHECKPOINT_RULES[7].minActiveDays}+ days since launch. ` +
+      `Day 30: active on a day ${CHECKPOINT_RULES[30].from}–${CHECKPOINT_RULES[30].to} and on ${CHECKPOINT_RULES[30].minActiveDays}+ days since launch, ` +
+      `so one stray trade weeks later never counts as survival. ` +
+      `Alive today needs ${usd(LIQUIDITY_USD)}+ liquidity and ${usd(ACTIVE_VOLUME_USD)}+ volume in the last 24 h. ` +
       `Margins are 95% confidence (normal approximation).` +
       (measuredExtra
         ? ` The ${EXTRA_WAVES.map((w) => w.label.replace(' old', '')).join(' and ')} comparison waves (up to ${WAVE_SAMPLE.target} pools per DEX from ` +
@@ -759,7 +811,7 @@ async function measureWave(cfg: CoinGeckoConfig, spec: WaveSpec): Promise<Partia
 async function dexUsage(cfg: CoinGeckoConfig, dex: DexId): Promise<DexUsage24h | null> {
   try {
     return await extinctionCache().getOrFetch(
-      `usage:v1:${dex}`,
+      `usage:v2:${dex}`,
       USAGE_TTL_MS,
       async () => {
         const body = await cgGetUncached<{ data?: RawUsagePool[] }>(cfg, `/onchain/networks/solana/dexes/${dex}/pools`, { page: 1 });

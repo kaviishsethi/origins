@@ -1,10 +1,10 @@
-// Origins ExtinctionLab: a world you enter, in three spatial layers.
+// Origins Data Worlds (ExtinctionLab): a world you enter, in three spatial layers.
 //
 //   Layer 0  /lab                      the world map (BiomeWorldMap): two living territories and the
-//                                      Field Dispatch outpost.
-//   Layer 1A /lab?biome=launchpads     inside the Volcanic Hatchery (HatcheryWorld): five DEX habitats.
-//   Layer 1B /lab?biome=rwa            inside First Cities (FirstCitiesWorld): four districts.
-//   /dispatch                          the map with the Weekly Field Dispatch drawer open.
+//                                      Weekly Data Brief outpost.
+//   Layer 1A /lab?biome=launchpads     Token Launchpads & DEXs (HatcheryWorld): five DEX milestones.
+//   Layer 1B /lab?biome=rwa            RWAs vs. Wall Street (FirstCitiesWorld): four milestones.
+//   /dispatch                          the map with the Weekly Data Brief drawer open.
 //
 // Entering a territory is a 550 ms camera dive into its island (zoom, then a feathered glow of the
 // biome's sky with clouds parting); "← World Map" or Escape rises back out to the same island. Each
@@ -33,7 +33,7 @@ export { SurvivalBars } from './HatcheryWorld.tsx';
 export interface ExtinctionLabProps {
   /** Solana's world (the Lab reads its own feeds; kept for the shared app shell). */
   world: WorldData;
-  /** Visiting /dispatch: open the Weekly Field Dispatch drawer over the map. */
+  /** Visiting /dispatch: open the Weekly Data Brief drawer over the map. */
   focusDispatch?: boolean;
   onNavigate: (mode: AppMode) => void;
 }
@@ -211,7 +211,7 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
       <ShortcutOverlay open={shortcutsOpen} onClose={closeShortcuts} />
 
       {dispatchOpen && (
-        <LabDrawer title="Weekly Field Dispatch" onClose={closeDispatch}>
+        <LabDrawer title="Weekly Data Brief" onClose={closeDispatch}>
           <DispatchPanel dispatch={dispatch} />
         </LabDrawer>
       )}

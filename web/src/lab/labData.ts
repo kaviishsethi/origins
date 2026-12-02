@@ -1,8 +1,8 @@
 // Small read-only helpers over the Extinction Lab and First Cities payloads, shared by the Lab, its
 // embeds and its PNG cards, so every surface prints the same number the same way.
 
-import type { DexId, DexSurvivalReport, ExtinctionLabData, OffHoursAsset, RwaBiomeData, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
-import { fmtDateStr } from '../world/terrain.ts';
+import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, OffHoursAsset, RwaBiomeData, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
+import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 
 export const DEX_IDS: readonly DexId[] = ['meteora', 'orca', 'pump-fun', 'raydium', 'pumpswap'];
 
@@ -13,6 +13,46 @@ export function isDexId(v: string | null | undefined): v is DexId {
 /** Ranked by Day-30 survival, ties broken by Today (the server's own ranking rule). */
 export function rankDexes(lab: ExtinctionLabData): DexSurvivalReport[] {
   return [...lab.dexes].sort((a, b) => b.day30RatePct - a.day30RatePct || b.todayRatePct - a.todayRatePct);
+}
+
+/** Ranked by live 24 h swaps (the real usage story first); venues without usage fall back to Day-30 survival. */
+export function rankByUsage(lab: ExtinctionLabData): DexSurvivalReport[] {
+  return [...lab.dexes].sort((a, b) => (b.usage24h?.swaps24h ?? -1) - (a.usage24h?.swaps24h ?? -1) || b.day30RatePct - a.day30RatePct);
+}
+
+/** Volume / TVL per day: the server's two-decimal ratio, or computed for labs built before it shipped. */
+export function turnover(u: DexUsage24h): number {
+  if (u.volumeToTvlRatio !== undefined) return u.volumeToTvlRatio;
+  return u.tvlUsd > 0 ? u.volume24hUsd / u.tvlUsd : 0;
+}
+
+/** '21.3×' (one decimal), '0.42×' below one. */
+export const fmtTurnover = (x: number): string => (Number.isFinite(x) ? `${x < 1 ? x.toFixed(2) : x.toFixed(1)}×` : '—');
+
+/** A floor in trader shorthand, never rounded up: 233,412 → '233K+', 18,905 → '18K+', 2.15M → '2.1M+'. */
+export function fmtFloorCount(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  if (n >= 1e6) return `${Math.floor(n / 1e5) / 10}M+`;
+  if (n >= 1e3) return `${Math.floor(n / 1e3)}K+`;
+  return Math.round(n).toLocaleString('en-US');
+}
+
+/** '21,277×': how many times the TradFi market is larger, whole and exact. */
+export const fmtRunway = (n: number): string => (Number.isFinite(n) ? `${Math.round(n).toLocaleString('en-US')}×` : '—');
+
+/**
+ * One DEX board's conclusion, built only from its live numbers: 24 h usage first, sustained survival
+ * second. Each rate is of the DEX's own sampled cohort.
+ */
+export function dexConclusion(d: DexSurvivalReport, lab: ExtinctionLabData): string {
+  const vol = Math.round(lab.activeVolumeThresholdUsd).toLocaleString('en-US');
+  const liq = Math.round(lab.liquidityThresholdUsd).toLocaleString('en-US');
+  const survival = `${pct0(d.day30RatePct)} of its ${d.sampleSize} indexed launch pools still traded $${vol}+/day with $${liq}+ liquidity at day 30`;
+  const u = d.usage24h;
+  if (!u) return `${d.name}: ${survival}.`;
+  const t = turnover(u);
+  const turn = t > 0 ? ` (${fmtTurnover(t)} its TVL)` : '';
+  return `${d.name} processed ${fmtCount(u.swaps24h)} swaps and ${fmtCompactUsd(u.volume24hUsd)} volume in 24h${turn}, while ${survival}.`;
 }
 
 export function checkpoint(d: DexSurvivalReport, ageLabel: string): SurvivalCohort | undefined {

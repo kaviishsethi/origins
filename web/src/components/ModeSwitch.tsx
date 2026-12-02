@@ -1,12 +1,12 @@
-// The one top-level switch between Origins' three views: Solana's life, the Extinction Lab and your
+// The one top-level switch between Origins' three views: Solana's history, the Data Worlds and your
 // wallet's life. Every view mounts this same pill so moving between them feels like one app.
 
 export type AppMode = 'solana' | 'lab' | 'wallet';
 
 const MODES: ReadonlyArray<{ id: AppMode; label: string; short: string }> = [
-  { id: 'solana', label: 'Solana’s life', short: 'Solana' },
-  { id: 'lab', label: 'Extinction Lab', short: 'Lab' },
-  { id: 'wallet', label: 'Your wallet', short: 'Wallet' },
+  { id: 'solana', label: 'Solana History', short: 'History' },
+  { id: 'lab', label: 'Data Worlds', short: 'Worlds' },
+  { id: 'wallet', label: 'Your Wallet', short: 'Wallet' },
 ];
 
 export function ModeSwitch({

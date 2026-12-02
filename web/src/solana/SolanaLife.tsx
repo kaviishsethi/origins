@@ -28,6 +28,7 @@ import { FieldNotesDrawer } from './FieldNotesDrawer.tsx';
 import { ShowRulesPanel } from './ShowRulesPanel.tsx';
 import { IntroSequence } from './IntroSequence.tsx';
 import { ShortcutOverlay, isTypingTarget } from './ShortcutOverlay.tsx';
+import { ChapterDataBoard, type ChartMark } from './ChapterDataBoard.tsx';
 import { ArrowIcon } from '../ui/icons.tsx';
 import {
   DAY_MS,
@@ -46,13 +47,13 @@ import {
   fmtUsd,
   priceToY,
 } from '../world/terrain.ts';
-import { ERA_THRESHOLDS, collectKeyMoments, computeRuleOverlays, detectEras, type EraId } from '../../../shared/eras.ts';
-import type { CreatureKind, DetectedEra, EcosystemCreature, EraThresholds, KeyMoment, WorldData } from '../../../shared/types.ts';
+import { ERA_THRESHOLDS, collectKeyMoments, computeEraUsage, computeRuleOverlays, detectEras } from '../../../shared/eras.ts';
+import type { CreatureKind, DetectedEra, EcosystemCreature, EraThresholds, EraUsageMetrics, KeyMoment, WorldData } from '../../../shared/types.ts';
 import { sound } from '../anim/index.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
-import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
+import { ERA_CRYPTO_META, catalystFor, type ChapterCatalyst } from '../world/cryptoMeta.ts';
 import { PALETTES } from '../world/palettes.ts';
 import { ART } from '../art/registry.ts';
 
@@ -278,8 +279,14 @@ interface Milestone {
   ts: number;
   spanDays: number;
   era: DetectedEra;
-  /** Short name for the stepper ("The hatch", "Cambrian explosion", "Today"). */
+  /** Short name for the stepper ("FTX collapse", "Solana Summer", "Today"). */
   name: string;
+  /** The documented Solana news behind the stop (titles, dates and names only). */
+  catalyst: ChapterCatalyst;
+  /** The SOL move the stop is about, for the Data Board ("−52.1% in 60 days"); null before any market. */
+  move: { pct: number; label: string } | null;
+  /** The Data Board chart's note on the stop's own day ("All-time low"); absent for an era's rest stop. */
+  mark?: string;
   /** A year range for an era stop, the day for a moment. */
   when: string;
   big: string;
@@ -297,16 +304,6 @@ interface Milestone {
   hudPrice?: number;
 }
 
-/** What the art shows in each era, said once in plain words. */
-const ERA_SCENE: Partial<Record<EraId, string>> = {
-  'first-life': 'The lava cools into Solana’s ground.',
-  cambrian: 'The reef fills with early Solana tokens. Tap any creature to inspect its CoinGecko data.',
-  giants: 'Sauropods graze the high ground: the biggest tokens of the cycle.',
-  asteroid: 'Dead tokens settle into the strata as fossils.',
-  mammals: 'A new wave of tokens repopulates the ground.',
-  'ice-age': 'Snowfall follows real 30-day volatility.',
-};
-const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth'];
 const STOP_MOMENTS = new Set<KeyMoment['kind']>(['first-price', 'atl', 'impact', 'summit']);
 /**
  * Kurzgesagt shot variety (days of horizon, desktop framing; a phone frames ~13% tighter): wide
@@ -410,26 +407,26 @@ function buildMilestones(
   eras.forEach((era, i) => {
     const end = eras[i + 1]?.startTs ?? era.endTs;
     const isLast = i === eras.length - 1;
-    const scene = ERA_SCENE[era.id] ?? '';
     const moments = keyMoments
       .filter((m) => STOP_MOMENTS.has(m.kind) && m.ts >= era.startTs && (m.ts < end || (isLast && m.ts <= end)))
       .sort((a, b) => a.ts - b.ts);
+    const chapterMove = era.startIndex < 0 ? null : { pct: era.fieldNotes.returnPct, label: 'over the chapter' };
 
     if (moments.length === 0) {
       const hero = era.fieldNotes.heroStat;
+      const catalyst = catalystFor('era', era.id);
       out.push({
         key: `era-${era.id}-${era.startDate}`,
         ts: era.id === 'hadean' ? era.startTs : eraRestTs(era.startTs, end, cast, span(SHOT.establishing)),
         spanDays: span(era.id === 'hadean' ? SHOT.wide : SHOT.establishing),
         era,
-        name: era.earthEra,
+        name: catalyst.short,
+        catalyst,
+        move: chapterMove,
         when: yearRange(era.startTs, end),
         big: hero.value,
         label: hero.label,
-        body:
-          era.id === 'hadean'
-            ? `Solana’s mainnet launches on ${fmtDateStr(world.genesisDate)} into a molten world with no market yet.`
-            : `${sentence(era.triggerReason)} ${scene}`.trim(),
+        body: era.id === 'hadean' ? catalyst.lede : `${catalyst.lede} ${sentence(era.triggerReason)}`,
         setPiece: null,
         horizon: 0,
         today: false,
@@ -439,25 +436,26 @@ function buildMilestones(
 
     for (const m of moments) {
       const date = fmtDateStr(m.date);
-      const base = { key: `${m.kind}-${m.date}`, ts: m.ts, era, when: date, today: false, spanDays: span(SHOT.close), setPiece: null, horizon: 0, hudPrice: m.price };
+      const catalyst = catalystFor(m.kind, era.id, impacts);
+      const base = { key: `${m.kind}-${m.date}`, ts: m.ts, era, when: date, today: false, spanDays: span(SHOT.close), setPiece: null, horizon: 0, hudPrice: m.price, name: catalyst.short, catalyst, move: chapterMove };
       if (m.kind === 'first-price') {
         out.push({
           ...base,
           spanDays: span(SET_PIECE_SPAN.hatch),
           setPiece: 'hatch',
-          name: 'The hatch',
+          mark: 'First price',
           big: fmtUsd(m.price),
-          label: 'first price · life hatches',
-          body: `On ${date}, SOL prints its first price at ${fmtUsd(m.price)}. The lava cools into Solana’s ground.`,
+          label: 'first price on an exchange',
+          body: catalyst.lede,
         });
       } else if (m.kind === 'atl') {
         const intraday = world.atl.date === m.date && world.atl.basis === 'intraday';
         out.push({
           ...base,
-          name: 'All-time low',
+          mark: 'All-time low',
           big: fmtUsd(m.price),
-          label: 'all-time low',
-          body: `On ${date}, SOL touches ${fmtUsd(m.price)}${intraday ? ' intraday' : ''}: the deepest valley of its whole history.`,
+          label: intraday ? 'all-time low (intraday)' : 'all-time low',
+          body: catalyst.lede,
         });
       } else if (m.kind === 'summit') {
         const isAth = m.date === world.ath.date;
@@ -467,29 +465,24 @@ function buildMilestones(
           ...base,
           spanDays: span(isAth ? SET_PIECE_SPAN.summit : SHOT.peak),
           setPiece: isAth ? 'summit' : null,
-          name: isAth ? 'All-time high' : m.label,
+          mark: isAth ? 'All-time high' : 'Cycle peak',
           big: fmtUsd(m.price),
-          label: isAth ? 'all-time high' : m.label.toLowerCase(),
-          body: isAth
-            ? `On ${date}, Solana sets a new all-time high of ${fmtUsd(m.price)}${intraday ? ' intraday' : ''}. The gecko plants a flag on the summit.`
-            : `On ${date}, SOL peaks at ${fmtUsd(m.price)}: ${mult}× its ${fmtUsd(atl)} low. ${scene}`.trim(),
+          label: isAth ? `all-time high${intraday ? ' (intraday)' : ''}` : 'cycle peak',
+          body: isAth ? catalyst.lede : `${catalyst.lede} SOL peaks at ${mult}× its ${fmtUsd(atl)} low.`,
         });
       } else if (m.kind === 'impact') {
         const from = m.startDate ? o.priceAt(tsOf(m.startDate)) : NaN;
         const drop = m.dropPct ?? (from > 0 ? (1 - m.price / from) * 100 : NaN);
         const days = Math.round(o.windowDays);
-        const nth = ORDINAL[impacts] ?? `Impact ${impacts + 1}`;
         out.push({
           ...base,
           ...impactShot(impacts, o.desktop, o.shortLandscape),
           setPiece: 'impact',
-          name: `${nth} impact`,
+          mark: 'Crash low',
           big: Number.isFinite(drop) ? `−${drop.toFixed(1)}%` : '—',
-          label: `in ${days} days`,
-          body:
-            impacts === 0
-              ? `First mass-extinction shock: SOL falls from ${fmtUsd(from)} to ${fmtUsd(m.price)} in ${days} days.`
-              : `A ${nth.toLowerCase()} ${days}-day collapse drags SOL from ${fmtUsd(from)} to ${fmtUsd(m.price)}. ${scene}`.trim(),
+          label: `SOL in ${days} days`,
+          move: Number.isFinite(drop) ? { pct: -drop, label: `in ${days} days` } : chapterMove,
+          body: `${catalyst.lede} SOL falls from ${fmtUsd(from)} to ${fmtUsd(m.price)} in ${days} days.`,
         });
         impacts++;
       }
@@ -499,16 +492,19 @@ function buildMilestones(
   const last = eraAt(o.latestTs, eras);
   if (last) {
     const live = world.livePrice;
+    const catalyst = catalystFor('today', last.id);
     out.push({
       key: `today-${world.latestDate}`,
       ts: o.latestTs,
       spanDays: span(SHOT.wide),
       era: last,
-      name: 'Today',
+      name: catalyst.short,
+      catalyst,
+      move: { pct: live.change24hPct, label: 'in 24h' },
       when: fmtDate(o.latestTs),
       big: fmtUsd(live.usd),
       label: `SOL today · ${fmtPct(live.change24hPct)} in 24h`,
-      body: `Day ${dayNumber(o.latestTs, o.genesisTs).toLocaleString('en-US')}. Ahead is fog: the unwritten future. Now drop your own egg onto this ground.`,
+      body: `${catalyst.lede} Day ${dayNumber(o.latestTs, o.genesisTs).toLocaleString('en-US')} of Solana’s life.`,
       setPiece: null,
       horizon: 0,
       today: true,
@@ -538,6 +534,9 @@ function buildMilestones(
 }
 
 // --- The camera: glide between stops, then hold -------------------------------------------------
+
+/** The Data Board opens this long after the camera arrives, so the world and its set piece read first. */
+const BOARD_AUTO_OPEN_MS = 850;
 
 /** Play film pacing per stop (glide included): a set piece (hatch, impact, ATH) gets room to finish and breathe. */
 const FILM_DWELL_MS = { stop: 5400, setPiece: 6400 } as const;
@@ -917,6 +916,14 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     [rulesOn, thresholds, world],
   );
   const keyMoments = useMemo(() => (rulesOn ? collectKeyMoments(eras) : world.keyMoments), [rulesOn, eras, world.keyMoments]);
+  // Each chapter's usage (spot volume, market cap, tokens), straight from the eras when the server sent
+  // it, else measured here from the same CoinGecko daily series.
+  const usageByEra = useMemo(() => {
+    const list: Array<EraUsageMetrics | undefined> = eras.every((e) => e.usage)
+      ? eras.map((e) => e.usage)
+      : computeEraUsage(world.daily, eras, world.creatures, thresholds);
+    return new Map(eras.map((e, i) => [e, list[i]] as const));
+  }, [eras, world.daily, world.creatures, thresholds]);
   const overlays = useMemo(
     () => (rulesOn ? computeRuleOverlays(world.daily, thresholds) : null),
     [rulesOn, thresholds, world.daily],
@@ -1014,9 +1021,17 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
 
   // ---- navigation: scroll snap (desktop), keys, stepper, taps (portrait) -----------------------
   const trackRef = useRef<HTMLDivElement>(null);
+  // ---- the Chapter Data Board: opens itself ~850ms after the camera arrives at a stop it was stepped
+  // to, unless the viewer chose the world (View world / Escape), the film is playing, or the intro runs.
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [autoBoardPaused, setAutoBoardPaused] = useState(false);
+  /** Set by every step (wheel, keys, stepper, film, deep link); spent when the board opens itself. */
+  const boardArmRef = useRef(false);
   const goTo = useCallback(
     (i: number) => {
       const idx = clamp(i, 0, count - 1);
+      boardArmRef.current = true;
+      setBoardOpen(false);
       setActive(idx);
       const el = trackRef.current;
       if (el) el.scrollTo({ top: idx * el.clientHeight, behavior: 'auto' });
@@ -1061,18 +1076,39 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     }, dwellMs);
     return () => window.clearTimeout(id);
   }, [playing, index, count, dwellMs, goTo]);
-  // Opening a drawer, the rules or a creature card hands control back to the viewer.
+  // Opening a drawer, the rules, a creature card or the Data Board hands control back to the viewer.
   useEffect(() => {
-    if (fieldNotesOpen || rulesOn || inspecting || showIntro || shortcutsOpen) setPlaying(false);
-  }, [fieldNotesOpen, rulesOn, inspecting, showIntro, shortcutsOpen]);
+    if (fieldNotesOpen || rulesOn || inspecting || showIntro || shortcutsOpen || boardOpen) setPlaying(false);
+  }, [fieldNotesOpen, rulesOn, inspecting, showIntro, shortcutsOpen, boardOpen]);
+  const boardBlocked = showIntro || playing || autoBoardPaused || fieldNotesOpen || rulesOn || shortcutsOpen || inspecting !== null;
+  useEffect(() => {
+    if (!arrived || boardBlocked || !boardArmRef.current) return;
+    const id = window.setTimeout(() => {
+      boardArmRef.current = false;
+      setBoardOpen(true);
+    }, BOARD_AUTO_OPEN_MS);
+    return () => window.clearTimeout(id);
+  }, [arrived, stop.key, boardBlocked]);
+  /** View world (or Escape): back to the illustrated world, and it stays there until asked again. */
+  const closeBoard = useCallback(() => {
+    setBoardOpen(false);
+    setAutoBoardPaused(true);
+  }, []);
+  /** Open Data Board (button, D or Enter): pauses the film and turns auto-open back on. */
+  const openBoard = useCallback(() => {
+    boardArmRef.current = false;
+    setPlaying(false);
+    setAutoBoardPaused(false);
+    setBoardOpen(true);
+  }, []);
   const onScroll = () => {
     const el = trackRef.current;
     if (!el || el.clientHeight === 0) return;
     setActive(clamp(Math.round(el.scrollTop / el.clientHeight), 0, count - 1));
   };
 
-  useWheelStep(trackRef, (dir) => userGo(indexRef.current + dir), desktop && !showIntro);
-  const dialogOpen = fieldNotesOpen || shortcutsOpen;
+  useWheelStep(trackRef, (dir) => userGo(indexRef.current + dir), desktop && !showIntro && !boardOpen);
+  const dialogOpen = fieldNotesOpen || shortcutsOpen || boardOpen;
   useEffect(() => {
     if (showIntro || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1089,6 +1125,11 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
         return;
       }
       const letter = e.key.toLowerCase();
+      if (letter === 'd' || (e.key === 'Enter' && t?.tagName !== 'BUTTON' && t?.tagName !== 'A')) {
+        e.preventDefault();
+        openBoard();
+        return;
+      }
       if (letter === 'f' || letter === 'r' || letter === 'm') {
         e.preventDefault();
         if (letter === 'f') setFieldNotesOpen(true);
@@ -1110,7 +1151,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showIntro, dialogOpen, userGo, togglePlay]);
+  }, [showIntro, dialogOpen, userGo, togglePlay, openBoard]);
 
   // ---- sound: chapter beds and travel wind (set-piece hits play from the moment clock) ---------
   useEffect(() => {
@@ -1205,12 +1246,13 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     showTodayFog: true,
     reducedMotion,
     className: 'origins-world',
-    ariaLabel: era ? `${era.earthEra}: Solana’s ground on ${fmtDate(cam.focusTs)}` : undefined,
+    ariaLabel: era ? `${ERA_CRYPTO_META[era.id].marketName} (${era.earthEra}): Solana’s ground on ${fmtDate(cam.focusTs)}` : undefined,
   };
 
   const enter = () => {
     setShowIntro(false);
     goTo(0);
+    boardArmRef.current = false; // entering the film is not a step: the world shows first
   };
 
   const toggleSound = () => {
@@ -1265,6 +1307,52 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     />
   );
 
+  // ---- the Data Board for the stop the camera is at ----------------------------------------------
+  const boardMarks = useMemo<ChartMark[]>(() => {
+    const c = stop.catalyst;
+    const out: ChartMark[] = c.eventDate && c.eventLabel ? [{ date: c.eventDate, label: c.eventLabel }] : [];
+    const own = new Date(stop.ts).toISOString().slice(0, 10);
+    const near = c.eventDate ? Math.abs(tsOf(c.eventDate) - tsOf(own)) < 10 * DAY_MS : false;
+    if (stop.mark && !near) out.push({ date: own, label: stop.mark });
+    return out;
+  }, [stop]);
+  const boardPrice = stop.today ? world.livePrice.usd : stop.ts < firstDailyTs ? NaN : (stop.hudPrice ?? priceAt(stop.ts));
+  const exploreLab = useCallback((biome: 'launchpads' | 'rwa') => {
+    window.history.pushState(null, '', `/lab?biome=${biome}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, []);
+  const board = (
+    <ChapterDataBoard
+      open={boardOpen}
+      world={world}
+      era={stop.era}
+      usage={usageByEra.get(stop.era)}
+      catalyst={stop.catalyst}
+      chapterTitle={ERA_CRYPTO_META[stop.era.id].marketName}
+      index={index}
+      count={count}
+      price={boardPrice}
+      move={stop.move}
+      marks={boardMarks}
+      onClose={closeBoard}
+      onPrev={() => userGo(index - 1)}
+      onNext={() => userGo(index + 1)}
+      onFieldNotes={() => {
+        setBoardOpen(false);
+        setFieldNotesOpen(true);
+      }}
+      onExplore={exploreLab}
+    />
+  );
+  const boardPill =
+    autoBoardPaused && !boardOpen && !showIntro ? (
+      <button type="button" className="origins-pill board-open-pill" onClick={openBoard} title="Open Data Board (D)">
+        <Icon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+        Open Data Board
+      </button>
+    ) : null;
+  const cardUsage = usageByEra.get(card.era);
+
   return (
     <div className="origins-app">
       {showIntro && (
@@ -1297,9 +1385,12 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
                 ) : null
               }
               onWallet={onSwitchWallet}
+              usage={cardUsage}
+              onOpenBoard={openBoard}
             />
             <StoryStepper index={index} count={count} label={stop.name} names={names} onGo={userGo} />
             {actions}
+            {boardPill}
           </div>
           <div className="story-track" style={{ height: `${(count - 1) * 100}dvh` }}>
             {milestones.map((m, i) => (
@@ -1338,11 +1429,15 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             actionsRef={headActionsRef}
             eraRef={eraPillRef}
             actions={actions}
+            usage={cardUsage}
+            onOpenBoard={openBoard}
+            boardPill={boardPill}
           />
         </div>
       )}
 
       {overlaysUi}
+      {board}
     </div>
   );
 }
@@ -1422,8 +1517,7 @@ function stopKicker(m: Milestone, index: number, count: number): ReactNode {
   return (
     <>
       <span className="kicker-top">
-        <span>{`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}\u00A0·`}</span>
-        <span>{nb(m.era.earthEra)}</span>
+        <span className="kicker-title">{`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}\u00A0·\u00A0${m.catalyst.title}`}</span>
       </span>
       <span className="kicker-sub">
         {sub.map((g, i) => (
@@ -1482,10 +1576,47 @@ function CornerHud({
         </span>
       </div>
       <div className="origins-corner-text">
-        <span className="origins-corner-era">{era?.earthEra ?? '…'}</span>
+        <span className="origins-corner-era">{era ? ERA_CRYPTO_META[era.id].marketName : '…'}</span>
         <span className="origins-corner-meta">{hudMeta(day, date, price)}</span>
       </div>
     </div>
+  );
+}
+
+/** Up to three scannable usage facts for a chapter ("Avg vol $1.4B/day", "Vol −62% vs prior", "MCap −$58B"). */
+function usagePills(u: EraUsageMetrics | undefined, max: number): string[] {
+  if (!u || u.avgDailyVolumeUsd <= 0) return [];
+  const pills = [`Avg vol ${fmtCompactUsd(u.avgDailyVolumeUsd)}/day`];
+  if (u.volumeChangeVsPrevPct !== null) pills.push(`Vol ${fmtPct(Math.round(u.volumeChangeVsPrevPct))} vs prior`);
+  pills.push(`MCap ${u.marketCapDeltaUsd > 0 ? '+' : ''}${fmtCompactUsd(u.marketCapDeltaUsd)}`);
+  return pills.slice(0, max);
+}
+
+function UsagePills({ usage, max }: { usage: EraUsageMetrics | undefined; max: number }) {
+  const pills = usagePills(usage, max);
+  if (pills.length === 0) return null;
+  return (
+    <ul className="story-usage" aria-label="Chapter usage">
+      {pills.map((t) => (
+        <li key={t}>{t}</li>
+      ))}
+    </ul>
+  );
+}
+
+function OpenBoardButton({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="origins-pill story-board-btn"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      title="Open Data Board (D)"
+    >
+      Open Data Board <ArrowIcon />
+    </button>
   );
 }
 
@@ -1496,6 +1627,8 @@ function StoryCard({
   hint,
   onWallet,
   cardRef,
+  usage,
+  onOpenBoard,
 }: {
   m: Milestone;
   index: number;
@@ -1503,18 +1636,24 @@ function StoryCard({
   hint: ReactNode;
   onWallet: () => void;
   cardRef: (el: HTMLElement | null) => void;
+  usage: EraUsageMetrics | undefined;
+  onOpenBoard: () => void;
 }) {
   return (
-    <section ref={cardRef} className="story-card" aria-live="polite" aria-label={`Stop ${index + 1} of ${count}: ${m.name}`}>
+    <section ref={cardRef} className="story-card" aria-live="polite" aria-label={`Stop ${index + 1} of ${count}: ${m.catalyst.title}`}>
       <p className="story-card-kicker">{stopKicker(m, index, count)}</p>
       <h2 className="story-card-big">{m.big}</h2>
       <p className="story-card-label">{m.label}</p>
       <p className="story-card-body">{m.body}</p>
-      {m.today && (
-        <button type="button" className="origins-btn origins-btn-primary story-card-cta" onClick={onWallet}>
-          Walk your wallet <ArrowIcon />
-        </button>
-      )}
+      <UsagePills usage={usage} max={3} />
+      <div className="story-card-ctas">
+        <OpenBoardButton onOpen={onOpenBoard} />
+        {m.today && (
+          <button type="button" className="origins-pill story-wallet-btn" onClick={onWallet}>
+            Walk your wallet <ArrowIcon />
+          </button>
+        )}
+      </div>
       {hint && <p className="story-card-hint">{hint}</p>}
     </section>
   );
@@ -1656,6 +1795,9 @@ function MobileHud(p: {
   actionsRef: (el: HTMLElement | null) => void;
   eraRef: (el: HTMLElement | null) => void;
   actions: ReactNode;
+  usage: EraUsageMetrics | undefined;
+  onOpenBoard: () => void;
+  boardPill: ReactNode;
 }) {
   const m = p.stop;
   return (
@@ -1682,7 +1824,7 @@ function MobileHud(p: {
           </div>
         </div>
         <div ref={p.eraRef} className="origins-mobile-era">
-          <span>{p.era?.earthEra ?? '…'}</span>
+          <span>{p.era ? ERA_CRYPTO_META[p.era.id].shortLabel : '…'}</span>
           <span className="origins-mobile-era-meta">{hudMeta(p.day, p.date, p.price)}</span>
         </div>
       </div>
@@ -1692,15 +1834,20 @@ function MobileHud(p: {
         <span className="origins-mobile-big">{m.big}</span>
         <span className="origins-mobile-sub">{m.label}</span>
         <p className="origins-mobile-body">{m.body}</p>
-        {m.today && (
-          <button type="button" className="origins-btn origins-btn-primary story-card-cta" onClick={p.onSwitchWallet}>
-            Walk your wallet <ArrowIcon />
-          </button>
-        )}
+        <UsagePills usage={p.usage} max={2} />
+        <div className="story-card-ctas">
+          <OpenBoardButton onOpen={p.onOpenBoard} />
+          {m.today && (
+            <button type="button" className="origins-pill story-wallet-btn" onClick={p.onSwitchWallet}>
+              Walk your wallet <ArrowIcon />
+            </button>
+          )}
+        </div>
         {p.index === 0 && <p className="story-card-hint">Tap the right edge to walk through time</p>}
       </div>
 
       <div className="origins-mobile-bottom">
+        {p.boardPill}
         {p.actions}
         <p className="origins-mobile-attribution"><Attribution variant="compact" /></p>
       </div>

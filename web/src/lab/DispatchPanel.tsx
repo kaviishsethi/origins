@@ -1,4 +1,4 @@
-// The Weekly Field Dispatch: a deterministic note assembled server-side from computed CoinGecko facts,
+// The Weekly Data Brief: a deterministic note assembled server-side from computed CoinGecko facts,
 // with its four-post X thread ready to copy.
 
 import type { FieldDispatchData } from '../../../shared/types.ts';
@@ -16,10 +16,10 @@ export function DispatchPanel({ dispatch }: { dispatch: Resource<FieldDispatchDa
       {d && <p className="lab-kicker">{d.weekLabel}</p>}
       {!d ? (
         dispatch.loading ? (
-          <p className="lab-muted" role="status">Writing this week’s dispatch…</p>
+          <p className="lab-muted" role="status">Writing this week’s data brief…</p>
         ) : (
           <div className="lab-inline-error" role="alert">
-            <p>{dispatch.error ?? 'The dispatch is not ready yet.'}</p>
+            <p>{dispatch.error ?? 'The data brief is not ready yet.'}</p>
             <button type="button" className="origins-pill origins-pill-sm" onClick={dispatch.retry}>
               Try again
             </button>

@@ -7,17 +7,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  ACTIVE_VOLUME_USD,
+  activeDays,
   assembleLab,
   buildCohortWaves,
   buildDexReport,
   buildGraduationBridge,
+  CHECKPOINT_RULES,
   CSV_HEADER,
   csvField,
   DEXES,
   evaluateCohort,
   formatSurvivalCsv,
   historyPointFor,
+  isActiveAtCheckpoint,
   isAliveToday,
+  isEstablishedAsset,
+  LIQUIDITY_USD,
   marginOfErrorPct,
   mondayOf,
   pickCohort,
@@ -37,7 +43,7 @@ const NOW = Date.parse('2026-12-02T12:00:00Z'); // a Wednesday
 
 let seq = 0;
 /** A pool that traded `volume` on each of `activeDays` (days since launch), with today's live numbers. */
-function pool(activeDays: number[], today: { reserve: number; vol24h: number }, volume = 500): MeasuredPool {
+function pool(activeDays: number[], today: { reserve: number; vol24h: number }, volume = 1_500): MeasuredPool {
   seq++;
   return {
     address: `Pool${seq}`,
@@ -52,12 +58,14 @@ function pool(activeDays: number[], today: { reserve: number; vol24h: number }, 
 }
 
 const DEAD = { reserve: 50, vol24h: 0 };
-const ALIVE = { reserve: 5_000, vol24h: 2_000 };
+const ALIVE = { reserve: 20_000, vol24h: 2_000 };
+/** Sustained life: active on launch, inside the day-7 window and the day-30 window, 5+ days in all. */
+const SUSTAINED = [0, 1, 2, 7, 30];
 
 function cohortOf(spec: { day30: number; today: number; day1Only: number; never: number }): MeasuredPool[] {
   return [
-    ...Array.from({ length: spec.today }, () => pool([0, 1, 7, 30, 34], ALIVE)),
-    ...Array.from({ length: spec.day30 - spec.today }, () => pool([0, 1, 7, 30], DEAD)),
+    ...Array.from({ length: spec.today }, () => pool([...SUSTAINED, 34], ALIVE)),
+    ...Array.from({ length: spec.day30 - spec.today }, () => pool(SUSTAINED, DEAD)),
     ...Array.from({ length: spec.day1Only }, () => pool([0, 1], DEAD)),
     ...Array.from({ length: spec.never }, () => pool([0], DEAD, 50)),
   ];
@@ -78,15 +86,37 @@ test('cohort survival: the same pools are measured at day 1, 7, 30 and today', (
   assert.equal(d1.survivalRatePct, 50);
   assert.equal(d30.survivalRatePct, 30);
   assert.equal(today.survivalRatePct, 15);
-  assert.equal(today.medianLiquidityUsd, 5_000);
+  assert.equal(today.medianLiquidityUsd, 20_000);
 });
 
-test('day N counts a pool active on day N or any later day', () => {
-  const late = pool([0, 12], DEAD); // quiet on day 7 itself, but traded after it
-  const [d1, d7, d30] = evaluateCohort([late]);
-  assert.equal(d1.alivePools, 1);
-  assert.equal(d7.alivePools, 1);
-  assert.equal(d30.alivePools, 0);
+test('checkpoints need sustained activity in their window, never one stray trade weeks later', () => {
+  const alive = (p: MeasuredPool): boolean[] => evaluateCohort([p]).slice(0, 3).map((c) => c.alivePools === 1);
+  // The old bug: dead for weeks, one bot swap on day 35, and it counted as alive on day 1, 7 AND 30.
+  assert.deepEqual(alive(pool([0, 35], DEAD)), [true, false, false]);
+  // Three active days including day 35, one of them inside the day-30 window: still not a day-30 survivor.
+  const fluke = pool([0, 29, 35], DEAD);
+  assert.deepEqual(alive(fluke), [true, false, false]);
+  assert.equal(isActiveAtCheckpoint(fluke, 30), false);
+  // Day 7 needs a trade on day 6–8 AND 3+ active days by day 8.
+  assert.equal(isActiveAtCheckpoint(pool([0, 7], DEAD), 7), false);
+  assert.equal(isActiveAtCheckpoint(pool([0, 1, 7], DEAD), 7), true);
+  assert.equal(isActiveAtCheckpoint(pool([0, 1, 2, 3, 5, 9], DEAD), 7), false, 'quiet through days 6–8');
+  // Day 30 needs a trade on day 28–32 AND 5+ active days by day 32.
+  assert.equal(isActiveAtCheckpoint(pool([0, 1, 2, 7, 32], DEAD), 30), true);
+  assert.equal(isActiveAtCheckpoint(pool([0, 1, 2, 7, 27, 33], DEAD), 30), false, 'outside the window');
+  assert.deepEqual(CHECKPOINT_RULES[30], { from: 28, to: 32, minActiveDays: 5 });
+  // Day 1: launch day or the day after.
+  assert.equal(isActiveAtCheckpoint(pool([1], DEAD), 1), true);
+  assert.equal(isActiveAtCheckpoint(pool([2], DEAD), 1), false);
+});
+
+test('a day counts as active only with $1,000+ traded', () => {
+  assert.equal(ACTIVE_VOLUME_USD, 1_000);
+  assert.equal(LIQUIDITY_USD, 10_000);
+  assert.equal(isActiveAtCheckpoint(pool([0, 1], DEAD, 999.99), 1), false);
+  assert.equal(isActiveAtCheckpoint(pool([0, 1], DEAD, 1_000), 1), true);
+  assert.equal(activeDays(pool([0, 1, 2, 40], DEAD, 1_000)), 4);
+  assert.equal(activeDays(pool([0, 1, 2, 40], DEAD, 1_000), 0, 8), 3);
 });
 
 test('95% margin of error is 1.96·√(p(1−p)/n), in points', () => {
@@ -99,21 +129,31 @@ test('95% margin of error is 1.96·√(p(1−p)/n), in points', () => {
   assert.equal(d30.marginOfErrorPct, marginOfErrorPct(0.3, 20));
 });
 
-test('locked-liquidity zombies with under $100 of 24 h volume are dead today', () => {
+test('alive today needs $10,000+ liquidity and $1,000+ of 24 h volume; dust and zombies are dead', () => {
   assert.equal(isAliveToday(pool([0, 34], { reserve: 250_000, vol24h: 0 })), false);
-  assert.equal(isAliveToday(pool([0, 34], { reserve: 250_000, vol24h: 99.99 })), false);
-  assert.equal(isAliveToday(pool([0, 34], { reserve: 999, vol24h: 50_000 })), false);
-  assert.equal(isAliveToday(pool([0, 34], { reserve: 1_000, vol24h: 100 })), true);
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 250_000, vol24h: 999.99 })), false);
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 9_999, vol24h: 50_000 })), false);
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 5_000, vol24h: 2_000 })), false, 'the old $1k line let this dust pass');
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 10_000, vol24h: 1_000 })), true);
+});
+
+test('established tokens and xStocks are counted as secondary pools', () => {
+  for (const sym of ['SOL', 'usdc', 'TSLA', 'TSLAx', 'NVDAx', 'SPYx', 'ONYC', 'WIF']) assert.equal(isEstablishedAsset(sym), true, sym);
+  for (const sym of ['TOK1', 'PEPEX', 'X', 'SOLANA']) assert.equal(isEstablishedAsset(sym), false, sym);
+  const named = (baseSymbol: string): MeasuredPool => ({ ...pool([0], DEAD), baseSymbol });
+  const report = buildDexReport(DEXES[3], [named('TSLAx'), named('SOL'), named('META'), named('NEWCOIN'), pool([0], DEAD)]);
+  assert.equal(report.establishedAssetPools, 3);
+  assert.equal(buildDexReport(DEXES[0], [pool([0], DEAD)]).establishedAssetPools, 0);
 });
 
 test('dex report: alive examples by 24 h volume, fossils newest first, at most 5 each', () => {
   const pools = [
-    ...[300, 9_000, 1_200, 400, 700, 5_000].map((v) => pool([0, 30], { reserve: 2_000, vol24h: v })),
+    ...[1_300, 9_000, 1_200, 1_400, 1_700, 5_000].map((v) => pool([0, 30], { reserve: 20_000, vol24h: v })),
     ...Array.from({ length: 7 }, () => pool([0], DEAD)),
   ];
   const report = buildDexReport(DEXES[0], pools);
   assert.equal(report.sampleSize, 13);
-  assert.deepEqual(report.aliveExamples.map((p) => p.volume24hUsd), [9_000, 5_000, 1_200, 700, 400]);
+  assert.deepEqual(report.aliveExamples.map((p) => p.volume24hUsd), [9_000, 5_000, 1_700, 1_400, 1_300]);
   assert.equal(report.fossilExamples.length, 5);
   const created = report.fossilExamples.map((p) => Date.parse(p.createdAt));
   assert.deepEqual(created, [...created].sort((a, b) => b - a));
@@ -148,7 +188,7 @@ test('OHLCV candles fold into days since launch', () => {
   assert.equal(p.baseSymbol, 'WIF');
   assert.deepEqual([...p.volumeByDay], [[0, 300], [30, 150]]);
   assert.equal(p.createdAt, new Date(created).toISOString());
-  assert.equal(isAliveToday(p), false); // $99 in 24 h is a zombie
+  assert.equal(isAliveToday(p), false); // $1,234 of liquidity and $99 in 24 h: dust
 });
 
 function labFixture(history: ExtinctionHistoryPoint[] = []): ExtinctionLabData {
@@ -170,8 +210,25 @@ test('lab ranks by day-30 survival and states both ends with margins', () => {
   assert.equal(lab.totalSampledPools, 300);
   assert.equal(lab.cohortLaunchedFrom, '2026-10-18');
   assert.equal(lab.cohortLaunchedTo, '2026-11-01');
-  assert.equal(lab.headlineFinding, 'Of 300 Solana launches, Orca kept 45% trading at day 30. Pump.fun kept 3%.');
+  assert.equal(
+    lab.headlineFinding,
+    'Of 300 GeckoTerminal-indexed pools launched 31–45 days ago, Orca kept 45% trading $1,000+/day at day 30; Pump.fun kept 3%.',
+  );
   assert.ok(lab.headlineFinding.split(/\s+/).length <= 22, 'the headline stays one breath long');
+  // The method states both rules and both sampling biases in plain words.
+  assert.match(lab.method, /\$1,000\+ traded/);
+  assert.match(lab.method, /\$10,000\+ liquidity and \$1,000\+ volume in the last 24 h/);
+  assert.match(lab.method, /Day 30: active on a day 28–32 and on 5\+ days since launch/);
+  assert.match(lab.method, /Pump\.fun bonding curves fail before they are ever indexed/);
+  assert.match(lab.method, /Meteora and Orca samples also include secondary pools for established tokens and xStocks/);
+  assert.doesNotMatch(lab.method, /or later/);
+  // Venues whose sample holds secondary pools are named in the headline itself.
+  const withSecondary = assembleLab(
+    lab.dexes.map((d) => (d.dexId === 'orca' ? { ...d, establishedAssetPools: 14 } : d.dexId === 'meteora' ? { ...d, establishedAssetPools: 9 } : d)),
+    NOW,
+    [],
+  );
+  assert.match(withSecondary.headlineFinding, / Orca \(14\) and Meteora \(9\) samples include secondary pools for established tokens and xStocks, not new launches\.$/);
   // Margins and cohort dates stay in the structured fields.
   assert.equal(lab.dexes.find((d) => d.dexId === 'orca')!.day30MarginPct, 12.6);
   // Unmeasured DEXes never win or lose the ranking.
@@ -183,7 +240,7 @@ test('lab flags a ranking whose gap is inside the 95% margins', () => {
   const close = DEXES.slice(0, 2).map((meta, i) => buildDexReport(meta, cohortOf({ day30: 10 + i, today: 5, day1Only: 0, never: 30 })));
   const h = assembleLab(close, NOW, []).headlineFinding;
   assert.match(h, / Provisional: the gap is inside the 95% margins\.$/);
-  assert.ok(h.split(/\s+/).length <= 22, h);
+  assert.ok(h.split(/\s+/).length <= 30, h);
 });
 
 test('CSV export is RFC 4180: header, CRLF rows, quoting and escaping', () => {
@@ -194,7 +251,7 @@ test('CSV export is RFC 4180: header, CRLF rows, quoting and escaping', () => {
   assert.equal(rows[0], CSV_HEADER.join(','));
   assert.equal(rows[0], 'dex_id,dex_name,cohort_from,cohort_to,sample_size,checkpoint,alive_pools,fossil_pools,survival_rate_pct,margin_of_error_95_pct,median_liquidity_usd,median_volume_24h_usd,generated_at,swaps_24h,unique_traders_24h,dex_volume_24h_usd,dex_tvl_usd');
   assert.equal(rows.length, 1 + 5 * 4);
-  assert.equal(rows[3], 'pump-fun,Pump.fun,2026-10-18,2026-11-01,60,Day 30,2,58,3.3,4.5,2525,0,2026-12-02T12:00:00.000Z,,,,');
+  assert.equal(rows[3], 'pump-fun,Pump.fun,2026-10-18,2026-11-01,60,Day 30,2,58,3.3,4.5,10025,0,2026-12-02T12:00:00.000Z,,,,');
   assert.equal(csvField('plain'), 'plain');
   assert.equal(csvField('a,b'), '"a,b"');
   assert.equal(csvField('say "hi"'), '"say ""hi"""');
@@ -363,12 +420,19 @@ test('field dispatch is deterministic and only restates computed numbers', () =>
   assert.equal(a.weekLabel, 'Week of 2026-11-30');
   assert.equal(a.currentEraId, 'ice-age');
   assert.equal(a.solChange24hPct, -2.3);
-  assert.equal(a.headline, '45% of Orca launches still trade at day 30; Pump.fun: 3%');
+  assert.equal(a.headline, '45% of indexed Orca pools still trade $1K+/day at day 30; Pump.fun: 3%');
   assert.equal(a.bullets.length, 4);
   assert.match(a.bullets[0], /^Chapter: Solana is in the Ice age chapter \(Long winter\) since 2026-02-01\. SOL closed 52%/);
   assert.match(a.bullets[0], /\.$/);
   assert.doesNotMatch(a.bullets[0], /\.\.$/);
-  assert.match(a.bullets[1], /Orca's Deep Lagoon kept 45% of 60 pools trading to day 30 \(±12\.6 pts\)/);
+  assert.match(a.bullets[1], /Orca's Deep Lagoon kept 45% of 60 indexed pools trading \$1K\+\/day at day 30 \(±12\.6 pts\)/);
+  assert.doesNotMatch(a.bullets[1], /Secondary pools/);
+  const flagged = labFixture();
+  flagged.dexes = flagged.dexes.map((d) => (d.dexId === 'orca' ? { ...d, establishedAssetPools: 14 } : d));
+  assert.match(
+    buildFieldDispatch(worldFixture(), flagged, sectors, NOW).bullets[1],
+    /Secondary pools for established tokens and xStocks in the sample: Orca 14\. Cohort launched/,
+  );
   assert.match(a.bullets[1], /30% \(Orca\) and 2% \(Pump\.fun\) are alive today\. Cohort launched /);
   assert.match(a.summaryParagraph, /; 30% \(Orca\) and 2% \(Pump\.fun\) are alive today\./);
   assert.match(a.bullets[2], /^Sectors: AI Agents moved −6\.0% in 24 h to \$3\.0B market cap/);

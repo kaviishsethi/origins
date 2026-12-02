@@ -19,6 +19,7 @@ import type {
   EcosystemCreature,
   EraFieldNotes,
   EraThresholds,
+  EraUsageMetrics,
   KeyMoment,
   WeatherSignal,
 } from './types.ts';
@@ -768,6 +769,11 @@ export function detectEras(
     });
   }
 
+  const usage = computeEraUsage(daily, eras, creatures, cfg);
+  eras.forEach((era, i) => {
+    era.usage = usage[i];
+  });
+
   // Forward-only names: a regime that genuinely recurs (a third cycle, a second ice age) is numbered,
   // so no two chapters ever share a name.
   const seen = new Map<string, number>();
@@ -788,6 +794,192 @@ function toRoman(n: number): string {
     n -= v;
   }
   return out;
+}
+
+// --- Usage: spot volume, market cap and ecosystem per chapter ---
+
+/** $1.2T, $3.4B, $560M, $12K, $950. */
+export function fmtCompactUsd(v: number): string {
+  if (!Number.isFinite(v)) return '$0';
+  const sign = v < 0 ? MINUS : '';
+  const a = Math.abs(v);
+  const units: Array<[number, string]> = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  for (const [size, unit] of units) {
+    if (a >= size) {
+      const x = a / size;
+      return `${sign}$${x >= 10 ? Math.round(x) : x.toFixed(1)}${unit}`;
+    }
+  }
+  return `${sign}$${Math.round(a)}`;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** '2020-03-16' → '16 Mar 2020'. */
+function fmtDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+const round1 = (v: number): number => Math.round(v * 10) / 10;
+const round2 = (v: number): number => Math.round(v * 100) / 100;
+const wholePct = (v: number): string => `${Math.round(Math.abs(v)).toLocaleString('en-US')}%`;
+const times = (ratio: number): string => `${ratio >= 10 ? Math.round(ratio) : round1(ratio)}×`;
+
+type UsageNumbers = Omit<EraUsageMetrics, 'conclusion'>;
+
+function measureUsage(daily: DailyPoint[], era: DetectedEra, creatures?: EcosystemCreature[]): UsageNumbers {
+  const born = (creatures ?? []).filter((c) => c.bornDate && c.bornDate >= era.startDate && c.bornDate <= era.endDate);
+  const tokens = { tokensBorn: born.length, tokensAliveToday: born.filter((c) => !c.isFossil).length };
+  if (era.startIndex < 0) {
+    return {
+      avgDailyVolumeUsd: 0,
+      peakDailyVolumeUsd: 0,
+      peakVolumeDate: '',
+      volumeChangeVsPrevPct: null,
+      startMarketCapUsd: 0,
+      endMarketCapUsd: 0,
+      peakMarketCapUsd: 0,
+      marketCapDeltaUsd: 0,
+      avgTurnoverPct: 0,
+      ...tokens,
+    };
+  }
+  const seg = daily.slice(era.startIndex, era.endIndex + 1);
+  let volumeSum = 0;
+  let peakVolume = 0;
+  let peakVolumeDate = seg[0]?.date ?? '';
+  let peakCap = 0;
+  let turnoverSum = 0;
+  let turnoverDays = 0;
+  for (const d of seg) {
+    const volume = Number.isFinite(d.volume) ? d.volume : 0;
+    volumeSum += volume;
+    if (volume > peakVolume) {
+      peakVolume = volume;
+      peakVolumeDate = d.date;
+    }
+    if (d.marketCap > 0) {
+      peakCap = Math.max(peakCap, d.marketCap);
+      turnoverSum += volume / d.marketCap;
+      turnoverDays++;
+    }
+  }
+  // CoinGecko can report a 0 market cap on early days: quote the first and last real ones.
+  const capped = seg.filter((d) => d.marketCap > 0);
+  const startCap = capped[0]?.marketCap ?? 0;
+  const endCap = capped[capped.length - 1]?.marketCap ?? 0;
+  return {
+    avgDailyVolumeUsd: Math.round(seg.length > 0 ? volumeSum / seg.length : 0),
+    peakDailyVolumeUsd: Math.round(peakVolume),
+    peakVolumeDate,
+    volumeChangeVsPrevPct: null,
+    startMarketCapUsd: Math.round(startCap),
+    endMarketCapUsd: Math.round(endCap),
+    peakMarketCapUsd: Math.round(peakCap),
+    marketCapDeltaUsd: Math.round(endCap - startCap),
+    avgTurnoverPct: turnoverDays > 0 ? round2((turnoverSum / turnoverDays) * 100) : 0,
+    ...tokens,
+  };
+}
+
+/** The volume change in words: 'rose 42%', 'fell 18%', or '3.1× the previous chapter's' past doubling. */
+function volumeShift(pct: number | null): string {
+  if (pct === null) return 'held steady';
+  if (pct >= 100) return `grew to ${times(1 + pct / 100)} the previous chapter's`;
+  return pct >= 0 ? `rose ${wholePct(pct)}` : `fell ${wholePct(pct)}`;
+}
+
+function capShift(delta: number): string {
+  return delta >= 0 ? `adding ${fmtCompactUsd(delta)} in market cap` : `shedding ${fmtCompactUsd(-delta)} in market cap`;
+}
+
+interface ConclusionContext {
+  firstMarketDate: string;
+  launchYear: string;
+  launchYearAvgVolume: number;
+  isLatest: boolean;
+  cfg: EraThresholds;
+}
+
+/** One sentence per chapter, from its own numbers (and the chapter before it) only. */
+function concludeEra(era: DetectedEra, u: UsageNumbers, prev: { era: DetectedEra; usage: UsageNumbers } | undefined, ctx: ConclusionContext): string {
+  const vol = `${fmtCompactUsd(u.avgDailyVolumeUsd)}/day`;
+  const n = era.fieldNotes;
+  const pct = u.volumeChangeVsPrevPct;
+  switch (era.id) {
+    case 'hadean':
+      return `Solana mainnet launched ${fmtDay(GENESIS_DATE)} — ${n.days} days before the first tracked exchange market on ${fmtDay(ctx.firstMarketDate)}.`;
+    case 'first-life':
+      return `SOL's first ${n.days} days averaged just ${vol} in spot trading, taking market cap from ${fmtCompactUsd(u.startMarketCapUsd)} to ${fmtCompactUsd(u.endMarketCapUsd)}.`;
+    case 'cambrian':
+    case 'mammals': {
+      const move = era.id === 'mammals' ? `recovered ${n.heroStat.value} from its low` : `${n.returnPct >= 0 ? 'rose' : 'fell'} ${wholePct(n.returnPct)}`;
+      return `SOL ${move} as daily spot volume ${volumeShift(pct)} (${vol}), ${capShift(u.marketCapDeltaUsd)}.`;
+    }
+    case 'giants':
+    case 'first-cities': {
+      const label = n.heroStat.label === 'all-time high' ? 'all-time high' : 'cycle peak';
+      const change = pct === null ? '' : pct >= 0 ? `, up ${wholePct(pct)} on the chapter before,` : `, down ${wholePct(pct)} on the chapter before,`;
+      return `SOL crested at a ${n.heroStat.value} ${label} on ${vol} of spot volume${change} with market cap peaking at ${fmtCompactUsd(u.peakMarketCapUsd)}.`;
+    }
+    case 'asteroid': {
+      const fromPrice = Math.max(n.peakPrice, prev?.era.fieldNotes.peakPrice ?? 0);
+      const fromCap = Math.max(u.peakMarketCapUsd, prev?.usage.peakMarketCapUsd ?? 0);
+      const drop = fromPrice > 0 ? (1 - n.endPrice / fromPrice) * 100 : 0;
+      const erased = fmtCompactUsd(Math.max(0, fromCap - u.endMarketCapUsd));
+      return pct !== null && pct < 0
+        ? `SOL dropped ${wholePct(drop)} — and daily trading volume contracted ${wholePct(pct)}, erasing ${erased} in market cap as speculative activity dried up.`
+        : `SOL dropped ${wholePct(drop)} even as daily trading volume ${volumeShift(pct)}, erasing ${erased} in market cap in a wave of selling.`;
+    }
+    case 'ice-age': {
+      const line = ctx.cfg.iceAgeBelowHigh === 0.5 ? 'half' : pctOf(ctx.cfg.iceAgeBelowHigh) + ' of';
+      const [sits, averages] = ctx.isLatest ? ['sits', 'averages'] : ['sat', 'averaged'];
+      const ratio = ctx.launchYearAvgVolume > 0 ? u.avgDailyVolumeUsd / ctx.launchYearAvgVolume : 0;
+      const vsLaunch =
+        ratio >= 1
+          ? ` — ${times(ratio)} higher than the ${ctx.launchYear} launch year`
+          : ratio > 0
+            ? ` — ${wholePct((1 - ratio) * 100)} below the ${ctx.launchYear} launch year`
+            : '';
+      return `Price ${sits} below ${line} its peak daily close, yet Solana still ${averages} ${fmtCompactUsd(u.avgDailyVolumeUsd)}/day in spot volume${vsLaunch}.`;
+    }
+    default:
+      return `SOL averaged ${vol} in spot volume over ${n.days} days, ${capShift(u.marketCapDeltaUsd)}.`;
+  }
+}
+
+/**
+ * Usage metrics for every chapter, aligned with `eras`: volume and market cap from `daily`, births from
+ * `creatures`. The volume change compares each chapter with the trading chapter before it.
+ */
+export function computeEraUsage(
+  daily: DailyPoint[],
+  eras: DetectedEra[],
+  creatures?: EcosystemCreature[],
+  thresholds?: Partial<EraThresholds>,
+): EraUsageMetrics[] {
+  if (daily.length === 0) return [];
+  const cfg: EraThresholds = { ...ERA_THRESHOLDS, ...thresholds };
+  const launchYear = daily[0].date.slice(0, 4);
+  const launchDays = daily.filter((d) => d.date.startsWith(launchYear));
+  const launchYearAvgVolume =
+    launchDays.reduce((sum, d) => sum + (Number.isFinite(d.volume) ? d.volume : 0), 0) / Math.max(1, launchDays.length);
+  let prev: { era: DetectedEra; usage: UsageNumbers } | undefined;
+  return eras.map((era, i) => {
+    const u = measureUsage(daily, era, creatures);
+    if (era.startIndex >= 0 && prev && prev.usage.avgDailyVolumeUsd > 0) {
+      u.volumeChangeVsPrevPct = round1((u.avgDailyVolumeUsd / prev.usage.avgDailyVolumeUsd - 1) * 100);
+    }
+    const conclusion = concludeEra(era, u, prev, {
+      firstMarketDate: daily[0].date,
+      launchYear,
+      launchYearAvgVolume,
+      isLatest: i === eras.length - 1,
+      cfg,
+    });
+    if (era.startIndex >= 0) prev = { era, usage: u };
+    return { ...u, conclusion };
+  });
 }
 
 /** Every key moment across the chapters, in date order. */

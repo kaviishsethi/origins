@@ -149,12 +149,18 @@ export function buildFieldDispatch(
   const eraName = era ? era.earthEra : 'Unknown';
 
   const venue = (r: DexSurvivalReport): string => `${r.name}'s ${r.habitatLabel}`;
+  // The lab's own thresholds, so the dispatch can never quote a different rule than the one measured.
+  const perDay = `${compactUsd(lab.activeVolumeThresholdUsd).replace('.0', '')}+/day`;
+  const established = ranked.filter((r) => (r.establishedAssetPools ?? 0) > 0);
+  const secondaryNote = established.length
+    ? `Secondary pools for established tokens and xStocks in the sample: ${established.map((r) => `${r.name} ${r.establishedAssetPools}`).join(', ')}. `
+    : '';
 
   const headline =
     hi && lo && hi !== lo
-      ? `${r0(hi.day30RatePct)} of ${hi.name} launches still trade at day 30; ${lo.name}: ${r0(lo.day30RatePct)}`
+      ? `${r0(hi.day30RatePct)} of indexed ${hi.name} pools still trade ${perDay} at day 30; ${lo.name}: ${r0(lo.day30RatePct)}`
       : hi
-        ? `${r0(hi.day30RatePct)} of ${hi.name} launches still trade at day 30`
+        ? `${r0(hi.day30RatePct)} of indexed ${hi.name} pools still trade ${perDay} at day 30`
         : `Solana is in its ${eraName} chapter`;
 
   const eraBullet = era
@@ -165,9 +171,10 @@ export function buildFieldDispatch(
 
   const survivalBullet =
     hi && lo
-      ? `Launchpads: ${venue(hi)} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} pools trading to day 30 (±${hi.day30MarginPct} pts); ` +
+      ? `Launchpads: ${venue(hi)} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} indexed pools trading ${perDay} at day 30 (±${hi.day30MarginPct} pts); ` +
         `${venue(lo)} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts); ` +
         (aliveToday ? `${aliveToday} ` : '') +
+        secondaryNote +
         `Cohort launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}.`
       : 'Launchpads: no pools could be sampled this week.';
 
@@ -198,7 +205,7 @@ export function buildFieldDispatch(
     `SOL trades at ${priceUsd(sol.usd)} (${signedPct(sol.change24hPct)} in 24 h)` +
       (era ? ` in the ${era.earthEra} chapter (${era.regime}).` : '.'),
     hi && lo && hi !== lo
-      ? `Across ${lab.totalSampledPools} Solana pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo} on ${ranked.length} venues, ` +
+      ? `Across ${lab.totalSampledPools} indexed Solana pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo} on ${ranked.length} venues, ` +
         `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ${aliveToday}`
       : '',
     mover ? `${mover.name} had the largest organic 24 h move of the tracked sectors (${signedPct(mover.change24hPct)}).` : '',
@@ -212,7 +219,7 @@ export function buildFieldDispatch(
     fitTweet(era ? `1/ Chapter: ${era.earthEra} (${era.regime}), since ${era.startDate}.\n\n${era.triggerReason}` : '1/ Chapter: none detected.'),
     fitTweet(
       venueLines.length
-        ? `2/ Of pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}, still trading at day 30 (±95% margin):\n\n${venueLines.join('\n')}`
+        ? `2/ Of indexed pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}, still trading ${perDay} at day 30 (±95% margin):\n\n${venueLines.join('\n')}`
         : '2/ No pools could be sampled this week.',
     ),
     `${fitTweet(
@@ -263,7 +270,7 @@ export async function getFieldDispatch(
     getSectorPulse(cfg).catch((): SectorPulse[] => []), // the dispatch still reads true without sectors
     getRwaData(cfg).catch(() => null), // ...and without First Cities
   ]);
-  const key = `origins:dispatch:v2|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
+  const key = `origins:dispatch:v3|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
   if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
   const value = buildFieldDispatch(world, lab, sectors, now, rwa);
   dispatchMemo = { key, at: now, value };

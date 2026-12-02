@@ -1,20 +1,20 @@
-// Layer 0 · The Extinction Lab's world map (/lab): an illustrated Kurzgesagt archipelago with the two
-// living territories joined by a lit trade route, and the Field Dispatch outpost in the south sea.
-//   West Island · Volcanic Hatchery (token launchpads, five DEXes)
-//   East Metropolis · First Cities (RWAs vs. TradFi)
-//   South Outpost · Weekly Field Dispatch (opens the dispatch drawer)
+// Layer 0 · Solana Data Worlds map (/lab): an illustrated Kurzgesagt archipelago with the two live
+// ecosystems joined by a lit trade route, and the Weekly Data Brief outpost in the south sea.
+//   West Island · Token Launchpads & DEXs (five Solana venues)
+//   East Island · RWAs vs. Wall Street (tokenized real-world assets)
+//   South Outpost · Weekly Data Brief (opens the brief drawer)
 // Each territory is a real button (its plaque) plus a clickable island; the plaque's numbers are live.
 // Entering one hands the shell the island's screen position so the camera can dive into it.
 
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { ExtinctionLabData, FieldDispatchData, RwaBiomeData } from '../../../shared/types.ts';
+import type { DexId, ExtinctionLabData, FieldDispatchData, RwaBiomeData } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, RiggedGecko } from '../anim/index.ts';
 import { ATMOSPHERE_DEFS, createRng, filmFinish, plume, wisp } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE, PALETTES } from '../world/palettes.ts';
 import { buildTowers, delay } from './BiomeBackdrop.tsx';
 import type { BiomeId } from './biomes.ts';
-import { fmtCount, fmtShare, pct0, rankDexes, topHolder } from './labData.ts';
+import { fmtCount, fmtFloorCount, fmtShare, topHolder } from './labData.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import { ArrowRightIcon } from './LabIcon.tsx';
 import { GroupedTowerRow, useElementSize } from './worldKit.tsx';
@@ -24,6 +24,9 @@ const f1 = (n: number) => n.toFixed(1);
 export type Territory = BiomeId | 'outpost';
 
 const TERRITORIES = ['launchpads', 'rwa', 'outpost'] as const satisfies readonly Territory[];
+/** The five venues, in the order the West Island card names them. */
+const VENUE_IDS: readonly DexId[] = ['pump-fun', 'pumpswap', 'raydium', 'meteora', 'orca'];
+const VENUES = ['Pump.fun', 'PumpSwap', 'Raydium', 'Meteora', 'Orca'];
 /** Minimum clear space between stacked plaques on a phone. */
 const PLAQUE_GAP = 16;
 
@@ -138,9 +141,8 @@ export function BiomeWorldMap({
       <ParticleCanvas mode="stars" intensity={0.35} scrollVelocity={0} reducedMotion={reducedMotion} showGrain />
 
       <header className="lab-map-head">
-        <p className="lab-eyebrow">Solana Extinction Lab · live CoinGecko data</p>
-        <h1 className="lab-world-title">Two living territories</h1>
-        <p className="lab-map-sub">Pick an island to enter it. Every number on the map is live.</p>
+        <h1 className="lab-world-title">Solana Data Worlds</h1>
+        <p className="lab-map-sub">Pick a live ecosystem to enter. Walk to any milestone to open its Data Board.</p>
       </header>
 
       {a &&
@@ -179,28 +181,26 @@ export function BiomeWorldMap({
 
 function usePlaques(lab: Resource<ExtinctionLabData>, rwa: Resource<RwaBiomeData>, dispatch: Resource<FieldDispatchData>) {
   return useMemo(() => {
-    let hatch = lab.loading ? 'Sampling 300 launches…' : 'Launch survival by DEX';
+    let hatch = lab.loading ? 'Reading 24h swaps across five venues…' : VENUES.join(', ');
     if (lab.data) {
-      const r = rankDexes(lab.data);
       const swaps = lab.data.dexes.reduce((s, d) => s + (d.usage24h?.swaps24h ?? 0), 0);
-      const best = r[0];
-      const worst = r[r.length - 1];
-      hatch = `Day 30: ${pct0(best.day30RatePct)} ${best.name} · ${pct0(worst.day30RatePct)} ${worst.name}${swaps ? ` · ${fmtCount(swaps)} swaps/24h` : ''}`;
+      const names = VENUE_IDS.map((id) => lab.data?.dexes.find((d) => d.dexId === id)?.name).filter(Boolean);
+      hatch = [swaps ? `${fmtCount(swaps)} swaps/24h` : '', (names.length ? names : VENUES).join(', ')].filter(Boolean).join(' · ');
     }
     let city = rwa.loading ? 'Reading tokenized markets…' : 'Tokenized stocks, gold and dollars';
     if (rwa.data) {
       const eq = rwa.data.tradfiScale.find((s) => s.id === 'equities');
       const top = topHolder(rwa.data);
-      city = [eq ? `${fmtShare(eq.sharePct)} of US stocks onchain` : '', top?.holdersCount ? `$${top.symbol} ${fmtCount(top.holdersCount)} holders` : ''].filter(Boolean).join(' · ');
+      city = [eq ? `${fmtShare(eq.sharePct)} of US stocks onchain` : '', top?.holdersCount ? `$${top.symbol} ${fmtFloorCount(top.holdersCount)} holders` : ''].filter(Boolean).join(' · ');
     }
     return {
-      launchpads: { kicker: 'West Island · Token Launchpads', title: 'Volcanic Hatchery', stat: hatch, cta: 'Enter Hatchery' },
-      rwa: { kicker: 'East Metropolis · RWAs vs. TradFi', title: 'First Cities', stat: city, cta: 'Enter First Cities' },
+      launchpads: { kicker: '5 Solana venues · live CoinGecko data', title: 'Token Launchpads & DEXs', stat: hatch, cta: 'Explore DEXs' },
+      rwa: { kicker: 'Real-world assets · 24/7 onchain', title: 'RWAs vs. Wall Street', stat: city, cta: 'Explore RWAs' },
       outpost: {
-        kicker: 'South Outpost',
-        title: 'Weekly Field Dispatch',
+        kicker: 'Live research summary',
+        title: 'Weekly Data Brief',
         stat: dispatch.data ? `${dispatch.data.weekLabel} · X thread · CSV/JSON` : 'X thread · CSV/JSON',
-        cta: 'Open Dispatch',
+        cta: 'Open Brief',
       },
     };
   }, [lab.data, lab.loading, rwa.data, rwa.loading, dispatch.data]);

@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  computeEraUsage,
   computeFieldNotes,
   computeRuleOverlays,
   detectEras,
+  fmtCompactUsd,
   ERA_SLIDERS,
   ERA_THRESHOLDS,
   eraRuleText,
@@ -15,7 +17,7 @@ import {
   isFossilToken,
   TUNABLE_ERA_KEYS,
 } from '../../shared/eras.ts';
-import type { DailyPoint, DetectedEra, EraThresholds } from '../../shared/types.ts';
+import type { DailyPoint, DetectedEra, EcosystemCreature, EraThresholds } from '../../shared/types.ts';
 import { PERSONA_THRESHOLDS, scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
 import { pickBestWorst, tradeStory, withSampleLabel } from '../src/wallet.ts';
@@ -103,6 +105,106 @@ test('detectEras: a two-cycle history reads as eight forward-only chapters, no n
     eras.map((era) => era.phase),
     ['hadean', 'birth', 'rise', 'crest', 'decline', 'rise', 'crest', 'decline'],
   );
+});
+
+// --- Era usage: spot volume, market cap, turnover and ecosystem per chapter ---
+
+/** TWO_CYCLES with volume tracking price (volume = price × $1M), so busy chapters are visibly busier. */
+const usageDaily = (): DailyPoint[] => daily(TWO_CYCLES).map((d) => ({ ...d, volume: d.price * 1_000_000 }));
+const mean = (xs: number[]): number => xs.reduce((s, x) => s + x, 0) / xs.length;
+
+test('era usage: avg/peak volume, market cap shift and turnover come straight from the chapter days', () => {
+  const points = usageDaily();
+  const eras = detectEras(points);
+  for (const era of eras.slice(1)) {
+    const seg = points.slice(era.startIndex, era.endIndex + 1);
+    const u = era.usage!;
+    assert.equal(u.avgDailyVolumeUsd, Math.round(mean(seg.map((d) => d.volume))), era.id);
+    const peak = seg.reduce((best, d) => (d.volume > best.volume ? d : best));
+    assert.equal(u.peakDailyVolumeUsd, Math.round(peak.volume));
+    assert.equal(u.peakVolumeDate, peak.date);
+    assert.equal(u.startMarketCapUsd, Math.round(seg[0].marketCap));
+    assert.equal(u.endMarketCapUsd, Math.round(seg.at(-1)!.marketCap));
+    assert.equal(u.marketCapDeltaUsd, u.endMarketCapUsd - u.startMarketCapUsd);
+    assert.equal(u.peakMarketCapUsd, Math.round(Math.max(...seg.map((d) => d.marketCap))));
+    assert.equal(u.avgTurnoverPct, 100, 'volume = market cap every day here: 100% turnover');
+    assert.ok(u.conclusion.length > 20 && u.conclusion.endsWith('.'), u.conclusion);
+  }
+  // The volume change compares with the previous trading chapter; the first one has none.
+  const [, firstLife, cambrian, giants, asteroid] = eras;
+  assert.equal(firstLife.usage!.volumeChangeVsPrevPct, null);
+  assert.equal(
+    cambrian.usage!.volumeChangeVsPrevPct,
+    Math.round((cambrian.usage!.avgDailyVolumeUsd / firstLife.usage!.avgDailyVolumeUsd - 1) * 1000) / 10,
+  );
+  assert.ok(asteroid.usage!.volumeChangeVsPrevPct! < 0, 'volume contracts in the crash');
+  assert.ok(asteroid.usage!.marketCapDeltaUsd < 0 && giants.usage!.peakMarketCapUsd > 0);
+});
+
+test('era usage: the Hadean is pre-market zeros with the launch-gap conclusion', () => {
+  const [hadean, firstLife] = detectEras(usageDaily());
+  assert.deepEqual(hadean.usage, {
+    avgDailyVolumeUsd: 0,
+    peakDailyVolumeUsd: 0,
+    peakVolumeDate: '',
+    volumeChangeVsPrevPct: null,
+    startMarketCapUsd: 0,
+    endMarketCapUsd: 0,
+    peakMarketCapUsd: 0,
+    marketCapDeltaUsd: 0,
+    avgTurnoverPct: 0,
+    tokensBorn: 0,
+    tokensAliveToday: 0,
+    conclusion: 'Solana mainnet launched 16 Mar 2020 — 25 days before the first tracked exchange market on 10 Apr 2020.',
+  });
+  // First life is the first trading chapter, so it is never compared with the Hadean.
+  assert.equal(firstLife.usage!.volumeChangeVsPrevPct, null);
+  assert.match(firstLife.usage!.conclusion, /^SOL's first \d+ days averaged just \$1\.0M\/day in spot trading, taking market cap from \$1\.0M to /);
+});
+
+test('era usage: conclusions are sharp, data-backed sentences for every chapter', () => {
+  const eras = detectEras(usageDaily());
+  const by = new Map(eras.map((e) => [e.id, e.usage!.conclusion]));
+  assert.match(by.get('cambrian')!, /^SOL rose [\d,]+% as daily spot volume grew to [\d.]+× the previous chapter's \(\$[\d.]+M\/day\), adding \$[\d.]+[MB] in market cap\.$/);
+  assert.match(by.get('giants')!, /^SOL crested at a \$[\d,.]+ cycle peak on \$[\d.]+M\/day of spot volume, up [\d,]+% on the chapter before, with market cap peaking at \$[\d.]+M\.$/);
+  assert.match(by.get('asteroid')!, /^SOL dropped 95% — and daily trading volume contracted \d+%, erasing \$[\d.]+M in market cap as speculative activity dried up\.$/);
+  assert.match(by.get('mammals')!, /^SOL recovered 30× from its low as daily spot volume /);
+  assert.match(by.get('first-cities')!, /^SOL crested at a \$[\d,.]+ all-time high on /);
+  assert.match(by.get('ice-age')!, /^Price sits below half its peak daily close, yet Solana still averages \$[\d.]+M\/day in spot volume — [\d.]+× higher than the 2020 launch year\.$/);
+  // Volume that rises into a crash is never described as drying up.
+  const busyCrash = usageDaily().map((d, i) => (i >= 340 && i < 400 ? { ...d, volume: 1e12 } : d));
+  const asteroid = detectEras(busyCrash).find((e) => e.id === 'asteroid')!;
+  assert.ok(asteroid.usage!.volumeChangeVsPrevPct! > 0);
+  assert.doesNotMatch(asteroid.usage!.conclusion, /contracted|dried up/);
+  assert.match(asteroid.usage!.conclusion, /even as daily trading volume/);
+});
+
+test('era usage: ecosystem tokens born in a chapter, and how many still trade', () => {
+  const points = usageDaily();
+  const cambrian = detectEras(points).find((e) => e.id === 'cambrian')!;
+  const token = (id: string, bornDate: string, isFossil: boolean) => ({ id, bornDate, isFossil }) as unknown as EcosystemCreature;
+  const creatures = [
+    token('a', cambrian.startDate, false),
+    token('b', cambrian.endDate, true),
+    token('c', cambrian.endDate, false),
+    token('d', '2019-01-01', false),
+  ];
+  const usage = detectEras(points, undefined, creatures).find((e) => e.id === 'cambrian')!.usage!;
+  assert.equal(usage.tokensBorn, 3);
+  assert.equal(usage.tokensAliveToday, 2);
+});
+
+test('era usage: zero early market caps are skipped, never divided by', () => {
+  const points = daily(flat(1, 100)).map((d, i) => ({ ...d, marketCap: i < 5 ? 0 : 2_000_000, volume: 500_000 }));
+  const eras = detectEras(points);
+  const u = computeEraUsage(points, eras).find((_, i) => eras[i].id === 'first-life')!;
+  assert.equal(u.startMarketCapUsd, 2_000_000);
+  assert.equal(u.avgTurnoverPct, 25);
+  assert.equal(u.marketCapDeltaUsd, 0);
+  assert.deepEqual(computeEraUsage([], []), []);
+  assert.equal(fmtCompactUsd(3_456_000_000), '$3.5B');
+  assert.equal(fmtCompactUsd(45_600_000), '$46M');
+  assert.equal(fmtCompactUsd(950), '$950');
 });
 
 test('detectEras: chapters are cut at the cycle peaks and the cycle low', () => {

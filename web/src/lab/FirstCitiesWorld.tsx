@@ -1,13 +1,12 @@
-// Layer 1B · Inside First Cities (/lab?biome=rwa): a twilight promenade with four districts the gecko
-// walks between (click, ←/→, A/D, 1–4). Each district is a landmark in the scene and a pane in the
-// inspector (RwaBiome.tsx):
-//   1 Wall Street Clocktower: the 7-day hourly chart. Scrubbing an hour, or the NYSE button on the
-//     tower, turns the whole sky: Wall Street daytime when the NYSE is open, twilight when it is shut.
-//   2 The Vault Towers: TradFi markets as glass monoliths at true linear scale, each beside the sliver
-//     of it that is onchain.
-//   3 Exchange Plaza: one citizen per Solana RWA (shellbacks for xStocks, shrews for the rest), scaled by
-//     holder count.
-//   4 The Gold Mint: tokenized gold's 90-day strata and the issuer plaque.
+// Layer 1B · RWAs vs. Wall Street (/lab?biome=rwa): a twilight promenade with four milestones the gecko
+// walks between (click a landmark, ←/→, A/D, 1–4). The world fills the screen; when the gecko arrives,
+// that milestone's Data Board (RwaBiome.tsx) opens over it, and "View World" puts it away again:
+//   1 · 24/7 vs. Wall Street (clocktower): the 7-day hourly chart. Scrubbing an hour, or the sky
+//     preview, turns the whole sky: Wall Street daytime when the NYSE is open, twilight when it is shut.
+//   2 · TradFi Scale (vault towers): TradFi markets as glass monoliths at true linear scale, each beside
+//     the sliver of it that is onchain.
+//   3 · Solana RWA Holders (exchange plaza): one citizen per Solana RWA, scaled by holder count.
+//   4 · Tokenized Gold & Issuers (gold mint): tokenized gold's 90-day strata and the issuer plaque.
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OffHoursPoint, RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
@@ -20,22 +19,36 @@ import { FIRST_CITIES_PALETTE } from '../world/palettes.ts';
 import { fmtCompactUsd } from '../world/terrain.ts';
 import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
 import { ArrowLeftIcon, ArrowRightIcon, ICONS, LabIcon, SkyIcon } from './LabIcon.tsx';
-import { fmtCount, fmtShare, rwaHeadline } from './labData.ts';
-import { ClockPane, MintPane, PlazaPane, SCALE_NAME, VaultPane } from './RwaBiome.tsx';
+import { fmtCount, fmtFloorCount, fmtShare } from './labData.ts';
+import { ClockBoard, GoldBoard, HoldersBoard, SCALE_NAME, ScaleBoard } from './RwaBiome.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
-import { GroupedTowerRow, WalkingGecko, activateOnKey, buildTerrain, cameraTransform, groundBand, surfaceCap, useElementSize, useWorldKeys } from './worldKit.tsx';
+import {
+  BoardReopen,
+  DataBoard,
+  GroupedTowerRow,
+  WalkingGecko,
+  activateOnKey,
+  buildTerrain,
+  cameraTransform,
+  groundBand,
+  surfaceCap,
+  useDataBoard,
+  useElementSize,
+  useWorldKeys,
+} from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 const PAL = FIRST_CITIES_PALETTE;
 
 type DistrictId = 'clock' | 'vault' | 'plaza' | 'mint';
-const DISTRICTS: ReadonlyArray<{ id: DistrictId; name: string; tag: string; accent: string }> = [
-  { id: 'clock', name: 'Wall Street Clocktower', tag: '24/7 vs. NYSE', accent: '#ffd27a' },
-  { id: 'vault', name: 'The Vault Towers', tag: 'TradFi scale', accent: '#9fb4ff' },
-  { id: 'plaza', name: 'Exchange Plaza', tag: 'Solana RWA citizens', accent: '#14f195' },
-  { id: 'mint', name: 'The Gold Mint', tag: '90d strata & issuers', accent: '#f0b44a' },
+const DISTRICTS: ReadonlyArray<{ id: DistrictId; sign: string; title: string; accent: string }> = [
+  { id: 'clock', sign: '24/7 vs. Wall Street', title: '24/7 Markets vs. Wall Street', accent: '#ffd27a' },
+  { id: 'vault', sign: 'TradFi Scale', title: 'How Small Onchain RWAs Still Are vs. TradFi', accent: '#9fb4ff' },
+  { id: 'plaza', sign: 'Solana RWA Holders', title: 'Who Holds Solana RWAs Onchain', accent: '#14f195' },
+  { id: 'mint', sign: 'Tokenized Gold & Issuers', title: 'Tokenized Gold (90d) & RWA Issuers', accent: '#f0b44a' },
 ];
+const SIGNS = DISTRICTS.map((d) => d.sign);
 /** Promenade heights: gentle, a city street rather than a mountain path. */
 const HEIGHTS = [0.35, 0.05, 0.6, 0.2];
 /** Room each district needs, relative to the others (the plaza holds seven citizens). */
@@ -44,6 +57,11 @@ const WEIGHTS = [0.8, 1.0, 1.9, 0.8];
 const STAND = [-0.62, 0.8, -0.8, -0.7];
 /** Startled by how small onchain still is at the Vault; cheering the citizens on the Plaza. */
 const POSE: Record<DistrictId, GeckoPose> = { clock: 'walk', vault: 'startled', plaza: 'cheer', mint: 'walk' };
+/**
+ * The title block's bottom edge on desktop (top 76 + nav 50 + kicker 18 + one-line title 48, plus air):
+ * no landmark or label may rise above it, so the header never touches the world's art.
+ */
+const HEAD_CLEAR = 250;
 
 /** Wall Street time, for the clock face. */
 function nyTime(ts: number): { h: number; m: number } {
@@ -76,7 +94,7 @@ export function FirstCitiesWorld({
   const [manualDay, setManualDay] = useState(false);
   const [scaleId, setScaleId] = useState<TradFiScaleItem['id']>('equities');
   const [assetId, setAssetId] = useState('');
-  useWorldKeys(keysEnabled, DISTRICTS.length, index, setIndex, onMap);
+  const board = useDataBoard(reducedMotion);
 
   const citizens = useMemo(() => (data ? [...data.solanaAssets].sort((a, b) => (b.holdersCount ?? -1) - (a.holdersCount ?? -1)) : []), [data]);
   const day = hour ? hour.nyseOpen : manualDay;
@@ -85,10 +103,24 @@ export function FirstCitiesWorld({
   const selectedAsset = assetId || citizens[0]?.coinId || '';
   const ticker = tickerId || data?.offHours[0]?.coinId || '';
 
-  const go = (i: number) => setIndex(Math.max(0, Math.min(DISTRICTS.length - 1, i)));
+  /** Walk to a milestone. From the world, the gecko walks and the board opens on arrival; inside the board it turns the page. */
+  const go = (i: number) => {
+    const j = Math.max(0, Math.min(DISTRICTS.length - 1, i));
+    if (j === index) {
+      if (!board.open) board.show();
+      return;
+    }
+    if (!board.open) board.arm();
+    setIndex(j);
+  };
+  useWorldKeys(keysEnabled, DISTRICTS.length, index, go, board.open ? board.close : onMap);
+  const toggleSky = () => {
+    setHour(null);
+    setManualDay((v) => !v);
+  };
 
   return (
-    <div className={`lab-world lab-world-city${split ? ' is-split' : ''}`}>
+    <div className={`lab-world lab-world-city${split ? ' is-split' : ''}${board.open ? ' is-reading' : ''}`}>
       <CityStage
         data={data}
         citizens={citizens}
@@ -97,9 +129,8 @@ export function FirstCitiesWorld({
         day={day}
         clockTs={clockTs}
         onSky={() => {
-          setHour(null);
-          setManualDay((v) => !v);
-          go(0);
+          toggleSky();
+          if (index !== 0) go(0);
         }}
         scaleId={scaleId}
         onScale={(id) => {
@@ -111,6 +142,7 @@ export function FirstCitiesWorld({
           setAssetId(id);
           go(2);
         }}
+        onArrive={board.arrive}
         split={split}
         reducedMotion={reducedMotion}
       />
@@ -122,88 +154,65 @@ export function FirstCitiesWorld({
             World Map
           </button>
           <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onHatchery}>
-            Hatchery
+            Token Launchpads & DEXs
             <ArrowRightIcon />
           </button>
         </div>
-        <p className="lab-eyebrow">RWAs vs. TradFi · 24/7 onchain</p>
-        <h1 className="lab-world-title">First Cities</h1>
-        {!split && data && <p className="lab-world-finding">{rwaHeadline(data)}</p>}
+        <p className="lab-eyebrow">Real-world assets · 24/7 onchain</p>
+        <h1 className="lab-world-title">RWAs vs. Wall Street</h1>
       </header>
 
-      <div className="lab-world-hud" role="group" aria-label="Districts">
-        {!split && <DistrictDock index={index} onPick={go} />}
-        {split && (
-          <div className="lab-steppers">
-            <button type="button" className="origins-icon-btn" aria-label="Previous district" disabled={index === 0} onClick={() => go(index - 1)}>
-              <ArrowLeftIcon />
-            </button>
-            <button type="button" className="origins-icon-btn" aria-label="Next district" disabled={index === DISTRICTS.length - 1} onClick={() => go(index + 1)}>
-              <ArrowRightIcon />
-            </button>
-          </div>
-        )}
-      </div>
+      {!board.open && (
+        <div className="lab-world-hud" role="group" aria-label="Milestones">
+          <BoardReopen name={district.sign} onOpen={board.show} />
+          {split ? (
+            <div className="lab-steppers">
+              <button type="button" className="origins-icon-btn" aria-label="Previous milestone" disabled={index === 0} onClick={() => go(index - 1)}>
+                <ArrowLeftIcon />
+              </button>
+              <button type="button" className="origins-icon-btn" aria-label="Next milestone" disabled={index === DISTRICTS.length - 1} onClick={() => go(index + 1)}>
+                <ArrowRightIcon />
+              </button>
+            </div>
+          ) : (
+            <DistrictDock index={index} onPick={go} data={data} />
+          )}
+        </div>
+      )}
 
-      <aside className="lab-insp" aria-label={`${district.name} inspector`}>
-        {!data ? (
-          <div className="lab-state" role={rwa.loading ? 'status' : 'alert'}>
-            {rwa.loading ? (
-              <p>Reading tokenized stocks, gold and dollars from CoinGecko…</p>
-            ) : (
-              <>
-                <p>{rwa.error ?? 'First Cities is still being built.'}</p>
-                <button type="button" className="origins-btn origins-btn-primary" onClick={rwa.retry}>
-                  Try again
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          <>
-            {split && <p className="lab-world-finding">{rwaHeadline(data)}</p>}
-            {split && <DistrictDock index={index} onPick={go} />}
-            <section className="lab-insp-card" style={{ ['--hab' as string]: district.accent }}>
-              <div className="lab-insp-head">
-                <div>
-                  <p className="lab-kicker">
-                    District {index + 1} of {DISTRICTS.length} · {district.tag}
-                  </p>
-                  <p className="lab-insp-district">{district.name}</p>
-                </div>
-                <div className="lab-insp-steps">
-                  <button type="button" className="origins-icon-btn" aria-label="Previous district" disabled={index === 0} onClick={() => go(index - 1)}>
-                    <ArrowLeftIcon />
-                  </button>
-                  <button type="button" className="origins-icon-btn" aria-label="Next district" disabled={index === DISTRICTS.length - 1} onClick={() => go(index + 1)}>
-                    <ArrowRightIcon />
-                  </button>
-                </div>
-              </div>
-              {district.id === 'clock' && (
+      {board.open && (
+        <DataBoard index={index} names={SIGNS} kicker={district.sign} title={district.title} accent={district.accent} onStep={go} onClose={board.close} onMap={onMap}>
+          {!data ? (
+            <div className="lab-state" role={rwa.loading ? 'status' : 'alert'}>
+              {rwa.loading ? (
+                <p>Reading tokenized stocks, gold and dollars from CoinGecko…</p>
+              ) : (
                 <>
-                  <button type="button" className={`lab-sky-btn${day ? ' is-day' : ''}`} aria-pressed={day} onClick={() => { setHour(null); setManualDay((v) => !v); }}>
-                    <SkyIcon day={day} />
-                    {day ? 'NYSE open · Wall Street daytime' : 'NYSE closed · Solana still trading'}
+                  <p>{rwa.error ?? 'This world is still being built.'}</p>
+                  <button type="button" className="origins-btn origins-btn-primary" onClick={rwa.retry}>
+                    Try again
                   </button>
-                  <ClockPane assets={data.offHours} tickerId={ticker} onTicker={setTickerId} onHour={setHour} />
                 </>
               )}
-              {district.id === 'vault' && <VaultPane items={data.tradfiScale} selected={scaleId} onSelect={setScaleId} />}
-              {district.id === 'plaza' && <PlazaPane assets={citizens} offHours={data.offHours} selected={selectedAsset} onSelect={setAssetId} />}
-              {district.id === 'mint' && <MintPane data={data} />}
-            </section>
-            <CityActions data={data} onHatchery={onHatchery} onDispatch={onDispatch} />
-          </>
-        )}
-      </aside>
+            </div>
+          ) : (
+            <>
+              {district.id === 'clock' && <ClockBoard assets={data.offHours} tickerId={ticker} onTicker={setTickerId} onHour={setHour} day={day} onSky={toggleSky} />}
+              {district.id === 'vault' && <ScaleBoard items={data.tradfiScale} selected={scaleId} onSelect={setScaleId} />}
+              {district.id === 'plaza' && <HoldersBoard assets={citizens} offHours={data.offHours} selected={selectedAsset} />}
+              {district.id === 'mint' && <GoldBoard data={data} />}
+              <CityActions data={data} onDispatch={onDispatch} />
+            </>
+          )}
+        </DataBoard>
+      )}
     </div>
   );
 }
 
-function DistrictDock({ index, onPick }: { index: number; onPick: (i: number) => void }) {
+function DistrictDock({ index, onPick, data }: { index: number; onPick: (i: number) => void; data: RwaBiomeData | null }) {
   return (
-    <nav className="lab-dock" aria-label="Walk to a district">
+    <nav className="lab-dock" aria-label="Walk to a milestone">
       {DISTRICTS.map((d, i) => (
         <button
           key={d.id}
@@ -216,38 +225,34 @@ function DistrictDock({ index, onPick }: { index: number; onPick: (i: number) =>
           <span className="lab-dock-key" aria-hidden>
             {i + 1}
           </span>
-          <span className="lab-dock-name">{d.name.replace(/^The /, '')}</span>
-          <span className="lab-dock-value">{d.tag}</span>
+          <span className="lab-dock-name">{d.sign}</span>
+          <span className="lab-dock-value">{districtStat(d.id, data) || 'Data Board'}</span>
         </button>
       ))}
     </nav>
   );
 }
 
-function CityActions({ data, onHatchery, onDispatch }: { data: RwaBiomeData; onHatchery: () => void; onDispatch: () => void }) {
+function CityActions({ data, onDispatch }: { data: RwaBiomeData; onDispatch: () => void }) {
   const { copied, failed, copy } = useCopy();
   const save = useSave();
   return (
-    <div className="lab-actions" role="group" aria-label="Explore, share and download">
-      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onDispatch}>
-        <LabIcon d={ICONS.dispatch} />
-        Weekly Dispatch
-      </button>
+    <div className="lab-actions lab-board-actions" role="group" aria-label="Share and download">
       <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => save.run(() => exportRwaPng(data))} disabled={save.state === 'busy'}>
         <LabIcon d={ICONS.save} />
         {saveLabel(save.state)}
       </button>
-      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => copy('rwa', embedSnippet('/embed/rwa', 'RWAs vs. TradFi · Origins', 680))}>
+      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => copy('rwa', embedSnippet('/embed/rwa', 'RWAs vs. Wall Street · Origins', 680))}>
         <LabIcon d={ICONS.embed} />
-        {copied === 'rwa' ? 'Copied!' : failed === 'rwa' ? 'Copy blocked' : 'Copy embed'}
+        {copied === 'rwa' ? 'Copied!' : failed === 'rwa' ? 'Copy blocked' : 'Copy Embed'}
       </button>
       <a className="origins-pill origins-pill-sm lab-action" href="/api/rwa.csv" download>
         <LabIcon d={ICONS.csv} />
-        CSV
+        Download CSV
       </a>
-      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onHatchery}>
-        Hatchery
-        <ArrowRightIcon />
+      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onDispatch}>
+        <LabIcon d={ICONS.dispatch} />
+        Weekly Data Brief
       </button>
       <span className="lab-credit">
         <Attribution variant="footer" />
@@ -270,6 +275,8 @@ interface StageProps {
   onScale: (id: TradFiScaleItem['id']) => void;
   assetId: string;
   onAsset: (id: string) => void;
+  /** The gecko reached the active milestone (or was already standing there). */
+  onArrive: () => void;
   split: boolean;
   reducedMotion: boolean;
 }
@@ -285,19 +292,20 @@ function CityStage(p: StageProps) {
 
   const geo = useMemo(() => {
     if (!w || !h) return null;
-    const railW = split ? 0 : Math.min(450, Math.max(360, w * 0.31));
-    const openR = split ? w : w - railW - 40;
-    const marginL = split ? 90 : Math.max(110, openR * 0.09);
-    const marginR = split ? 90 : marginL + openR * 0.06 + 20;
+    // The world fills the screen: no rail to leave room for, only the camera's 5% push-in at the edges.
+    const openR = w;
+    const marginL = split ? 90 : Math.max(110, w * 0.09);
+    const marginR = split ? 90 : marginL + w * 0.06 + 30;
     // Centre-to-centre spacing follows each pair's share of room.
     const steps = WEIGHTS.slice(1).map((wt, i) => (wt + WEIGHTS[i]) / 2);
     const units = steps.reduce((a, b) => a + b, 0);
     // Desktop fits the open area exactly; phones scroll the camera along a wider street.
-    const minUnit = split ? 230 : 0;
+    const minUnit = split ? 250 : 0;
     const worldW = Math.max(openR, marginL + marginR + units * minUnit);
     const gap = (worldW - marginL - marginR) / units;
-    const top = split ? h * 0.68 : Math.max(h * 0.6, 430);
-    const bottom = split ? h * 0.8 : Math.max(top + 40, Math.min(h - 190, top + h * 0.14));
+    // Landmarks live in the lower part of the frame: under the title block, above the milestone HUD.
+    const top = split ? h * 0.68 : Math.max(h * 0.6, 440);
+    const bottom = split ? h * 0.8 : Math.max(top + 40, Math.min(h - 215, top + h * 0.14));
     let cx = marginL;
     const stops: Array<[number, number]> = DISTRICTS.map((_, i) => {
       if (i > 0) cx += steps[i - 1] * gap;
@@ -310,7 +318,9 @@ function CityStage(p: StageProps) {
     const skyBase = h * (split ? 0.62 : 0.6);
     const towers = buildTowers(rng, -w * 0.3, worldW + w * 0.3, skyBase, Math.max(0.5, k), Math.round((worldW + w * 0.6) / 70));
     const far = ridgeFn(skyBase + 10, 10 * k, 0.7);
-    return { openR, worldW, gap, stops, k, flats, terrain, skyBase, towers, far };
+    // Nothing a landmark draws may rise above this line (the title block sits over it, top left).
+    const ceil = split ? 150 : HEAD_CLEAR;
+    return { openR, worldW, gap, stops, k, flats, terrain, skyBase, towers, far, ceil };
   }, [w, h, n, split]);
 
   const { data, citizens, scaleId, assetId, clockTs } = p;
@@ -319,9 +329,9 @@ function CityStage(p: StageProps) {
     return DISTRICTS.map((d, i) => {
       const [x, y] = geo.stops[i];
       return (
-        <District key={d.id} i={i} x={x} y={y} k={geo.k} flat={geo.flats[i]} profile={geo.terrain.profile} active={i === index} onPick={() => cb.current.onPick(i)} label={districtStat(d.id, data)}>
-          {d.id === 'clock' && <ClockTower x={x} y={y} k={geo.k} day={day} ts={clockTs} onSky={() => cb.current.onSky()} compact={split} />}
-          {d.id === 'vault' && data && <VaultTowers x={x} y={y} k={geo.k} items={data.tradfiScale} selected={scaleId} onSelect={(id) => cb.current.onScale(id)} compact={split} />}
+        <District key={d.id} i={i} x={x} y={y} k={geo.k} flat={geo.flats[i]} profile={geo.terrain.profile} active={i === index} onPick={() => cb.current.onPick(i)} label={split && i !== index ? '' : districtStat(d.id, data)}>
+          {d.id === 'clock' && <ClockTower x={x} y={y} k={geo.k} ceil={geo.ceil} day={day} ts={clockTs} onSky={() => cb.current.onSky()} compact={split} />}
+          {d.id === 'vault' && data && <VaultTowers x={x} y={y} k={geo.k} ceil={geo.ceil} items={data.tradfiScale} selected={scaleId} onSelect={(id) => cb.current.onScale(id)} compact={split} />}
           {d.id === 'plaza' && <Plaza x={x + geo.flats[i] * 0.16} y={y} k={geo.k} width={geo.flats[i] * 1.62} citizens={citizens} selected={assetId} onSelect={(id) => cb.current.onAsset(id)} reducedMotion={reducedMotion} />}
           {d.id === 'mint' && data && <GoldMint x={x} y={y} k={geo.k} gap={geo.flats[i] * 2.4} data={data} />}
         </District>
@@ -385,7 +395,14 @@ function CityStage(p: StageProps) {
             ))}
             <Promenade terrain={geo.terrain} />
             {districts}
-            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={(i) => POSE[DISTRICTS[i].id]} scale={Math.max(0.4, Math.min(0.75, geo.k * 0.8))} reducedMotion={reducedMotion} />
+            <WalkingGecko
+              terrain={geo.terrain}
+              index={index}
+              arrivePose={(i) => POSE[DISTRICTS[i].id]}
+              scale={Math.max(0.4, Math.min(0.75, geo.k * 0.8))}
+              reducedMotion={reducedMotion}
+              onArrive={() => cb.current.onArrive()}
+            />
           </g>
           <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
         </svg>
@@ -407,7 +424,7 @@ function districtStat(id: DistrictId, data: RwaBiomeData | null): string {
   }
   if (id === 'plaza') {
     const top = [...data.solanaAssets].sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))[0];
-    return top?.holdersCount ? `$${top.symbol} ${fmtCount(top.holdersCount)} holders` : '';
+    return top?.holdersCount ? `$${top.symbol} ${fmtFloorCount(top.holdersCount)} holders` : '';
   }
   return `${data.totalTrackedIssuers} issuers tracked`;
 }
@@ -447,11 +464,11 @@ function District({
   children: ReactNode;
 }) {
   const d = DISTRICTS[i];
-  const name = `${i + 1} · ${d.name.replace(/^The /, '')}`;
+  const name = `${i + 1} · ${d.sign}`;
   const bw = Math.max(name.length, label.length) * 6.6 + 24;
   return (
     <g className={`lab-hab lab-district${active ? ' is-active' : ''}`} style={{ ['--hab' as string]: d.accent }}>
-      <g role="button" tabIndex={0} aria-pressed={active} aria-label={`${i + 1}. ${d.name}, ${d.tag}${label ? `: ${label}` : ''}`} onClick={onPick} onKeyDown={activateOnKey(onPick)}>
+      <g role="button" tabIndex={0} aria-pressed={active} aria-label={`${i + 1}. ${d.title}${label ? `: ${label}` : ''}. Open its Data Board`} onClick={onPick} onKeyDown={activateOnKey(onPick)}>
         <rect x={x - flat} y={y - 260 * k} width={flat * 2} height={300 * k} fill="transparent" />
         <ellipse className="lab-hab-ring" cx={x} cy={y + 2} rx={flat * 1.02} ry={12 * k} />
         <path d={surfaceCap(profile, x - flat, x + flat, 8 * k)} fill={d.accent} opacity=".55" />
@@ -473,9 +490,10 @@ function District({
 }
 
 /** The clocktower: its face shows Wall Street time for the hour being read; its pill turns the sky. */
-function ClockTower({ x, y, k, day, ts, onSky, compact }: { x: number; y: number; k: number; day: boolean; ts: number; onSky: () => void; compact: boolean }) {
+function ClockTower({ x, y, k, ceil, day, ts, onSky, compact }: { x: number; y: number; k: number; ceil: number; day: boolean; ts: number; onSky: () => void; compact: boolean }) {
   const tw = 66 * k;
-  const th = Math.max(150 * k, Math.min(290 * k, y - 230));
+  // The spire's tip stays under `ceil`.
+  const th = Math.max(120 * k, Math.min(290 * k, y - ceil - 54 * k));
   const top = y - th;
   const fy = top + 40 * k;
   const r = 27 * k;
@@ -533,6 +551,7 @@ function VaultTowers({
   x,
   y,
   k,
+  ceil,
   items,
   selected,
   onSelect,
@@ -541,13 +560,15 @@ function VaultTowers({
   x: number;
   y: number;
   k: number;
+  ceil: number;
   items: TradFiScaleItem[];
   selected: TradFiScaleItem['id'];
   onSelect: (id: TradFiScaleItem['id']) => void;
   compact: boolean;
 }) {
   const list = VAULT_ORDER.map((id) => items.find((s) => s.id === id)).filter((s): s is TradFiScaleItem => !!s);
-  const maxH = Math.max(110 * k, Math.min(290 * k, y - 230));
+  // The tallest tower's three stacked labels (share, value, name: ~50 px) stay under `ceil`.
+  const maxH = Math.max(90 * k, Math.min(290 * k, y - ceil - 52));
   const maxUsd = Math.max(1, ...list.map((s) => s.tradfiUsd));
   const mw = 50 * k;
   const gap = 40 * k;

@@ -1,11 +1,12 @@
-// The walkable-world kit shared by the Hatchery and First Cities: stage sizing (1 SVG unit = 1 CSS px,
-// so every label's font-size is its real size), a terrain of plateaus joined by valleys, the rigged
-// gecko walking that terrain by arc length, world keys, and the slide-over drawer.
+// The walkable-world kit shared by both Data Worlds (Token Launchpads & DEXs, RWAs vs. Wall Street):
+// stage sizing (1 SVG unit = 1 CSS px, so every label's font-size is its real size), a terrain of
+// plateaus joined by valleys, the rigged gecko walking that terrain by arc length, world keys, the
+// milestone Data Board that opens when the gecko arrives, and the slide-over drawer.
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
 import { delay, type Tower } from './BiomeBackdrop.tsx';
-import { CloseIcon } from '../ui/icons.tsx';
+import { ArrowIcon, CloseIcon } from '../ui/icons.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -147,8 +148,9 @@ interface Puff {
 
 /**
  * The rigged gecko on the terrain. Changing `index` walks it (rAF, eased, gait locked to distance) to
- * that stop; on arrival it takes `arrivePose(index)`. Reduced motion snaps it there. `onStep` hears the
- * feet's world position before every paint, so a camera can follow the gecko frame for frame.
+ * that stop; on arrival it takes `arrivePose(index)` and calls `onArrive` (also when it was already
+ * standing there, or snapped there by reduced motion or a resize). `onStep` hears the feet's world
+ * position before every paint, so a camera can follow the gecko frame for frame.
  */
 export function WalkingGecko({
   terrain,
@@ -157,6 +159,7 @@ export function WalkingGecko({
   scale,
   reducedMotion,
   onStep,
+  onArrive,
 }: {
   terrain: Terrain;
   index: number;
@@ -164,6 +167,7 @@ export function WalkingGecko({
   scale: number;
   reducedMotion: boolean;
   onStep?: (x: number, y: number) => void;
+  onArrive?: (index: number) => void;
 }) {
   const target = terrain.stopS[index] ?? 0;
   const sRef = useRef(target);
@@ -174,6 +178,8 @@ export function WalkingGecko({
   const [puffs, setPuffs] = useState<Puff[]>([]);
   const poseRef = useRef(arrivePose);
   poseRef.current = arrivePose;
+  const arriveRef = useRef(onArrive);
+  arriveRef.current = onArrive;
 
   useEffect(() => {
     // A resized stage is a new terrain: arc lengths changed, so stand on the stop instead of walking.
@@ -181,12 +187,17 @@ export function WalkingGecko({
       terrainRef.current = terrain;
       sRef.current = target;
       setFrame((f) => ({ ...f, s: target, walking: false }));
+      arriveRef.current?.(index);
       return;
     }
     const from = sRef.current;
     const dS = target - from;
-    if (Math.abs(dS) < 1) return;
-    const dur = Math.max(480, Math.min(1900, (Math.abs(dS) / 430) * 1000));
+    if (Math.abs(dS) < 1) {
+      arriveRef.current?.(index);
+      return;
+    }
+    // A brisk ~0.6 s stroll between neighbours, never more than a second for a long jump.
+    const dur = Math.max(520, Math.min(1000, 360 + (Math.abs(dS) / 1200) * 1000));
     const facing: 1 | -1 = dS > 0 ? 1 : -1;
     sound.playTap();
     let raf = 0;
@@ -211,6 +222,7 @@ export function WalkingGecko({
         const pose = poseRef.current(index);
         if (pose === 'cheer') sound.playSummit();
         setCheer((c) => c + 1);
+        arriveRef.current?.(index);
       }
     };
     raf = requestAnimationFrame(tick);
@@ -260,7 +272,7 @@ function typing(t: EventTarget | null): boolean {
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 }
 
-/** ←/→, A/D and 1…n move between stops; Escape leaves. Off while a drawer owns the keyboard. */
+/** Left/Right, A/D and 1…n move between stops; Escape steps back. Off while a drawer owns the keyboard. */
 export function useWorldKeys(enabled: boolean, count: number, index: number, go: (i: number) => void, onEscape: () => void) {
   const state = useRef({ index, go, onEscape, count });
   state.current = { index, go, onEscape, count };
@@ -290,6 +302,141 @@ export function activateOnKey(fn: () => void) {
       fn();
     }
   };
+}
+
+// --- Milestone Data Board -----------------------------------------------------------------------
+
+/**
+ * When the board opens. Walking somewhere with the board closed arms it; the gecko's arrival opens it.
+ * Entering a world arms it too, so the first milestone's board opens once the camera dive has landed.
+ * Closing it ("View World", Escape, the backdrop) disarms it until the next walk.
+ */
+export function useDataBoard(reducedMotion: boolean) {
+  const [open, setOpen] = useState(false);
+  const armed = useRef(true);
+  const first = useRef(true);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const arrive = useCallback(() => {
+    if (!armed.current) return;
+    armed.current = false;
+    window.clearTimeout(timer.current);
+    // The first board waits for the 550 ms camera dive; later ones open as the gecko settles.
+    const wait = reducedMotion ? 0 : first.current ? 650 : 90;
+    first.current = false;
+    timer.current = window.setTimeout(() => setOpen(true), wait);
+  }, [reducedMotion]);
+  const arm = useCallback(() => {
+    armed.current = true;
+  }, []);
+  const close = useCallback(() => {
+    armed.current = false;
+    window.clearTimeout(timer.current);
+    setOpen(false);
+  }, []);
+  const show = useCallback(() => {
+    armed.current = false;
+    window.clearTimeout(timer.current);
+    setOpen(true);
+  }, []);
+  return { open, arrive, arm, close, show };
+}
+
+/**
+ * The spacious milestone board, centred over the world (a near-full sheet on phones). Its head names
+ * the milestone and offers "View World" and "World Map"; its foot steps to the previous and next
+ * milestone like a research deck. The body scrolls on its own and restarts at the top on every board.
+ */
+export function DataBoard({
+  index,
+  names,
+  kicker,
+  title,
+  accent,
+  onStep,
+  onClose,
+  onMap,
+  children,
+}: {
+  index: number;
+  /** Every milestone's short name, in walking order. */
+  names: readonly string[];
+  kicker: string;
+  title: string;
+  accent: string;
+  onStep: (i: number) => void;
+  onClose: () => void;
+  onMap: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    return () => prev?.focus?.({ preventScroll: true });
+  }, []);
+  const count = names.length;
+  const prev = index > 0 ? names[index - 1] : null;
+  const next = index < count - 1 ? names[index + 1] : null;
+  return (
+    <div className="lab-board-wrap" style={{ ['--hab' as string]: accent } as CSSProperties}>
+      <button type="button" className="lab-board-scrim" aria-label="Close the Data Board and view the world" tabIndex={-1} onClick={onClose} />
+      <section ref={ref} className="lab-board" role="dialog" aria-label={`${title} Data Board`} tabIndex={-1}>
+        <header className="lab-board-head">
+          <div className="lab-board-nav">
+            <button type="button" className="origins-pill origins-pill-sm lab-arrowed lab-back" onClick={onClose}>
+              <ArrowIcon dir="left" className="lab-arrow" />
+              View World
+            </button>
+            <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onMap}>
+              <ArrowIcon dir="left" className="lab-arrow" />
+              World Map
+            </button>
+          </div>
+          <p className="lab-kicker">
+            Milestone {index + 1} of {count} · {kicker}
+          </p>
+          <h2 className="lab-board-title">{title}</h2>
+        </header>
+        <div key={index} className="lab-board-body">
+          {children}
+        </div>
+        <nav className="lab-board-foot" aria-label="Milestones">
+          <button type="button" className="lab-board-step" disabled={!prev} onClick={() => onStep(index - 1)}>
+            <ArrowIcon dir="left" className="lab-arrow" />
+            <span>
+              <small>Prev</small>
+              {prev ?? 'Start'}
+            </span>
+          </button>
+          <span className="lab-board-dots" aria-hidden>
+            {names.map((n, i) => (
+              <i key={n} className={i === index ? 'is-on' : undefined} />
+            ))}
+          </span>
+          <button type="button" className="lab-board-step is-next" disabled={!next} onClick={() => onStep(index + 1)}>
+            <span>
+              <small>Next</small>
+              {next ?? 'End'}
+            </span>
+            <ArrowIcon className="lab-arrow" />
+          </button>
+        </nav>
+      </section>
+    </div>
+  );
+}
+
+/** The floating bottom-centre button that reopens the board while the world is in view. */
+export function BoardReopen({ name, onOpen }: { name: string; onOpen: () => void }) {
+  return (
+    <button type="button" className="lab-board-reopen" onClick={onOpen}>
+      <span>
+        Open Data Board: <b>{name}</b>
+      </span>
+      <ArrowIcon className="lab-arrow" />
+    </button>
+  );
 }
 
 // --- Drawer -----------------------------------------------------------------------------------

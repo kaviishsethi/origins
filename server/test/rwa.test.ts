@@ -159,8 +159,11 @@ test('aggregateDexUsage sums pool-level activity and computes the buy share', ()
     buySharePct: 71.7,
     volume24hUsd: 45932,
     tvlUsd: 3117,
+    volumeToTvlRatio: 14.74, // 45,932.14 / 3,116.98: the pools turn over their TVL ~15× a day
   });
   assert.equal(aggregateDexUsage([]).buySharePct, 0);
+  assert.equal(aggregateDexUsage([]).volumeToTvlRatio, 0, 'no TVL never divides');
+  assert.equal(aggregateDexUsage([usagePool(1, 1, 1, '2000000', '100000')]).volumeToTvlRatio, 20);
 });
 
 test('solanaAssetStats: holders, concentration and the busiest DEX', () => {

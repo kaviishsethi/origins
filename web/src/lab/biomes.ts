@@ -1,7 +1,7 @@
-// The Extinction Lab's two living territories. Each stands for one Solana story, drawn in an existing
+// The two Data Worlds. Each stands for one Solana story, drawn in an existing
 // era palette with its own master flora and creatures (never redrawn):
-//   launchpads · Volcanic Hatchery: five launch DEXes and how many of their tokens survive
-//   rwa        · First Cities:      tokenized real-world assets against TradFi, and their life on Solana
+//   launchpads · Token Launchpads & DEXs: five Solana venues, their live 24 h usage and launch survival
+//   rwa        · RWAs vs. Wall Street: tokenized real-world assets against TradFi, and their life on Solana
 
 import { FIRST_CITIES_PALETTE, PALETTES, type EraPalette } from '../world/palettes.ts';
 
@@ -20,8 +20,8 @@ export interface Biome {
 }
 
 export const BIOMES: readonly Biome[] = [
-  { id: 'launchpads', label: 'Token Launchpads', terrain: 'Volcanic Hatchery', palette: PALETTES.asteroid, chapter: 'asteroid' },
-  { id: 'rwa', label: 'RWAs vs. TradFi', terrain: 'First Cities', palette: FIRST_CITIES_PALETTE, chapter: 'first-cities' },
+  { id: 'launchpads', label: 'Token Launchpads & DEXs', terrain: 'Volcanic Hatchery', palette: PALETTES.asteroid, chapter: 'asteroid' },
+  { id: 'rwa', label: 'RWAs vs. Wall Street', terrain: 'First Cities', palette: FIRST_CITIES_PALETTE, chapter: 'first-cities' },
 ];
 
 export function isBiomeId(v: string | null | undefined): v is BiomeId {

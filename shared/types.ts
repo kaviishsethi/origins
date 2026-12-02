@@ -110,6 +110,35 @@ export interface DetectedEra {
   /** Market cycle number (1-based); 0 for the Hadean and First life. */
   cycle: number;
   keyMoments: KeyMoment[];
+  /** Spot volume, market cap and ecosystem usage over the chapter (absent only on records built before it). */
+  usage?: EraUsageMetrics;
+}
+
+/**
+ * How much Solana was used in a chapter, from CoinGecko's daily SOL volume and market cap plus the tracked
+ * ecosystem tokens. The pre-market Hadean has zeros and nulls.
+ */
+export interface EraUsageMetrics {
+  /** Mean daily spot trading volume, USD. */
+  avgDailyVolumeUsd: number;
+  peakDailyVolumeUsd: number;
+  /** 'YYYY-MM-DD' of the peak volume day ('' before the first market). */
+  peakVolumeDate: string;
+  /** % change in mean daily volume vs the previous trading chapter; null for the first one. */
+  volumeChangeVsPrevPct: number | null;
+  startMarketCapUsd: number;
+  endMarketCapUsd: number;
+  peakMarketCapUsd: number;
+  /** endMarketCapUsd − startMarketCapUsd. */
+  marketCapDeltaUsd: number;
+  /** Mean of daily volume / market cap × 100. */
+  avgTurnoverPct: number;
+  /** Tracked ecosystem tokens first priced during this chapter. */
+  tokensBorn: number;
+  /** How many of those still trade today (not fossils). */
+  tokensAliveToday: number;
+  /** One editorial sentence drawn only from the numbers above and the chapter's price story. */
+  conclusion: string;
 }
 
 /** The stats card for one era (docs/VISION.md §3): return, drawdown, days, best/worst week, survival. */
@@ -472,6 +501,11 @@ export interface DexSurvivalReport {
   medianLiquidityUsd: number;
   /** Today's median 24 h volume across the whole cohort. */
   medianVolume24hUsd: number;
+  /**
+   * Pools in the sample whose base token is an established asset or xStock (SOL, USDC, TSLAx…): secondary
+   * liquidity for an existing token, not a new launch. Absent on labs built before it was counted.
+   */
+  establishedAssetPools?: number;
   /** Up to 5 pools alive today, highest 24 h volume first. */
   aliveExamples: DexPoolSample[];
   /** Up to 5 pools dead today, newest launch first. */
@@ -497,6 +531,8 @@ export interface DexUsage24h {
   buySharePct: number;
   volume24hUsd: number;
   tvlUsd: number;
+  /** Capital efficiency: volume24hUsd / tvlUsd, two decimals (0 when TVL is 0). 20 = turns over its TVL 20×/day. */
+  volumeToTvlRatio?: number;
 }
 
 /** One weekly snapshot of every DEX's survival rates, keyed by the week's Monday (UTC). */
