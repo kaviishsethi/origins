@@ -1,4 +1,7 @@
-// Solana Wrapped collector card export: the Card 05 holo finale as a 1080×1350 PNG.
+// Solana Wrapped collector card export: the Holo finale (the deck's last card) as a PNG, in 4:5
+// (1080×1350, the X feed) or 9:16 (1080×1920, Stories and the mobile share sheet). The taller format keeps
+// the same header and spreads its extra 570 px over every band (room above the art, a taller art window, the
+// gaps around the title and traits, and taller stat rows), so no band is left empty.
 //
 // Same pipeline as the wallet share card (wallet/exportCard.ts): one self-contained SVG string with the
 // real master creature from ART, a mini terrain of the Wrapped year (the trailing 365 days of world.daily),
@@ -14,8 +17,14 @@ import { embeddedOutfitCss } from '../wallet/exportCard.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
 import { WRAPPED_YEAR_DAYS, wrappedYearDaily, type WrappedDeck, type WrappedHoloTier } from './wrappedDeck.ts';
 
+export type CardExportFormat = '4:5' | '9:16';
+
 export const COLLECTOR_CARD_WIDTH = 1080;
 export const COLLECTOR_CARD_HEIGHT = 1350;
+export const COLLECTOR_CARD_SIZES: Readonly<Record<CardExportFormat, { width: number; height: number }>> = {
+  '4:5': { width: COLLECTOR_CARD_WIDTH, height: COLLECTOR_CARD_HEIGHT },
+  '9:16': { width: COLLECTOR_CARD_WIDTH, height: 1920 },
+};
 
 const FONT = "Outfit, system-ui, -apple-system, 'Segoe UI', sans-serif";
 
@@ -35,11 +44,48 @@ const TIER_FRAME: Record<WrappedHoloTier, string> = {
 
 const TONE_FILL = { up: '#4fd1a5', down: '#f07167', accent: '#f4b942', default: IVORY } as const;
 
-// Art window geometry.
-const AX = 88;
-const AY = 156;
-const AW = 904;
-const AH = 548;
+/** Art window geometry. */
+interface ArtBox {
+  AX: number;
+  AY: number;
+  AW: number;
+  AH: number;
+}
+
+/** Every vertical position on the card, for one format. */
+interface CardLayout {
+  H: number;
+  box: ArtBox;
+  titleY: number;
+  shareY: number;
+  traitsY: number;
+  /** The stat grid's top edge, with and without a trait row above it. */
+  gridTop: (hasTraits: boolean) => number;
+  rowH: number;
+}
+
+/**
+ * 4:5 is the base. 9:16's extra height is spread over every band, top to bottom: 60 px above the art, 330 px
+ * of art, 40 px around the title, 40 px above the grid and 50 px on each of the two stat rows (570 in all).
+ */
+function layoutFor(format: CardExportFormat): CardLayout {
+  const H = COLLECTOR_CARD_SIZES[format].height;
+  const tall = H > COLLECTOR_CARD_HEIGHT;
+  const box = { AX: 88, AY: 156 + (tall ? 60 : 0), AW: 904, AH: 548 + (tall ? 330 : 0) };
+  const artBottom = box.AY + box.AH;
+  const titleY = artBottom + 98 + (tall ? 40 : 0);
+  const traitsY = titleY + 98;
+  const gridGap = tall ? 40 : 0;
+  return {
+    H,
+    box,
+    titleY,
+    shareY: titleY + 52,
+    traitsY,
+    gridTop: (hasTraits) => (hasTraits ? traitsY + 80 : traitsY + 48) + gridGap,
+    rowH: 118 + (tall ? 50 : 0),
+  };
+}
 
 function esc(value: unknown): string {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -77,7 +123,7 @@ interface Terrain {
 }
 
 /** Three stacked ridges and the SOL price line on a log scale across the card's trailing window. */
-function miniTerrain(world: WorldData, days: number, sinceTs: number | null): Terrain {
+function miniTerrain(world: WorldData, days: number, sinceTs: number | null, { AX, AY, AW, AH }: ArtBox): Terrain {
   const daily = wrappedYearDaily(world, days);
   if (daily.length < 2) return { strata: [], priceLine: '', trail: '' };
   const firstTs = daily[0].ts;
@@ -132,14 +178,16 @@ function traitChips(traits: string[], y: number): string {
     .join('');
 }
 
-/** The standalone 1080×1350 collector card SVG: preview parity and PNG export share it. */
-export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontCss = ''): string {
+/** The standalone collector card SVG (1080×1350 or 1080×1920): preview parity and PNG export share it. */
+export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontCss = '', format: CardExportFormat = '4:5'): string {
   const W = COLLECTOR_CARD_WIDTH;
-  const H = COLLECTOR_CARD_HEIGHT;
-  const holo = deck.cards[4];
+  const { H, box, titleY, shareY, traitsY, gridTop: gridTopFor, rowH } = layoutFor(format);
+  const { AX, AY, AW, AH } = box;
+  const holo = deck.cards[deck.cards.length - 1];
+  const cardFill = holo.palette?.[2] ?? CARD_FILL;
   const frame = TIER_FRAME[deck.holoTier];
   const sinceTs = deck.kind === 'wallet' && holo.highlightSinceDate ? Date.parse(`${holo.highlightSinceDate}T00:00:00Z`) : null;
-  const terrain = holo.showTerrain === false ? null : miniTerrain(world, holo.terrainDays ?? WRAPPED_YEAR_DAYS, Number.isFinite(sinceTs) ? sinceTs : null);
+  const terrain = holo.showTerrain === false ? null : miniTerrain(world, holo.terrainDays ?? WRAPPED_YEAR_DAYS, Number.isFinite(sinceTs) ? sinceTs : null, box);
   const strataFill = ['#3b4a92', '#2b3577', '#1e2559'];
   const groundY = AY + AH - 64;
   const creature = placeArt(creatureKey(holo.creature ?? deck.personaId), 540, groundY + 6, 500, AH * 0.5);
@@ -150,15 +198,18 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   const pillX = 992 - pillW;
   const serial = `#${holo.serial}`;
 
+  // The finale's title names the species (wallet) or the year's thesis (Solana).
   const title = holo.title;
   const titleSize = fitSize(title, 66, 860, -1);
-  const shareLine = deck.shareLine || holo.heroSub;
+  // One line under the title: the card's own sub line (the persona's share line on a wallet), never the title.
+  const shareLine = [holo.heroSub, deck.shareLine].find((s) => !!s && s !== title) ?? '';
   const traits = (holo.traits ?? []).slice(0, 2);
+  // A wallet card prints its four personal facts (top token, home DEX, swaps, best trade or their fallbacks).
   const stats = holo.stats.slice(0, 4);
-  const gridTop = traits.length ? 980 : 948;
-  const rowH = 118;
+  const gridTop = gridTopFor(traits.length > 0);
   const windowLine = `${deck.windowLabel} · last 12 months`;
-  const footer = `${COINGECKO_ATTRIBUTION_TEXT}${holo.source.includes('DeFiLlama') ? ' · DeFiLlama' : ''} · origins`;
+  const footer = `Origins · ${COINGECKO_ATTRIBUTION_TEXT}${holo.source.includes('DeFiLlama') ? ' · DeFiLlama' : ''}`;
+  const cellPad = (rowH - 118) / 2;
 
   // Foil: diagonal white bands across the art window, very low opacity.
   const stripes = [0, 1, 2, 3, 4, 5]
@@ -173,9 +224,9 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
     <clipPath id="cc-art"><rect x="${AX}" y="${AY}" width="${AW}" height="${AH}" rx="28"/></clipPath>
   </defs>
   <rect width="${W}" height="${H}" fill="${OBSIDIAN}"/>
-  <rect x="24" y="24" width="1032" height="1302" rx="58" fill="${CARD_FILL}" stroke="${frame}" stroke-width="12"/>
-  <rect x="46" y="46" width="988" height="1258" rx="40" fill="none" stroke="${frame}" stroke-opacity=".55" stroke-width="1.5"/>
-  <rect x="54" y="54" width="972" height="1242" rx="34" fill="none" stroke="${frame}" stroke-opacity=".25" stroke-width="1"/>
+  <rect x="24" y="24" width="1032" height="${H - 48}" rx="58" fill="${cardFill}" stroke="${frame}" stroke-width="12"/>
+  <rect x="46" y="46" width="988" height="${H - 92}" rx="40" fill="none" stroke="${frame}" stroke-opacity=".55" stroke-width="1.5"/>
+  <rect x="54" y="54" width="972" height="${H - 108}" rx="34" fill="none" stroke="${frame}" stroke-opacity=".25" stroke-width="1"/>
 
   ${placeArt('mark', 116, 122, 58, 42)}
   <text x="152" y="111" fill="${IVORY}" font-size="21" font-weight="700" letter-spacing="2">${esc(edition)}</text>
@@ -200,16 +251,16 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   </g>
   <rect x="${AX}" y="${AY}" width="${AW}" height="${AH}" rx="28" fill="none" stroke="${frame}" stroke-opacity=".7" stroke-width="3"/>
 
-  <text x="540" y="${AY + AH + 98}" text-anchor="middle" fill="${IVORY}" font-size="${titleSize}" font-weight="700" letter-spacing="-1">${esc(title)}</text>
-  <text x="540" y="${AY + AH + 150}" text-anchor="middle" fill="${MUTED}" font-size="${fitSize(shareLine, 30, 860)}" font-weight="500" font-style="italic">${esc(shareLine)}</text>
-  ${traitChips(traits, 900)}
+  <text x="540" y="${titleY}" text-anchor="middle" fill="${IVORY}" font-size="${titleSize}" font-weight="700" letter-spacing="-1">${esc(title)}</text>
+  ${shareLine ? `<text x="540" y="${shareY}" text-anchor="middle" fill="${MUTED}" font-size="${fitSize(shareLine, 30, 860)}" font-weight="500" font-style="italic">${esc(shareLine)}</text>` : ''}
+  ${traitChips(traits, traitsY)}
 
   <line x1="88" y1="${gridTop}" x2="992" y2="${gridTop}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
   <line x1="88" y1="${gridTop + rowH}" x2="992" y2="${gridTop + rowH}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
   <line x1="88" y1="${gridTop + rowH * 2}" x2="992" y2="${gridTop + rowH * 2}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
   <line x1="540" y1="${gridTop}" x2="540" y2="${gridTop + rowH * 2}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
   ${stats
-    .map((s, i) => statCell(s.label, s.value, s.tone ?? 'default', i % 2 ? 572 : 112, gridTop + 38 + Math.floor(i / 2) * rowH))
+    .map((s, i) => statCell(s.label, s.value, s.tone ?? 'default', i % 2 ? 572 : 112, gridTop + cellPad + 38 + Math.floor(i / 2) * rowH))
     .join('')}
 
   <text x="540" y="${gridTop + rowH * 2 + 38}" text-anchor="middle" fill="${IVORY}" font-size="23" font-weight="700" letter-spacing="1.5" style="font-variant-numeric:tabular-nums">${esc(windowLine.toUpperCase())}</text>
@@ -217,9 +268,13 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
 </svg>`;
 }
 
-/** Rasterise the collector card to a PNG blob at exactly 1080×1350. */
-async function renderCollectorCardPng(deck: WrappedDeck, world: WorldData): Promise<Blob> {
-  const svg = buildCollectorCardSvg(deck, world, await embeddedOutfitCss());
+/**
+ * Rasterise the collector card to a PNG blob at exactly its format's size. Wrap it in a File for
+ * `navigator.share({ files })`, or hand it to `downloadCollectorCard`.
+ */
+export async function renderCollectorCardBlob(deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5'): Promise<Blob> {
+  const { width, height } = COLLECTOR_CARD_SIZES[format];
+  const svg = buildCollectorCardSvg(deck, world, await embeddedOutfitCss(), format);
   const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -229,11 +284,11 @@ async function renderCollectorCardPng(deck: WrappedDeck, world: WorldData): Prom
       img.src = svgUrl;
     });
     const canvas = document.createElement('canvas');
-    canvas.width = COLLECTOR_CARD_WIDTH;
-    canvas.height = COLLECTOR_CARD_HEIGHT;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('This browser cannot export images.');
-    ctx.drawImage(image, 0, 0, COLLECTOR_CARD_WIDTH, COLLECTOR_CARD_HEIGHT);
+    ctx.drawImage(image, 0, 0, width, height);
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The collector card PNG could not be encoded.'))), 'image/png');
     });
@@ -242,15 +297,20 @@ async function renderCollectorCardPng(deck: WrappedDeck, world: WorldData): Prom
   }
 }
 
-/** Render and download `solana-wrapped-<address8|edition year>.png`. */
-export async function downloadCollectorCard(deck: WrappedDeck, world: WorldData): Promise<void> {
-  const blob = await renderCollectorCardPng(deck, world);
+/** The PNG's file name: `solana-wrapped-<address8|edition year>[-story].png`. */
+export function collectorCardFileName(deck: WrappedDeck, format: CardExportFormat = '4:5'): string {
+  const tag = deck.kind === 'wallet' ? deck.address?.slice(0, 8) ?? 'wallet' : deck.packEdition.slice(-4);
+  return `solana-wrapped-${tag}${format === '9:16' ? '-story' : ''}.png`;
+}
+
+/** Render and download the collector card PNG. */
+export async function downloadCollectorCard(deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5'): Promise<void> {
+  const blob = await renderCollectorCardBlob(deck, world, format);
   const url = URL.createObjectURL(blob);
   try {
-    const tag = deck.kind === 'wallet' ? deck.address?.slice(0, 8) ?? 'wallet' : deck.packEdition.slice(-4);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `solana-wrapped-${tag}.png`;
+    a.download = collectorCardFileName(deck, format);
     document.body.appendChild(a);
     a.click();
     a.remove();

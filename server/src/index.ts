@@ -10,7 +10,7 @@ import type { CoinGeckoConfig } from './coingecko.ts';
 import { getSolLivePrice, getWorldData } from './world.ts';
 import { formatWalletCsv, getWalletLife, InvalidWalletAddressError, isValidSolanaAddress, WalletNotFoundError } from './wallet.ts';
 import { SAMPLE_WALLETS } from './samples.ts';
-import { formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
+import { formatDexEconomicsCsv, formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
 import { getFieldDispatch } from './dispatch.ts';
 import { formatRwaCsv, getRwaData } from './rwa.ts';
 import type { SampleWalletMeta } from '../../shared/types.ts';
@@ -86,6 +86,18 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
       const csv = formatSurvivalCsv(await getExtinctionLab(cfg));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="origins-solana-extinction-lab.csv"');
+      res.send(csv);
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // The DEX boards' numbers: protocol-wide volume and fees per venue (DeFiLlama), as the board shows them.
+  app.get('/api/dex-economics.csv', async (_req, res) => {
+    try {
+      const csv = formatDexEconomicsCsv(await getExtinctionLab(cfg), new Date().toISOString());
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="origins-solana-dex-economics.csv"');
       res.send(csv);
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });

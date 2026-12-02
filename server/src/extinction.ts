@@ -12,14 +12,16 @@ import { randomUUID } from 'node:crypto';
 import { cgGet, cgGetUncached, CoinGeckoError } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { DiskCache } from './cache.ts';
-import { getProtocolDexTotals, withProtocolTotals } from './defillama.ts';
+import { getDailyVenueSeries, getProtocolDexTotals, withProtocolTotals } from './defillama.ts';
 import { fmtCompactUsd } from '../../shared/eras.ts';
 import type {
   CohortDecayWave,
   CohortWaveDexPoint,
+  DexDailyVenuePoint,
   DexId,
   DexPoolSample,
   DexSurvivalReport,
+  DexTopPool,
   DexUsage24h,
   ExtinctionHistoryPoint,
   ExtinctionLabData,
@@ -94,7 +96,7 @@ export const WAVE_SAMPLE = { slices: 2, target: 40 } as const;
 const DAY_MS = 86_400_000;
 const LAB_TTL_MS = 6 * 60 * 60_000;
 const POOL_TTL_MS = 6 * 60 * 60_000;
-const LAB_KEY = 'origins:extinction-lab:v3';
+const LAB_KEY = 'origins:extinction-lab:v4';
 const USAGE_TTL_MS = 15 * 60_000;
 const HISTORY_WEEKS = 52;
 const EXAMPLES = 5;
@@ -128,6 +130,9 @@ export interface RawLabPool {
 /** A pool from `/dexes/{dex}/pools` or `/tokens/{mint}/pools`, reduced to what usage needs. */
 export interface RawUsagePool {
   attributes?: {
+    address?: string;
+    name?: string;
+    base_token_price_usd?: string | null;
     reserve_in_usd?: string | null;
     volume_usd?: { h24?: string | null };
     transactions?: { h24?: { buys?: number; sells?: number; unique_traders?: number } };
@@ -397,6 +402,85 @@ export function aggregateDexUsage(pools: RawUsagePool[]): DexUsage24h {
   };
 }
 
+/** Pools kept per DEX in topPools. */
+export const TOP_POOLS = 5;
+
+/** A DEX's largest pools by 24 h volume (ties: liquidity), from the page already fetched for usage. */
+export function topPoolsOf(pools: RawUsagePool[], max = TOP_POOLS): DexTopPool[] {
+  const out: DexTopPool[] = [];
+  for (const p of pools) {
+    const a = p.attributes;
+    if (!a?.address) continue;
+    const name = a.name?.trim() || a.address;
+    out.push({
+      address: a.address,
+      name,
+      baseSymbol: name.split(' / ')[0]?.trim() || name,
+      liquidityUsd: round2(Number(a.reserve_in_usd) || 0),
+      volume24hUsd: round2(Number(a.volume_usd?.h24) || 0),
+      priceUsd: Number(a.base_token_price_usd) || 0,
+    });
+  }
+  const unique = [...new Map(out.map((p) => [p.address, p])).values()];
+  return unique.sort((x, y) => y.volume24hUsd - x.volume24hUsd || y.liquidityUsd - x.liquidityUsd).slice(0, max);
+}
+
+// --- Protocol-wide economics: one helper for the headline, the brief and the CSV ---
+
+const PUMP_PAIR: readonly DexId[] = ['pump-fun', 'pumpswap'];
+
+export interface VenueEconomics {
+  dexId: DexId;
+  name: string;
+  volume30dUsd: number;
+  fees30dUsd: number;
+  /** This venue's share of the measured venues' 30 d protocol fees / volume, one decimal. */
+  feeShare30dPct: number;
+  volumeShare30dPct: number;
+}
+
+/**
+ * 30 d protocol-wide (DeFiLlama) volume and fees per venue with shares of the measured total; null unless
+ * every venue in the lab has both, so a share is never of a partial total. Ordered by 30 d volume.
+ */
+export function venueEconomics30d(lab: ExtinctionLabData): VenueEconomics[] | null {
+  if (lab.dexes.length === 0) return null;
+  const rows = lab.dexes.map((d) => ({ d, v: d.usage24h?.protocolVolume30dUsd, f: d.usage24h?.protocolFees30dUsd }));
+  if (rows.some((r) => r.v === undefined || r.f === undefined)) return null;
+  const totalV = rows.reduce((s, r) => s + r.v!, 0);
+  const totalF = rows.reduce((s, r) => s + r.f!, 0);
+  if (totalV <= 0 || totalF <= 0) return null;
+  const order = new Map(DEXES.map((d, i) => [d.id, i]));
+  return rows
+    .map(({ d, v, f }) => ({
+      dexId: d.dexId,
+      name: d.name,
+      volume30dUsd: v!,
+      fees30dUsd: f!,
+      feeShare30dPct: round1((f! / totalF) * 100),
+      volumeShare30dPct: round1((v! / totalV) * 100),
+    }))
+    .sort((a, b) => b.volume30dUsd - a.volume30dUsd || (order.get(a.dexId) ?? 0) - (order.get(b.dexId) ?? 0));
+}
+
+/**
+ * The DEX economics finding: Pump.fun + PumpSwap's share of the venues' 30 d protocol fees against their
+ * share of 30 d volume, e.g. 'Pump.fun + PumpSwap took 73% of 5-venue 30d fees ($92M) on 36% of volume'.
+ * Shares are computed from the summed USD, not by adding rounded shares. null without DeFiLlama data.
+ */
+export function economicsHeadline(lab: ExtinctionLabData): string | null {
+  const venues = venueEconomics30d(lab);
+  if (!venues) return null;
+  const pump = venues.filter((v) => PUMP_PAIR.includes(v.dexId));
+  if (pump.length !== PUMP_PAIR.length || venues.length <= pump.length) return null;
+  const sum = (vs: VenueEconomics[], f: (v: VenueEconomics) => number) => vs.reduce((s, v) => s + f(v), 0);
+  const fees = sum(pump, (v) => v.fees30dUsd);
+  const feeShare = (fees / sum(venues, (v) => v.fees30dUsd)) * 100;
+  const volumeShare = (sum(pump, (v) => v.volume30dUsd) / sum(venues, (v) => v.volume30dUsd)) * 100;
+  const names = PUMP_PAIR.map((id) => pump.find((v) => v.dexId === id)!.name).join(' + ');
+  return `${names} took ${pct(feeShare)} of ${venues.length}-venue 30d fees (${fmtCompactUsd(fees)}) on ${pct(volumeShare)} of volume`;
+}
+
 export const USAGE_METHOD =
   ' Pool-level OHLCV survival, buy/sell ratios and trader activity come from the top 20 pools CoinGecko lists for each DEX; trader counts are pool-level (a wallet in two pools counts in both), not distinct wallets.';
 export const PROTOCOL_USAGE_METHOD =
@@ -412,7 +496,20 @@ export function withUsage(lab: ExtinctionLabData, usage: Partial<Record<DexId, D
   let method = lab.method;
   if (any && !method.includes(USAGE_METHOD)) method += USAGE_METHOD;
   if (protocolWide && !method.includes(PROTOCOL_USAGE_METHOD)) method += PROTOCOL_USAGE_METHOD;
-  return { ...lab, dexes, method, ...(graduationBridge ? { graduationBridge } : {}) };
+  const { economicsHeadline: _stale, ...rest } = lab;
+  const next: ExtinctionLabData = { ...rest, dexes, method, ...(graduationBridge ? { graduationBridge } : {}) };
+  const economics = economicsHeadline(next);
+  return economics ? { ...next, economicsHeadline: economics } : next;
+}
+
+export const DAILY_SERIES_METHOD =
+  ' Daily venue history: DeFiLlama per-protocol daily volume and fees on Solana, bucketed into the same five venues, complete UTC days only.';
+
+/** Attach the per-venue daily series (unchanged without one). */
+export function withDailyVenueSeries(lab: ExtinctionLabData, series: DexDailyVenuePoint[] | null): ExtinctionLabData {
+  if (!series || series.length === 0) return lab;
+  const method = lab.method.includes(DAILY_SERIES_METHOD) ? lab.method : lab.method + DAILY_SERIES_METHOD;
+  return { ...lab, method, dailyVenueSeries: series };
 }
 
 // --- Launch waves and the graduation bridge (pure) ---
@@ -748,6 +845,67 @@ export function formatSurvivalCsv(lab: ExtinctionLabData): string {
   return rows.map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n';
 }
 
+// --- DEX economics CSV: the board's numbers, one row per venue ---
+
+export const DEX_ECONOMICS_CSV_HEADER = [
+  'dex_id',
+  'dex_name',
+  'volume_24h_usd',
+  'volume_7d_usd',
+  'volume_30d_usd',
+  'fees_24h_usd',
+  'fees_7d_usd',
+  'fees_30d_usd',
+  'effective_fee_rate_24h_pct',
+  'share_of_venue_fees_30d_pct',
+  'share_of_venue_volume_30d_pct',
+  'top20_buy_share_pct',
+  'volume_fees_source',
+  'buy_share_source',
+  'generated_at',
+] as const;
+
+/**
+ * Protocol-wide 24 h / 7 d / 30 d volume and fees per venue (DeFiLlama), the 24 h fee rate, 30 d shares
+ * (the same venueEconomics30d behind the headline) and CoinGecko's top-20 buy share. A venue without
+ * DeFiLlama totals falls back to CoinGecko's top-20 24 h volume, tagged as such, other cells blank.
+ * Rows by 30 d volume, then the lab's venue order.
+ */
+export function formatDexEconomicsCsv(lab: ExtinctionLabData, generatedAt: string = lab.generatedAt): string {
+  const rows: Array<Array<string | number>> = [[...DEX_ECONOMICS_CSV_HEADER]];
+  const shares = new Map((venueEconomics30d(lab) ?? []).map((v) => [v.dexId, v]));
+  const order = new Map(DEXES.map((d, i) => [d.id, i]));
+  const dexes = [...lab.dexes].sort(
+    (a, b) =>
+      (b.usage24h?.protocolVolume30dUsd ?? -1) - (a.usage24h?.protocolVolume30dUsd ?? -1) ||
+      (order.get(a.dexId) ?? 0) - (order.get(b.dexId) ?? 0),
+  );
+  const cell = (v: number | undefined): string | number => (v === undefined ? '' : v);
+  for (const d of dexes) {
+    const u = d.usage24h;
+    const llama = u?.protocolVolume24hUsd !== undefined;
+    const share = llama ? shares.get(d.dexId) : undefined;
+    rows.push([
+      d.dexId,
+      d.name,
+      llama ? u.protocolVolume24hUsd! : cell(u?.volume24hUsd),
+      llama ? cell(u.protocolVolume7dUsd) : '',
+      llama ? cell(u.protocolVolume30dUsd) : '',
+      llama ? cell(u.protocolFees24hUsd) : '',
+      llama ? cell(u.protocolFees7dUsd) : '',
+      llama ? cell(u.protocolFees30dUsd) : '',
+      llama ? cell(u.effectiveFeeRatePct) : '',
+      cell(share?.feeShare30dPct),
+      cell(share?.volumeShare30dPct),
+      u && u.sampledTopPools > 0 ? u.buySharePct : '',
+      !u ? '' : llama ? 'DeFiLlama' : 'CoinGecko',
+      u && u.sampledTopPools > 0 ? 'CoinGecko' : '',
+      generatedAt,
+    ]);
+  }
+  return rows.map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n';
+}
+
 // --- Live fetching ---
 
 async function megafilterSlice(cfg: CoinGeckoConfig, dex: DexId, hourMin: number, hourMax: number): Promise<RawLabPool[]> {
@@ -841,11 +999,13 @@ async function measureWave(cfg: CoinGeckoConfig, spec: WaveSpec): Promise<Partia
 async function dexUsage(cfg: CoinGeckoConfig, dex: DexId): Promise<DexUsage24h | null> {
   try {
     return await extinctionCache().getOrFetch(
-      `usage:v2:${dex}`,
+      `usage:v3:${dex}`,
       USAGE_TTL_MS,
       async () => {
         const body = await cgGetUncached<{ data?: RawUsagePool[] }>(cfg, `/onchain/networks/solana/dexes/${dex}/pools`, { page: 1 });
-        return aggregateDexUsage(body.data ?? []);
+        const pools = body.data ?? [];
+        const topPools = topPoolsOf(pools);
+        return { ...aggregateDexUsage(pools), ...(topPools.length > 0 ? { topPools } : {}) };
       },
       { allowStaleOnError: true },
     );
@@ -861,20 +1021,22 @@ export function peekExtinctionLab(): ExtinctionLabData | null {
 
 /**
  * The lab (survival cached 6 h) with live per-DEX usage attached: CoinGecko's top-pool microstructure and
- * DeFiLlama's protocol-wide volume and fees (both cached 15 min). Either source may be missing.
+ * DeFiLlama's protocol-wide volume and fees (both cached 15 min), plus a year of per-venue daily volume and
+ * fees (cached 6 h). Any source may be missing.
  */
 export async function getExtinctionLab(cfg: CoinGeckoConfig): Promise<ExtinctionLabData> {
-  const [lab, usages, totals] = await Promise.all([
+  const [lab, usages, totals, series] = await Promise.all([
     computeLab(cfg),
     Promise.all(DEXES.map((d) => dexUsage(cfg, d.id))),
     getProtocolDexTotals(),
+    getDailyVenueSeries(),
   ]);
   const usage: Partial<Record<DexId, DexUsage24h>> = {};
   DEXES.forEach((d, i) => {
     const u = usages[i];
     if (u && u.sampledTopPools > 0) usage[d.id] = withProtocolTotals(u, totals?.[d.id]);
   });
-  return withUsage(lab, usage);
+  return withDailyVenueSeries(withUsage(lab, usage), series);
 }
 
 /** The survival lab, cached 6 h; each fresh run upserts this week's point in the history file. */

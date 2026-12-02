@@ -1,6 +1,7 @@
 // Layer 1B · RWAs vs. Wall Street (/lab?biome=rwa): a twilight promenade with five milestones the gecko
 // walks between (click a landmark, ←/→, A/D, 1–5). The world fills the screen; when the gecko arrives,
-// that milestone's one-screen Data Board (RwaBiome.tsx) opens over it, and "View world" puts it away:
+// that milestone's board (RwaBiome.tsx) opens in the Observatory Sheet, whose tabs are the world's dock
+// (?biome=rwa&board=stack|clock|plaza|hall|mint deep-links one), and "View world" puts it away:
 //   1 · The RWA Stack (vault towers): five TradFi markets as glass monoliths at true linear scale, each
 //     beside the sliver of it that is onchain.
 //   2 · 24/7 vs. Wall Street (clocktower): the 7-day hourly chart. Scrubbing an hour, or the sky
@@ -8,56 +9,88 @@
 //   3 · Solana RWAs (exchange plaza): one citizen per onchain-tracked Solana RWA, scaled by holder count;
 //     its board pairs protocol TVL with the full live catalog.
 //   4 · Top products (bond hall): a colonnade whose marquee names the top tokenized products.
-//   5 · Gold & data (gold mint): tokenized gold's 90-day strata, the method and the exports.
+//   5 · Tokenized gold (gold mint): the landmark keeps the 90-day strata art; the board reads the 1-year series.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OffHoursPoint, RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
 import { ART, ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
-import { Attribution } from '../components/Attribution.tsx';
 import { exportRwaPng } from '../export/mediaCards.ts';
 import { ATMOSPHERE_DEFS, createRng, filmFinish } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE } from '../world/palettes.ts';
 import { fmtCompactUsd } from '../world/terrain.ts';
 import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { ArrowLeftIcon, ArrowRightIcon, ICONS, LabIcon, SkyIcon } from './LabIcon.tsx';
-import { fmtCount, fmtFloorCount, fmtShare } from './labData.ts';
-import { CLASS_NAME, ClockBoard, GoldBoard, LeadersBoard, SolanaBoard, StackBoard, solanaCatalog, stackClasses } from './RwaBiome.tsx';
-import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
+import { useNarrow } from './chartKit.tsx';
+import { ArrowLeftIcon, ArrowRightIcon, SkyIcon } from './LabIcon.tsx';
+import { fmtCount, fmtShare, fmtUsdShort } from './labData.ts';
+import { CLASS_NAME, ClockBoard, ClockDetails, GoldBoard, GoldDetails, LeadersBoard, LeadersDetails, SolanaBoard, SolanaDetails, StackBoard, StackDetails, goldSeries, stackClasses } from './RwaBiome.tsx';
+import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
-import { ArrowIcon } from '../ui/icons.tsx';
 import '../styles/rwa-boards.css';
 import {
   GroupedTowerRow,
+  ObservatorySheet,
+  TabDock,
   WalkingGecko,
   activateOnKey,
   buildTerrain,
   cameraTransform,
   groundBand,
+  labParam,
+  setLabParams,
   surfaceCap,
   useDataBoard,
   useElementSize,
   useWorldKeys,
+  type SheetTab,
 } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 const PAL = FIRST_CITIES_PALETTE;
 
 type DistrictId = 'stack' | 'clock' | 'plaza' | 'hall' | 'mint';
-const DISTRICTS: ReadonlyArray<{ id: DistrictId; sign: string; title: string; accent: string }> = [
-  { id: 'stack', sign: 'RWA Stack', title: 'The RWA Stack', accent: '#6ea8fe' },
-  { id: 'clock', sign: '24/7 vs. NYSE', title: '24/7 vs. Wall Street', accent: '#f4b942' },
-  { id: 'plaza', sign: 'Solana RWAs', title: 'Solana’s RWAs & Protocol TVL', accent: '#4fd1a5' },
-  { id: 'hall', sign: 'Top Products', title: 'Top Tokenized Treasuries & Stocks', accent: '#f07167' },
-  { id: 'mint', sign: 'Gold & Data', title: 'Tokenized Gold (90d) & Open Data', accent: '#f4b942' },
+const DISTRICTS: ReadonlyArray<{ id: DistrictId; sign: string; title: string; accent: string; source: string; method: string }> = [
+  {
+    id: 'stack',
+    sign: 'RWA Stack',
+    title: 'The RWA Stack',
+    accent: '#6ea8fe',
+    source: 'CoinGecko · TradFi benchmarks',
+    method: 'Onchain value is each CoinGecko RWA category’s market cap; the TradFi market is the cited benchmark (gold at the live tokenized gold price). Share = onchain ÷ TradFi; the multiple is TradFi ÷ onchain. Turnover = category 24h volume ÷ market cap.',
+  },
+  {
+    id: 'clock',
+    sign: '24/7 vs. NYSE',
+    title: '24/7 vs. NYSE',
+    accent: '#f4b942',
+    source: 'CoinGecko · NYSE',
+    method: 'Each hour is tagged NYSE open or closed at its midpoint (weekends, holidays and early closes count as closed). Off-hours volume is the share of the top Solana pool’s 168 hourly candles traded while the NYSE was closed. Spread compares the Solana price with CoinGecko’s tokenized reference price.',
+  },
+  {
+    id: 'plaza',
+    sign: 'Solana RWAs',
+    title: 'Solana RWAs',
+    accent: '#4fd1a5',
+    source: 'CoinGecko · DeFiLlama · Tokens.xyz',
+    method: 'Verified Solana value uses chain-specific registry figures and CoinGecko’s SPL supply × price where available. DeFiLlama measures protocol TVL separately.',
+  },
+  {
+    id: 'hall',
+    sign: 'Top Products',
+    title: 'Top Products',
+    accent: '#f07167',
+    source: 'CoinGecko',
+    method: 'Products are CoinGecko’s largest tokenized Treasury funds and tokenized stocks by all-chain market cap. 24h turnover = 24h volume ÷ market cap; a dash means CoinGecko reports no 24h volume.',
+  },
+  {
+    id: 'mint',
+    sign: 'Gold',
+    title: 'Tokenized Gold',
+    accent: '#f4b942',
+    source: 'CoinGecko',
+    method: 'Market cap is CoinGecko’s tokenized-gold RWA series; its latest close is the gold value on The RWA Stack. Implied supply = market cap ÷ gold price per troy ounce, so “Indexed to 100” splits growth into new tokenized ounces and gold’s own price.',
+  },
 ];
-/** The board heading: Solana's names its live token count once the catalog has loaded. */
-function boardTitle(i: number, data: RwaBiomeData | null): string {
-  const d = DISTRICTS[i];
-  const n = data ? solanaCatalog(data)?.totalCount : undefined;
-  if (d.id === 'plaza' && n && n >= 20) return `Solana’s ${Math.floor(n / 10) * 10}+ RWAs & Protocol TVL`;
-  return d.title;
-}
 const CLOCK = DISTRICTS.findIndex((d) => d.id === 'clock');
 /** Promenade heights: gentle, a city street rather than a mountain path. */
 const HEIGHTS = [0.1, 0.35, 0.6, 0.25, 0.4];
@@ -80,6 +113,8 @@ function nyTime(ts: number): { h: number; m: number } {
   return { h: get('hour') % 24, m: get('minute') };
 }
 
+const initialDistrict = () => Math.max(0, DISTRICTS.findIndex((d) => d.id === labParam('board')));
+
 export function FirstCitiesWorld({
   rwa,
   split,
@@ -98,13 +133,15 @@ export function FirstCitiesWorld({
   onDispatch?: () => void;
 }) {
   const data = rwa.data;
-  const [index, setIndex] = useState(0);
+  const narrow = useNarrow();
+  const [index, setIndex] = useState(initialDistrict);
   const [tickerId, setTickerId] = useState('');
   const [hour, setHour] = useState<OffHoursPoint | null>(null);
   const [manualDay, setManualDay] = useState(false);
   const [scaleId, setScaleId] = useState<TradFiScaleItem['id']>('stablecoins');
   const [assetId, setAssetId] = useState('');
   const board = useDataBoard(reducedMotion);
+  useEffect(() => setLabParams({ board: DISTRICTS[index].id }), [index]);
 
   const citizens = useMemo(() => (data ? [...data.solanaAssets].sort((a, b) => (b.holdersCount ?? -1) - (a.holdersCount ?? -1)) : []), [data]);
   const day = hour ? hour.nyseOpen : manualDay;
@@ -112,8 +149,9 @@ export function FirstCitiesWorld({
   const district = DISTRICTS[index];
   const selectedAsset = assetId || citizens[0]?.coinId || '';
   const ticker = tickerId || data?.offHours[0]?.coinId || '';
+  const tabs: SheetTab[] = DISTRICTS.map((d) => ({ id: d.id, label: d.sign, color: d.accent }));
 
-  /** Walk to a milestone. From the world, the gecko walks and the board opens on arrival; inside the board it turns the page. */
+  /** From the world the gecko walks and the board opens on arrival; inside the board a tab swaps it at once. */
   const go = (i: number) => {
     const j = Math.max(0, Math.min(DISTRICTS.length - 1, i));
     if (j === index) {
@@ -171,7 +209,7 @@ export function FirstCitiesWorld({
         <h1 className="lab-world-title">RWAs vs. Wall Street</h1>
       </header>
 
-      {!board.open && (
+      {!(board.open && narrow) && (
         <div className="lab-world-hud rwa-hud" role="group" aria-label="Milestones">
           {split ? (
             <div className="lab-steppers">
@@ -183,16 +221,46 @@ export function FirstCitiesWorld({
               </button>
             </div>
           ) : (
-            <DistrictDock index={index} onPick={go} data={data} />
+            <TabDock tabs={tabs} index={index} onPick={go} reading={board.open} label={board.open ? 'Data boards' : 'Walk to a milestone'} />
           )}
-          <button type="button" className="rwa-data-pill" onClick={board.show} aria-label={`Open the ${district.title} Data Board`}>
-            Data
-          </button>
+          {!board.open && (
+            <button type="button" className="rwa-data-pill" onClick={board.show} aria-label={`Open the ${district.title} Data Board`}>
+              Data
+            </button>
+          )}
         </div>
       )}
 
       {board.open && (
-        <RwaBoard index={index} title={boardTitle(index, data)} onStep={go} onClose={board.close} onMap={onMap}>
+        <ObservatorySheet
+          title={district.title}
+          accent={district.accent}
+          tabs={tabs}
+          index={index}
+          onTab={go}
+          narrow={narrow}
+          csvHref="/api/rwa.csv"
+          onPng={() => (data ? exportRwaPng(data) : Promise.reject(new Error('No data yet.')))}
+          embed={embedSnippet('/embed/rwa', 'RWAs vs. Wall Street · Origins', 680)}
+          source={district.id === 'plaza' && !data?.solanaCatalog?.note.includes('Tokens.xyz') ? 'CoinGecko · DeFiLlama' : district.source}
+          method={
+            <>
+              <h3>Methodology</h3>
+              <p>{district.method}</p>
+              {data && (
+                <>
+                  {district.id === 'stack' && <StackDetails data={data} />}
+                  {district.id === 'clock' && <ClockDetails data={data} tickerId={ticker} />}
+                  {district.id === 'plaza' && <SolanaDetails data={data} />}
+                  {district.id === 'hall' && <LeadersDetails data={data} />}
+                  {district.id === 'mint' && <GoldDetails data={data} />}
+                  {data.method && <p className="obs-method-all">{data.method}</p>}
+                </>
+              )}
+            </>
+          }
+          onClose={board.close}
+        >
           {!data ? (
             <div className="lab-state" role={rwa.loading ? 'status' : 'alert'}>
               {rwa.loading ? (
@@ -209,116 +277,14 @@ export function FirstCitiesWorld({
           ) : (
             <>
               {district.id === 'stack' && <StackBoard data={data} selected={scaleId} />}
-              {district.id === 'clock' && <ClockBoard data={data} tickerId={ticker} onTicker={setTickerId} onHour={setHour} day={day} onSky={toggleSky} />}
-              {district.id === 'plaza' && <SolanaBoard data={data} assets={citizens} selected={selectedAsset} />}
+              {district.id === 'clock' && <ClockBoard data={data} tickerId={ticker} onTicker={setTickerId} onHour={setHour} />}
+              {district.id === 'plaza' && <SolanaBoard data={data} selected={selectedAsset} />}
               {district.id === 'hall' && <LeadersBoard data={data} />}
-              {district.id === 'mint' && <GoldBoard data={data} actions={<CityActions data={data} />} />}
+              {district.id === 'mint' && <GoldBoard data={data} />}
             </>
           )}
-        </RwaBoard>
+        </ObservatorySheet>
       )}
-    </div>
-  );
-}
-
-/**
- * The one-screen milestone board: a single heading with its step counter, the board's content, and a
- * prev/next foot. Escape (useWorldKeys), the scrim and "View world" close it; stepping turns the page.
- */
-function RwaBoard({ index, title, onStep, onClose, onMap, children }: { index: number; title: string; onStep: (i: number) => void; onClose: () => void; onMap: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLElement>(null);
-  const d = DISTRICTS[index];
-  const prev = DISTRICTS[index - 1];
-  const next = DISTRICTS[index + 1];
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    ref.current?.focus({ preventScroll: true });
-    return () => before?.focus?.({ preventScroll: true });
-  }, []);
-  return (
-    <div className="lab-board-wrap rwa-wrap" style={{ ['--hab' as string]: d.accent } as CSSProperties}>
-      <button type="button" className="lab-board-scrim" aria-label="Close the Data Board and view the world" tabIndex={-1} onClick={onClose} />
-      <section ref={ref} className="lab-board rwa-board" role="dialog" aria-label={`${title} Data Board`} tabIndex={-1}>
-        <header className="rwa-head">
-          <h2 className="rwa-title">
-            {title}
-            <span className="rwa-count">
-              {index + 1} / {DISTRICTS.length}
-            </span>
-          </h2>
-          <div className="rwa-nav">
-            <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onClose}>
-              <ArrowIcon dir="left" className="lab-arrow" />
-              View world
-            </button>
-            <button type="button" className="origins-pill origins-pill-sm" onClick={onMap}>
-              World Map
-            </button>
-          </div>
-        </header>
-        <div key={index} className="rwa-body">
-          {children}
-        </div>
-        <nav className="rwa-foot" aria-label="Milestones">
-          <button type="button" className="rwa-step" disabled={!prev} onClick={() => onStep(index - 1)} aria-label={prev ? `Previous: ${prev.title}` : 'Previous'}>
-            <ArrowIcon dir="left" className="lab-arrow" />
-            <span>{prev?.sign ?? 'Start'}</span>
-          </button>
-          <span className="rwa-dots">
-            {DISTRICTS.map((x, i) => (
-              <button key={x.id} type="button" className={i === index ? 'is-on' : undefined} aria-label={`${i + 1}. ${x.title}`} aria-current={i === index ? 'step' : undefined} onClick={() => onStep(i)} />
-            ))}
-          </span>
-          <button type="button" className="rwa-step is-next" disabled={!next} onClick={() => onStep(index + 1)} aria-label={next ? `Next: ${next.title}` : 'Next'}>
-            <span>{next?.sign ?? 'End'}</span>
-            <ArrowIcon className="lab-arrow" />
-          </button>
-        </nav>
-      </section>
-    </div>
-  );
-}
-
-function DistrictDock({ index, onPick, data }: { index: number; onPick: (i: number) => void; data: RwaBiomeData | null }) {
-  return (
-    <nav className="lab-dock" aria-label="Walk to a milestone">
-      {DISTRICTS.map((d, i) => (
-        <button
-          key={d.id}
-          type="button"
-          className={`lab-dock-chip${i === index ? ' is-on' : ''}`}
-          aria-current={i === index ? 'true' : undefined}
-          style={{ ['--hab' as string]: d.accent }}
-          onClick={() => onPick(i)}
-        >
-          <span className="lab-dock-key" aria-hidden>
-            {i + 1}
-          </span>
-          <span className="lab-dock-name">{d.sign}</span>
-          <span className="lab-dock-value">{districtStat(d.id, data) || 'Data Board'}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
-
-function CityActions({ data }: { data: RwaBiomeData }) {
-  const { copied, failed, copy } = useCopy();
-  const save = useSave();
-  return (
-    <div className="rwa-action-row" role="group" aria-label="Share and download">
-      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => save.run(() => exportRwaPng(data))} disabled={save.state === 'busy'}>
-        <LabIcon d={ICONS.save} />
-        {saveLabel(save.state)}
-      </button>
-      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => copy('rwa', embedSnippet('/embed/rwa', 'RWAs vs. Wall Street · Origins', 680))}>
-        <LabIcon d={ICONS.embed} />
-        {copied === 'rwa' ? 'Copied!' : failed === 'rwa' ? 'Copy blocked' : 'Copy Embed'}
-      </button>
-      <a className="origins-pill origins-pill-sm lab-action" href="/api/rwa.csv" download>
-        <LabIcon d={ICONS.csv} />
-        Download CSV
-      </a>
     </div>
   );
 }
@@ -478,23 +444,26 @@ function CityStage(p: StageProps) {
 function districtStat(id: DistrictId, data: RwaBiomeData | null): string {
   if (!data) return '';
   if (id === 'stack') {
-    const total = stackClasses(data.tradfiScale).reduce((t, x) => t + x.tokenizedUsd, 0);
-    return total ? `${fmtCompactUsd(total)} onchain` : '';
+    const ex = stackClasses(data.tradfiScale).filter((x) => x.id !== 'stablecoins').reduce((t, x) => t + x.tokenizedUsd, 0);
+    return ex ? `${fmtCompactUsd(ex)} ex-stables` : '';
   }
   if (id === 'clock') {
     const a = data.offHours[0];
-    return a ? `${Math.round(a.offHoursMoveSharePct)}% of $${a.symbol}’s move off-hours` : '';
+    if (a?.offHoursVolumeSharePct !== undefined) return `${Math.round(a.offHoursVolumeSharePct)}% of vol off-hours`;
+    return a ? `${Math.round(a.offHoursTimeSharePct)}% of hours closed` : '';
   }
   if (id === 'plaza') {
-    const n = solanaCatalog(data)?.totalCount;
-    if (n) return `${n} RWA tokens on Solana`;
-    if (data.totalSolanaRwaTvlUsd) return `${fmtCompactUsd(data.totalSolanaRwaTvlUsd)} TVL on Solana`;
-    const top = [...data.solanaAssets].sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))[0];
-    return top?.holdersCount ? `$${top.symbol} ${fmtFloorCount(top.holdersCount)} holders` : '';
+    const n = data.solanaCatalog?.totalCount;
+    if (n) return `${n} tokens`;
+    return data.totalSolanaRwaTvlUsd ? `${fmtUsdShort(data.totalSolanaRwaTvlUsd)} TVL` : '';
   }
-  if (id === 'hall') return `${data.totalTrackedIssuers} issuers tracked`;
-  const g = data.goldHistory90d;
-  return g.length ? `${fmtCompactUsd(g[g.length - 1].marketCapUsd)} gold onchain` : '';
+  if (id === 'hall') {
+    const tsy = data.tradfiScale.find((s) => s.id === 'treasuries')?.tokenizedUsd;
+    const eq = data.tradfiScale.find((s) => s.id === 'equities')?.tokenizedUsd;
+    return tsy && eq ? `Treasuries ${(tsy / eq).toFixed(1)}× stocks` : `${data.totalTrackedIssuers} issuers`;
+  }
+  const g = goldSeries(data);
+  return g.length ? `${fmtUsdShort(g[g.length - 1].marketCapUsd)} gold` : '';
 }
 
 /** The glowing promenade the gecko walks. */
@@ -806,7 +775,7 @@ function BondHall({ x, y, k, ceil, data }: { x: number; y: number; k: number; ce
   const cols = 5;
   const colW = 10 * k;
   const pitch = (w - 24 * k) / (cols - 1);
-  const marquee = leaders.map((p) => p.symbol.toUpperCase()).join('  ·  ');
+  const marquee = leaders.map((p) => p.symbol).join('  ·  ');
   return (
     <g>
       <rect x={x - w / 2 - 10 * k} y={y - 8 * k} width={w + 20 * k} height={10 * k} rx={2} fill="#3a4aa0" />

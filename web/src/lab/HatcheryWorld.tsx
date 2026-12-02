@@ -1,56 +1,40 @@
 // Layer 1A · Token Launchpads & DEXs (/lab?biome=launchpads): five Solana venues on terraces of cooled
-// lava, ordered left to right by protocol-wide 24 h volume (DeFiLlama) and joined by a glowing
-// stepping-stone trail. The rigged gecko walks between them (click a venue or the dock, ←/→, A/D, 1–5);
-// the lens re-lights every venue's beam for 24 h fees or 24 h volume. When the gecko arrives at any venue,
-// its one-screen Data Board opens over the world: one conclusion from its protocol economics, a hairline
-// strip of volume, fees, effective fee rate and top-20 buy share, volume share against fee share across
-// all five, and switchable views of top pools, the five-venue economics and the indexed sample.
-// View world or Escape closes only this venue's board; the dock's Data pill reopens it.
+// lava, ordered left to right by 30-day protocol volume (DeFiLlama; stable, unlike one day) with each
+// terrace's height proportional to it, joined by a glowing stepping-stone trail. The rigged gecko walks
+// between them (click a venue or the dock, ←/→, A/D, 1–5); the lens re-lights every beam for 30 d fees
+// or volume. When the gecko arrives, the Observatory Sheet opens on that venue (DexBoards.tsx: Market,
+// Venue, Sample), with the dock as its tabs; ?biome=launchpads&dex=…&view=… deep-links any of them.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, GraduationBridge } from '../../../shared/types.ts';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DexId, DexSurvivalReport, ExtinctionLabData } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
-import { Attribution } from '../components/Attribution.tsx';
 import { exportExtinctionLabPng } from '../export/mediaCards.ts';
-import { ExternalLinkIcon } from '../ui/icons.tsx';
-import { formatTicker } from '../world/cryptoMeta.ts';
 import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/atmosphere.ts';
 import { PALETTES } from '../world/palettes.ts';
-import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { ArrowLeftIcon, ArrowRightIcon, ICONS, LabIcon } from './LabIcon.tsx';
-import {
-  checkpoint,
-  cohortWindow,
-  dexBoardLine,
-  dexEconomics,
-  dexFeeRate,
-  dexFees24h,
-  dexVolume24h,
-  economicsHeadline,
-  fmtCount,
-  fmtFeeRate,
-  fmtTimes,
-  fmtUsdShort,
-  isProtocolWide,
-  margin,
-  pct0,
-  pumpPairName,
-  rankByVolume,
-} from './labData.ts';
-import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
+import { Seg, VENUE_COLOR, downloadCsv, useNarrow, useSeriesToggle } from './chartKit.tsx';
+import { MarketOptions, MarketView, SampleView, VenueView, venueLead, type DexView, type MarketState } from './DexBoards.tsx';
+import { ArrowLeftIcon, ArrowRightIcon, LabIcon } from './LabIcon.tsx';
+import { checkpoint, dexWindow, economicsHeadline, fmtUsdShort, isDexId, pct0, rankBy30d } from './labData.ts';
+import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import {
+  ObservatorySheet,
+  SheetLead,
+  TabDock,
   WalkingGecko,
   activateOnKey,
   buildTerrain,
   cameraTransform,
   groundBand,
+  labParam,
+  setLabParams,
   surfaceCap,
   useDataBoard,
   useElementSize,
   useWorldKeys,
+  type SheetTab,
 } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
@@ -58,17 +42,16 @@ const PAL = PALETTES.asteroid;
 
 type Lens = 'fees' | 'volume';
 
-/** Each venue's ground colour and how its terrace is dressed (master art only). */
-const HABITAT: Record<DexId, { accent: string; place: string }> = {
-  meteora: { accent: '#2fbf7a', place: 'emerald thermal ledge' },
-  orca: { accent: '#25a6c0', place: 'deep teal lagoon' },
-  'pump-fun': { accent: '#ff7a3a', place: 'volcanic nest craters' },
-  raydium: { accent: '#4a8ee0', place: 'coastal ridge' },
-  pumpswap: { accent: '#ff5a5a', place: 'ember reef' },
+/** How each venue's terrace is dressed (master art only); its cap, dock chip and chart color are VENUE_COLOR. */
+const HABITAT: Record<DexId, { place: string }> = {
+  meteora: { place: 'amber thermal ledge' },
+  orca: { place: 'deep teal lagoon' },
+  'pump-fun': { place: 'volcanic nest craters' },
+  raydium: { place: 'coastal ridge' },
+  pumpswap: { place: 'ember reef' },
 };
 
-/** Terrace heights by rank: the highest-volume venue stands on the highest ledge. 0 = top of the band. */
-const HEIGHTS = [0, 0.82, 0.38, 0.68, 0.24];
+const vol30 = (d: DexSurvivalReport) => dexWindow(d, '30d').vol ?? 0;
 
 export function HatcheryWorld({
   lab,
@@ -77,7 +60,6 @@ export function HatcheryWorld({
   keysEnabled,
   onMap,
   onFirstCities,
-  onDispatch,
 }: {
   lab: Resource<ExtinctionLabData>;
   split: boolean;
@@ -85,17 +67,33 @@ export function HatcheryWorld({
   keysEnabled: boolean;
   onMap: () => void;
   onFirstCities: () => void;
-  onDispatch: () => void;
+  /** Kept for the shell's shared world contract; the brief lives on the map. */
+  onDispatch?: () => void;
 }) {
   const data = lab.data;
-  const ranked = useMemo(() => (data ? rankByVolume(data) : []), [data]);
+  const narrow = useNarrow();
+  const ranked = useMemo(() => (data ? rankBy30d(data) : []), [data]);
   const headline = useMemo(() => (data ? economicsHeadline(data) : null), [data]);
-  const [index, setIndex] = useState(0);
+  // The venue is held by id, so a deep link (?dex=pump-fun) resolves once the ranking arrives.
+  const [dexId, setDexId] = useState<DexId | null>(() => {
+    const q = labParam('dex');
+    return isDexId(q) ? q : null;
+  });
+  const [view, setView] = useState<DexView>(() => {
+    const q = labParam('view');
+    return q === 'venue' || q === 'sample' ? q : 'market';
+  });
   const [lens, setLens] = useState<Lens>('fees');
-  const [view, setView] = useState<SideView>('pools');
+  const series = useSeriesToggle();
+  const [market, setMarket] = useState<Omit<MarketState, 'series'>>({ chart: 'history', metric: 'volume', share: false, days: 365, win: '30d', sort: { key: 'vol', dir: -1 } });
   const board = useDataBoard(reducedMotion);
+  const index = Math.max(0, ranked.findIndex((d) => d.dexId === dexId));
+  const d = ranked[index] ?? null;
+  useEffect(() => {
+    if (d) setLabParams({ dex: d.dexId, view });
+  }, [d, view]);
 
-  /** From the world, walk and open on arrival; inside the board, turn the page. */
+  /** From the world, walk and open on arrival; inside the sheet a tab swaps the board at once. */
   const go = (i: number) => {
     const j = Math.max(0, Math.min(ranked.length - 1, i));
     if (j === index) {
@@ -103,18 +101,20 @@ export function HatcheryWorld({
       return;
     }
     if (!board.open) board.arm();
-    setIndex(j);
-  };
-  /** Put the board away so the reader watches the gecko walk there; it reopens on arrival. */
-  const walkTo = (i: number) => {
-    if (i === index) return;
-    board.close();
-    board.arm();
-    setIndex(i);
+    setDexId(ranked[j]?.dexId ?? null);
   };
   useWorldKeys(keysEnabled && ranked.length > 0, ranked.length, index, go, board.open ? board.close : onMap);
 
-  const d = ranked[index] ?? null;
+  const tabs: SheetTab[] = ranked.map((x) => ({ id: x.dexId, label: x.name, color: VENUE_COLOR[x.dexId] }));
+  const marketState = { ...market, series };
+  const setMarketState = (p: Partial<MarketState>) => setMarket((m) => ({ ...m, ...p }));
+  const pump = data?.dexes.filter((x) => x.dexId === 'pump-fun' || x.dexId === 'pumpswap') ?? [];
+  const pumpFees = pump.reduce((sum, x) => sum + (dexWindow(x, '30d').fees ?? 0), 0);
+  const allFees = ranked.map((x) => dexWindow(x, '30d').fees);
+  const totalFees = allFees.reduce<number>((sum, fees) => sum + (fees ?? 0), 0);
+  const lead = pump.length === 2 && allFees.every((fees) => fees !== null) && totalFees > 0
+    ? `Pump.fun + PumpSwap took ${Math.round((pumpFees / totalFees) * 100)}% of tracked Solana DEX fees (${fmtUsdShort(pumpFees)}) over 30 days.`
+    : headline;
 
   return (
     <div className={`lab-world lab-world-hatchery${split ? ' is-split' : ''}${board.open ? ' is-reading' : ''}`}>
@@ -135,7 +135,7 @@ export function HatcheryWorld({
         {headline && !board.open && <p className="lab-world-headline">{headline}</p>}
       </header>
 
-      {!board.open && (
+      {!(board.open && narrow) && (
         <div className="lab-world-hud" role="group" aria-label="Venues">
           {!data && !lab.loading && (
             <div className="lab-state lab-hud-state" role="alert">
@@ -147,13 +147,13 @@ export function HatcheryWorld({
           )}
           {!data && lab.loading && (
             <p className="lab-hud-state lab-muted" role="status">
-              Reading 24h volume and fees across five venues…
+              Reading 30 days of volume and fees across five venues…
             </p>
           )}
           {ranked.length > 0 && (
             <div className="lab-hud-row">
-              <LensToggle lens={lens} onLens={setLens} />
-              {d && (
+              {!board.open && <LensToggle lens={lens} onLens={setLens} />}
+              {d && !board.open && (
                 <button type="button" className="origins-pill origins-pill-sm lab-data-pill" onClick={board.show} title={`${d.name} Data Board`}>
                   <LabIcon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
                   Data
@@ -169,7 +169,7 @@ export function HatcheryWorld({
                   </button>
                 </div>
               ) : (
-                <HabitatDock ranked={ranked} index={index} onPick={go} lens={lens} />
+                <TabDock tabs={tabs} index={index} onPick={go} reading={board.open} label={board.open ? 'Venues' : 'Walk to a venue'} />
               )}
             </div>
           )}
@@ -177,9 +177,59 @@ export function HatcheryWorld({
       )}
 
       {board.open && data && d && (
-        <DexBoard d={d} index={index} lab={data} ranked={ranked} view={view} onView={setView} onStep={go} onWalk={walkTo} onClose={board.close} onDispatch={onDispatch} />
+        <ObservatorySheet
+          title={`${d.name} · DEX Economics`}
+          accent={VENUE_COLOR[d.dexId]}
+          tabs={tabs}
+          index={index}
+          onTab={go}
+          narrow={narrow}
+          csvHref={view === 'sample' ? '/api/survival.csv' : '/api/dex-economics.csv'}
+          onPng={() => exportExtinctionLabPng(data)}
+          embed={embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} · DEX Economics · Origins`)}
+          detailsOpen={view !== 'market'}
+          onDetailsChange={(open) => setView(open ? 'venue' : 'market')}
+          detailsLabel={narrow ? 'Learn more' : 'Learn more (Pools & Survival) →'}
+          source="DeFiLlama · CoinGecko"
+          method={
+            <>
+              <Seg label="Dex analysis" value={view} onChange={setView} options={[[ 'venue', 'Top 5 Pools' ], [ 'sample', 'Launch Survival' ]]} />
+              {view === 'venue' && (
+                <>
+                  <h3>Venue economics</h3>
+                  <p>{venueLead(d, data)}</p>
+                  <VenueView d={d} lab={data} />
+                </>
+              )}
+              {view === 'sample' && <SampleView d={d} lab={data} ranked={ranked} onPick={go} />}
+              <h3>Methodology</h3>
+              <DexMethod lab={data} d={d} />
+              <MarketOptions st={marketState} set={setMarketState} />
+            </>
+          }
+          onClose={board.close}
+        >
+          <SheetLead>{lead}</SheetLead>
+          <MarketView lab={data} ranked={ranked} active={d.dexId} onPick={go} st={marketState} set={setMarketState} />
+        </ObservatorySheet>
       )}
     </div>
+  );
+}
+
+function DexMethod({ lab, d }: { lab: ExtinctionLabData; d: DexSurvivalReport }) {
+  const daily = lab.dailyVenueSeries ?? [];
+  const exportDaily = () => downloadCsv('dex-daily-history', [
+    ['date', ...lab.dexes.flatMap((x) => [`${x.dexId}_volume_usd`, `${x.dexId}_fees_usd`])],
+    ...daily.map((p) => [p.date, ...lab.dexes.flatMap((x) => [p.volumeByDex[x.dexId], p.feesByDex[x.dexId]])]),
+  ]);
+  return (
+    <>
+      <p>DeFiLlama provides protocol-wide volume and fees for all pools per complete UTC day. The stack puts the selected venue on the baseline. Share divides each venue’s metric by the visible venues’ daily total. The 30-day fee rate map plots volume against fees, with dashed rays for constant fees ÷ volume.</p>
+      <p>CoinGecko onchain ranks each venue’s top pools by 24-hour volume. Launch Survival uses a GeckoTerminal-indexed sample. {d.name} day 30 survival: {pct0(checkpoint(d, 'Day 30')?.survivalRatePct ?? NaN)}.</p>
+      <p className="obs-method-all">{lab.method}</p>
+      {daily.length > 0 && <button className="obs-tool" type="button" onClick={exportDaily}>Download Daily History CSV</button>}
+    </>
   );
 }
 
@@ -192,18 +242,16 @@ const EDGE_PAD = 24;
 /** The camera's push-in on the active stop. */
 const LANDING_ZOOM = 1.05;
 
-const lensRaw = (d: DexSurvivalReport, lens: Lens): number => (lens === 'fees' ? (dexFees24h(d) ?? 0) : dexVolume24h(d));
+const lensRaw = (d: DexSurvivalReport, lens: Lens): number => (lens === 'fees' ? (dexWindow(d, '30d').fees ?? 0) : vol30(d));
 
 function lensValue(d: DexSurvivalReport, lens: Lens, max: number): number {
   return max > 0 ? lensRaw(d, lens) / max : 0;
 }
 
 function lensLabel(d: DexSurvivalReport, lens: Lens): [string, string] {
-  if (lens === 'fees') {
-    const f = dexFees24h(d);
-    return [f === null ? '—' : fmtUsdShort(f, 2), 'fees 24h'];
-  }
-  return [d.usage24h ? fmtUsdShort(dexVolume24h(d)) : '—', 'vol 24h'];
+  const w = dexWindow(d, '30d');
+  if (lens === 'fees') return [w.fees === null ? '—' : fmtUsdShort(w.fees), 'fees 30d'];
+  return [w.vol === null ? '—' : fmtUsdShort(w.vol, 2), 'vol 30d'];
 }
 
 function HatcheryStage({
@@ -249,7 +297,9 @@ function HatcheryStage({
     // (≈250 px on desktop), and the lowest terrace clears the milestone HUD at the bottom.
     const top = split ? h * 0.66 : Math.max(h * 0.56, 420);
     const bottom = split ? h * 0.82 : Math.max(top + 50, Math.min(h - 215, top + h * 0.2));
-    const stops: Array<[number, number]> = ranked.map((_, i) => [marginL + i * gap, top + HEIGHTS[i % HEIGHTS.length] * (bottom - top)]);
+    // Terrace height is proportional to 30-day volume: the band's floor is zero volume, its top the leader.
+    const vmax = Math.max(1, ...ranked.map(vol30));
+    const stops: Array<[number, number]> = ranked.map((d, i) => [marginL + i * gap, bottom - (vol30(d) / vmax) * (bottom - top)]);
     // The gecko stops on each terrace's left edge; every habitat's creatures and foliage sit right of
     // centre (HabitatArt), so its nose stays ~45–60 px clear of them instead of standing in the fern.
     const terrain = buildTerrain(stops, flat, 30 * k, stops.map(([x]) => x - flat));
@@ -454,7 +504,7 @@ function Habitat({
   reducedMotion: boolean;
   onPick: () => void;
 }) {
-  const hab = HABITAT[d.dexId];
+  const accent = VENUE_COLOR[d.dexId];
   const beamW = 22 * k;
   const by = y - beamMax * v - 26;
   const name = d.name;
@@ -466,15 +516,15 @@ function Habitat({
       role="button"
       tabIndex={0}
       aria-pressed={active}
-      aria-label={`${rank}. ${d.name}: ${fmtUsdShort(dexVolume24h(d))} volume${dexFees24h(d) !== null ? ` and ${fmtUsdShort(dexFees24h(d) ?? 0, 2)} fees` : ''} in 24 hours`}
+      aria-label={`${rank}. ${d.name}, ${HABITAT[d.dexId].place}: ${value} ${valueLabel}`}
       onClick={onPick}
       onKeyDown={activateOnKey(onPick)}
-      style={{ ['--hab' as string]: hab.accent }}
+      style={{ ['--hab' as string]: accent }}
     >
       {/* Hit area: the whole terrace and the air above it. */}
       <rect x={x - flat} y={by - 30} width={flat * 2} height={y - by + 60} fill="transparent" />
       <ellipse className="lab-hab-ring" cx={x} cy={y + 2} rx={flat * 1.05} ry={14 * k} />
-      <path d={surfaceCap(profile, x - flat, x + flat, 12 * k)} fill={hab.accent} opacity=".9" />
+      <path d={surfaceCap(profile, x - flat, x + flat, 12 * k)} fill={accent} opacity=".9" />
       <HabitatArt id={d.dexId} x={x} y={y} k={k} reducedMotion={reducedMotion} />
       <g className="lab-hab-beam" style={{ opacity: 0.3 + 0.7 * v }}>
         <ellipse cx={x} cy={y} rx={(40 + 50 * v) * k} ry={12 * k} fill="url(#hx-aura)" />
@@ -559,8 +609,8 @@ function LensToggle({ lens, onLens }: { lens: Lens; onLens: (l: Lens) => void })
     <div className="lab-lens" role="radiogroup" aria-label="Light the beams by">
       {(
         [
-          ['fees', '24h Fees'],
-          ['volume', '24h Volume'],
+          ['fees', '30d Fees'],
+          ['volume', '30d Volume'],
         ] as const
       ).map(([id, label]) => (
         <button key={id} type="button" role="radio" aria-checked={lens === id} className={lens === id ? 'is-on' : undefined} onClick={() => onLens(id)}>
@@ -571,284 +621,9 @@ function LensToggle({ lens, onLens }: { lens: Lens; onLens: (l: Lens) => void })
   );
 }
 
-function HabitatDock({ ranked, index, onPick, lens }: { ranked: DexSurvivalReport[]; index: number; onPick: (i: number) => void; lens: Lens }) {
-  return (
-    <nav className="lab-dock" aria-label="Walk to a venue">
-      {ranked.map((d, i) => {
-        const [value, unit] = lensLabel(d, lens);
-        return (
-          <button
-            key={d.dexId}
-            type="button"
-            className={`lab-dock-chip${i === index ? ' is-on' : ''}`}
-            aria-current={i === index ? 'true' : undefined}
-            style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}
-            onClick={() => onPick(i)}
-          >
-            <span className="lab-dock-key" aria-hidden>
-              {i + 1}
-            </span>
-            <span className="lab-dock-name">{d.name}</span>
-            <span className="lab-dock-value">
-              {value} {unit}
-            </span>
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
-// --- The Data Board: one screen, no outer scroll --------------------------------------------
+// --- Embed survival bars (/embed/extinction-lab) -------------------------------------------------
 
 const CHECKPOINTS = ['Day 1', 'Day 7', 'Day 30', 'Today'] as const;
-
-type SideView = 'pools' | 'compare' | 'cohort';
-const SIDE_VIEWS: ReadonlyArray<[SideView, string]> = [
-  ['pools', 'Top Pools'],
-  ['compare', 'Compare All 5'],
-  ['cohort', 'Indexed Sample'],
-];
-
-const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
-
-function DexBoard({
-  d,
-  index,
-  lab,
-  ranked,
-  view,
-  onView,
-  onStep,
-  onWalk,
-  onClose,
-  onDispatch,
-}: {
-  d: DexSurvivalReport;
-  index: number;
-  lab: ExtinctionLabData;
-  ranked: DexSurvivalReport[];
-  view: SideView;
-  onView: (v: SideView) => void;
-  /** Turn the page to another venue (the board stays open). */
-  onStep: (i: number) => void;
-  /** Close the board and walk the gecko there; that venue's board opens on arrival. */
-  onWalk: (i: number) => void;
-  onClose: () => void;
-  onDispatch: () => void;
-}) {
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus({ preventScroll: true });
-    return () => prev?.focus?.({ preventScroll: true });
-  }, []);
-  const count = ranked.length;
-  return (
-    <div className="lab-board-wrap is-one" style={{ ['--hab' as string]: HABITAT[d.dexId].accent } as CSSProperties}>
-      <button type="button" className="lab-board-scrim" aria-label="Close the Data Board and view the world" tabIndex={-1} onClick={onClose} />
-      <section ref={ref} className="lab-board dex-board" role="dialog" aria-labelledby="dex-board-title" aria-describedby="dex-board-where" tabIndex={-1}>
-        <header className="board-top">
-          <p id="dex-board-where" className="board-where">
-            <span className="board-where-name">{d.name}</span>
-            <span className="board-where-count">
-              {index + 1} / {count}
-            </span>
-          </p>
-          <div className="board-top-actions">
-            <button type="button" className="board-btn" onClick={onClose} title="Back to the world (Esc)">
-              View world
-            </button>
-            <button type="button" className="board-btn board-btn-icon" onClick={() => onStep(index - 1)} disabled={index <= 0} aria-label="Previous DEX">
-              <ArrowLeftIcon />
-            </button>
-            <button type="button" className="board-btn board-btn-icon" onClick={() => onStep(index + 1)} disabled={index >= count - 1} aria-label="Next DEX">
-              <ArrowRightIcon />
-            </button>
-          </div>
-        </header>
-
-        <h2 id="dex-board-title" className="board-headline">
-          {dexBoardLine(d, lab)}
-        </h2>
-
-        {d.usage24h ? <EconomicsStats d={d} u={d.usage24h} /> : <p className="lab-muted">Live 24h volume and fees are unavailable for {d.name} right now.</p>}
-
-        <div key={d.dexId} className="dex-body">
-          <section className="dex-col" aria-labelledby="dex-share-title">
-            <ShareBars ranked={ranked} active={d.dexId} onPick={onWalk} lab={lab} />
-          </section>
-          <section className="dex-col dex-side" aria-label={`${d.name} details`}>
-            <div className="board-series dex-tabs" role="tablist" aria-label={`${d.name} views`}>
-              {SIDE_VIEWS.map(([id, label]) => (
-                <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : undefined} onClick={() => onView(id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="dex-panel" role="tabpanel" aria-label={SIDE_VIEWS.find(([id]) => id === view)?.[1]}>
-              {view === 'pools' && <PoolList pools={d.aliveExamples} />}
-              {view === 'compare' && <CompareMatrix lab={lab} ranked={ranked} active={d.dexId} onPick={onWalk} />}
-              {view === 'cohort' && <CohortNote d={d} lab={lab} />}
-            </div>
-          </section>
-        </div>
-
-        <DexActions lab={lab} d={d} onDispatch={onDispatch} />
-      </section>
-    </div>
-  );
-}
-
-/** Protocol totals (DeFiLlama: volume, fees, their ratio), then CoinGecko's top-20 pool buy share, on hairlines. */
-function EconomicsStats({ d, u }: { d: DexSurvivalReport; u: DexUsage24h }) {
-  const wide = isProtocolWide(d);
-  const fees = dexFees24h(d);
-  const rate = dexFeeRate(d);
-  const buy = Math.max(0, Math.min(100, u.buySharePct));
-  const stats: Array<{ label: string; value: string; sub: string }> = [
-    {
-      label: '24h Volume',
-      value: fmtUsdShort(dexVolume24h(d)),
-      sub: wide ? (u.protocolVolume30dUsd !== undefined ? `${fmtUsdShort(u.protocolVolume30dUsd)}/30d` : 'all pools') : `top ${u.sampledTopPools} pools`,
-    },
-    { label: '24h Fees', value: fees === null ? '—' : fmtUsdShort(fees, 2), sub: fees === null ? 'not reported' : u.protocolFees30dUsd !== undefined ? `${fmtUsdShort(u.protocolFees30dUsd)}/30d` : 'all pools' },
-    { label: 'Fee Rate', value: rate === null ? '—' : fmtFeeRate(rate), sub: 'fees ÷ volume' },
-    { label: 'Top-20 Buy Share', value: `${Math.round(buy)}%`, sub: `${fmtCount(u.swaps24h)} swaps · CoinGecko` },
-  ];
-  return (
-    <dl className="board-stats" aria-label={`${d.name} 24 hour economics`}>
-      {stats.map((s) => (
-        <div className="board-stat" key={s.label}>
-          <dt>{s.label}</dt>
-          <dd className="board-stat-value">{s.value}</dd>
-          <dd className="board-stat-sub">{s.sub}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** Each venue's share of the five's 24 h volume beside its share of their 24 h fees. Rows walk there. */
-function ShareBars({ ranked, active, onPick, lab }: { ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void; lab: ExtinctionLabData }) {
-  const totalVol = ranked.reduce((s, d) => s + dexVolume24h(d), 0);
-  const withFees = ranked.every((d) => dexFees24h(d) !== null);
-  const totalFees = withFees ? ranked.reduce((s, d) => s + (dexFees24h(d) ?? 0), 0) : 0;
-  const pct = (v: number, t: number) => (t > 0 ? (v / t) * 100 : 0);
-  // Both bars share one scale, with the largest share filling the track.
-  const top = Math.max(1, ...ranked.map((d) => Math.max(pct(dexVolume24h(d), totalVol), withFees ? pct(dexFees24h(d) ?? 0, totalFees) : 0)));
-  const w = (p: number) => `${(p / top) * 100}%`;
-  const e = dexEconomics(lab);
-  return (
-    <div className="lab-share">
-      <h3 id="dex-share-title" className="dex-h3">
-        Volume share vs. fee share
-        <span className="lab-share-legend" aria-hidden>
-          <span className="is-vol">Volume</span>
-          <span className="is-fee">Fees</span>
-        </span>
-      </h3>
-      <ul>
-        {ranked.map((d, i) => {
-          const v = pct(dexVolume24h(d), totalVol);
-          const f = withFees ? pct(dexFees24h(d) ?? 0, totalFees) : null;
-          return (
-            <li key={d.dexId}>
-              <button
-                type="button"
-                className={`lab-share-row${d.dexId === active ? ' is-here' : ''}`}
-                style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}
-                onClick={() => onPick(i)}
-                aria-label={`${d.name}: ${Math.round(v)}% of 24h volume${f === null ? '' : `, ${Math.round(f)}% of 24h fees`}. Walk there.`}
-              >
-                <span className="lab-share-name">{d.name}</span>
-                <span className="lab-share-bars" aria-hidden>
-                  <span className="lab-share-track is-vol">
-                    <i style={{ width: w(v) }} />
-                    <b>{Math.round(v)}%</b>
-                  </span>
-                  {f !== null && (
-                    <span className="lab-share-track is-fee">
-                      <i style={{ width: w(f) }} />
-                      <b>{Math.round(f)}%</b>
-                    </span>
-                  )}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {e.pumpFeeSharePct !== null && e.totalVolume24hUsd > 0 ? (
-        <p className="lab-footnote">
-          {pumpPairName(e)}: {Math.round(e.pumpFeeSharePct)}% of fees on {Math.round((e.pumpVolume24hUsd / e.totalVolume24hUsd) * 100)}% of volume
-          {e.pumpFees30dUsd ? ` · ${fmtUsdShort(e.pumpFees30dUsd)} fees over 30d` : ''}.
-        </p>
-      ) : (
-        !withFees && <p className="lab-footnote">Fee share appears once every venue's protocol fees are reported.</p>
-      )}
-    </div>
-  );
-}
-
-/** The secondary methodology view: the indexed launch cohort and its honest caveats, never the headline. */
-function CohortNote({ d, lab }: { d: DexSurvivalReport; lab: ExtinctionLabData }) {
-  const est = d.establishedAssetPools ?? 0;
-  return (
-    <div className="lab-cohort-note">
-      <p className="lab-board-sub">
-        {usd(lab.activeVolumeThresholdUsd)}+/day volume · {usd(lab.liquidityThresholdUsd)}+ liquidity · n = {d.sampleSize} indexed pools launched {cohortWindow(lab)}
-      </p>
-      <SurvivalBars d={d} />
-      <div className="lab-caveat" aria-label="Caveats">
-        <p>
-          Indexed sample only: alive means {usd(lab.liquidityThresholdUsd)}+ liquidity and {usd(lab.activeVolumeThresholdUsd)}+ traded that day, on pools GeckoTerminal indexes. It describes this sample, not
-          the venue's economics.
-        </p>
-        {est > 0 && (
-          <p>
-            {est} of {d.sampleSize} sampled pools trade established assets and tokenized stocks (SOL, USDC, xStocks like TSLAx), not brand-new launches.
-          </p>
-        )}
-        {(d.dexId === 'pump-fun' || d.dexId === 'pumpswap') && <p>Pump.fun bonding-curve tokens below GeckoTerminal's activity floor are missing from this sample.</p>}
-      </div>
-    </div>
-  );
-}
-
-function DexActions({ lab, d, onDispatch }: { lab: ExtinctionLabData; d: DexSurvivalReport; onDispatch: () => void }) {
-  const { copied, failed, copy } = useCopy();
-  const save = useSave();
-  const key = `embed-${d.dexId}`;
-  return (
-    <footer className="dex-foot" role="group" aria-label="Share and download">
-      <span className="board-credit">
-        <Attribution variant="footer" /> ·{' '}
-        <a href="https://defillama.com/protocols/dexs/solana" target="_blank" rel="noopener noreferrer">
-          DeFiLlama
-        </a>
-      </span>
-      <span className="dex-foot-actions">
-        <button type="button" className="board-btn" onClick={() => save.run(() => exportExtinctionLabPng(lab))} disabled={save.state === 'busy'}>
-          <LabIcon d={ICONS.save} />
-          {saveLabel(save.state)}
-        </button>
-        <button type="button" className="board-btn" onClick={() => copy(key, embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} · Token Launchpads & DEXs · Origins`))}>
-          <LabIcon d={ICONS.embed} />
-          {copied === key ? 'Copied' : failed === key ? 'Copy blocked' : 'Copy Embed'}
-        </button>
-        <a className="board-btn" href="/api/survival.csv" download>
-          <LabIcon d={ICONS.csv} />
-          CSV
-        </a>
-        <button type="button" className="board-btn" onClick={onDispatch}>
-          <LabIcon d={ICONS.dispatch} />
-          Weekly Data Brief
-        </button>
-      </span>
-    </footer>
-  );
-}
 
 /** Four checkpoint columns on an absolute 0–100% scale, each with its ±95% margin band. */
 export function SurvivalBars({ d, tall = false }: { d: DexSurvivalReport; tall?: boolean }) {
@@ -892,112 +667,5 @@ export function SurvivalBars({ d, tall = false }: { d: DexSurvivalReport; tall?:
         );
       })}
     </svg>
-  );
-}
-
-const geckoTerminal = (address: string) => `https://www.geckoterminal.com/solana/pools/${address}`;
-
-/** Real pools as compact rows (no wide table, so nothing clips on a 390 px phone), highest 24h volume first. */
-function PoolList({ pools }: { pools: DexSurvivalReport['aliveExamples'] }) {
-  if (pools.length === 0) return <p className="lab-muted">No live pools in this sample.</p>;
-  return (
-    <ul className="lab-pool-rows">
-      <li className="lab-pool-row is-head" aria-hidden>
-        <span>Token</span>
-        <span>Liquidity</span>
-        <span>24h vol</span>
-        <span>Days</span>
-      </li>
-      {pools.map((p) => (
-        <li key={p.address} className="lab-pool-row">
-          <span className="lab-pool-token">
-            <a href={geckoTerminal(p.address)} target="_blank" rel="noopener noreferrer" title={`${p.name} on GeckoTerminal`}>
-              <span className="lab-ticker">{formatTicker(p.baseSymbol) || '—'}</span>
-              <ExternalLinkIcon className="lab-pool-ext" />
-            </a>
-            <small>{fmtDateStr(p.createdAt.slice(0, 10))}</small>
-          </span>
-          <span>{fmtCompactUsd(p.liquidityUsd)}</span>
-          <span>{fmtCompactUsd(p.volume24hUsd)}</span>
-          <span aria-label={`${p.activeDays} days traded`}>{p.activeDays}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** All five venues' economics side by side: protocol volume and fees, their ratio, and top-20 buy share. Rows walk there. */
-function CompareMatrix({ lab, ranked, active, onPick }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void }) {
-  const cols = (d: DexSurvivalReport): Array<[string, string]> => {
-    const u = d.usage24h;
-    const fees = dexFees24h(d);
-    const rate = dexFeeRate(d);
-    return [
-      ['24h Vol', u ? fmtUsdShort(dexVolume24h(d)) : '—'],
-      ['30d Vol', u?.protocolVolume30dUsd !== undefined ? fmtUsdShort(u.protocolVolume30dUsd) : '—'],
-      ['24h Fees', fees === null ? '—' : fmtUsdShort(fees, 2)],
-      ['30d Fees', u?.protocolFees30dUsd !== undefined ? fmtUsdShort(u.protocolFees30dUsd) : '—'],
-      ['Fee Rate', rate === null ? '—' : fmtFeeRate(rate)],
-      ['Top-20 Buys', u ? `${Math.round(u.buySharePct)}%` : '—'],
-    ];
-  };
-  const KEY = 'Fee Rate';
-  const heads = ranked[0] ? cols(ranked[0]).map(([k]) => k) : [];
-  return (
-    <>
-      <div className="lab-matrix-wrap">
-        <table className="lab-matrix">
-          <thead>
-            <tr>
-              <th scope="col">DEX</th>
-              {heads.map((k) => (
-                <th key={k} scope="col" className="num">
-                  {k}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {ranked.map((d, i) => (
-              <tr key={d.dexId} className={d.dexId === active ? 'is-here' : undefined}>
-                <th scope="row">
-                  <button type="button" className="lab-matrix-name" onClick={() => onPick(i)} style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}>
-                    {i + 1}. {d.name}
-                    <small>{d.habitatTag}</small>
-                  </button>
-                </th>
-                {cols(d).map(([k, v]) => (
-                  <td key={k} className={k === KEY ? 'num is-key' : 'num'}>
-                    {v}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ol className="lab-matrix-cards" aria-label="All five DEXs">
-        {ranked.map((d, i) => (
-          <li key={d.dexId} className={d.dexId === active ? 'is-here' : undefined} style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}>
-            <button type="button" className="lab-matrix-name" onClick={() => onPick(i)}>
-              {i + 1}. {d.name}
-              <small>{d.habitatTag}</small>
-            </button>
-            <dl className="lab-matrix-card-row is-three">
-              {cols(d).map(([k, v]) => (
-                <div key={k} className={k === KEY ? 'is-key' : undefined}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </li>
-        ))}
-      </ol>
-      <p className="lab-footnote">
-        Ordered by 24h volume. Volume and fees are protocol-wide (DeFiLlama, all pools); fee rate = 24h fees ÷ 24h volume; buys are CoinGecko's top-20 pools. Updated{' '}
-        {new Date(lab.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC.
-      </p>
-    </>
   );
 }

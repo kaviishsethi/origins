@@ -120,6 +120,8 @@ export const pumpPairName = (e: DexEconomics): string => e.pump.map((d) => d.nam
  * Pump.fun + PumpSwap fee engine against the other venues. Falls back to total volume.
  */
 export function economicsHeadline(lab: ExtinctionLabData): string {
+  // The server's one 30-day sentence is the finding everywhere (world, board, brief and CSV agree).
+  if (lab.economicsHeadline) return lab.economicsHeadline;
   const e = dexEconomics(lab);
   if (e.pumpFees24hUsd && e.otherFees24hUsd && e.others.length && e.otherVolume24hUsd > 0 && e.protocolWide) {
     const month = e.pumpFees30dUsd ? ` (${fmtUsdShort(e.pumpFees30dUsd)} over 30 days)` : '';
@@ -328,4 +330,78 @@ export function rwaHeadline(rwa: RwaBiomeData): string {
 /** The Solana RWA with the most onchain holders. */
 export function topHolder(rwa: RwaBiomeData): SolanaRwaAsset | null {
   return [...rwa.solanaAssets].filter((a) => a.holdersCount !== null).sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))[0] ?? null;
+}
+
+// --- Biome-1B: 30-day venue economics, one formatter per fact ---------------------------------------
+
+export type DexWindow = '24h' | '7d' | '30d';
+
+/** A venue's protocol-wide volume and fees over a window (DeFiLlama); null when unmeasured. */
+export function dexWindow(d: DexSurvivalReport, w: DexWindow): { vol: number | null; fees: number | null } {
+  const u = d.usage24h;
+  if (!u) return { vol: null, fees: null };
+  if (w === '24h') return { vol: u.protocolVolume24hUsd ?? null, fees: u.protocolFees24hUsd ?? null };
+  if (w === '7d') return { vol: u.protocolVolume7dUsd ?? null, fees: u.protocolFees7dUsd ?? null };
+  return { vol: u.protocolVolume30dUsd ?? null, fees: u.protocolFees30dUsd ?? null };
+}
+
+/** fees ÷ volume over the window, in percent. */
+export function windowFeeRate(d: DexSurvivalReport, w: DexWindow): number | null {
+  const { vol, fees } = dexWindow(d, w);
+  return vol && fees !== null ? (fees / vol) * 100 : null;
+}
+
+/** The venue's share of the five venues' fees over the window, in percent. */
+export function windowFeeShare(d: DexSurvivalReport, lab: ExtinctionLabData, w: DexWindow): number | null {
+  const all = lab.dexes.map((x) => dexWindow(x, w).fees);
+  const mine = dexWindow(d, w).fees;
+  if (mine === null || all.some((f) => f === null)) return null;
+  const total = all.reduce<number>((s, f) => s + (f ?? 0), 0);
+  return total > 0 ? (mine / total) * 100 : null;
+}
+
+/** Ranked by 30-day protocol volume (stable, unlike a single day), falling back to 24 h volume. */
+export function rankBy30d(lab: ExtinctionLabData): DexSurvivalReport[] {
+  const v = (d: DexSurvivalReport) => d.usage24h?.protocolVolume30dUsd ?? dexVolume24h(d) * 30;
+  return [...lab.dexes].sort((a, b) => v(b) - v(a) || b.day30RatePct - a.day30RatePct);
+}
+
+/** Axis money: '$0', '$1B', '$1.5B', '$200M' (no trailing '.0'). */
+export function fmtUsdAxis(n: number): string {
+  if (n === 0) return '$0';
+  const s = fmtUsdShort(n, 1);
+  return s.endsWith('.0') || /\.0[KMBT]$/.test(s) ? s.replace('.0', '') : s;
+}
+
+/** A signed change with a true minus; |Δ| under 0.05% is a neutral '0.0%' with no sign or color. */
+export function fmtDelta(pct: number | null | undefined, digits = 1): { text: string; tone: 'up' | 'down' | null } {
+  if (pct === null || pct === undefined || !Number.isFinite(pct)) return { text: '—', tone: null };
+  if (Math.abs(pct) < 0.05) return { text: `${(0).toFixed(digits)}%`, tone: null };
+  return { text: fmtSignedPct(pct, digits), tone: pct < 0 ? 'down' : 'up' };
+}
+
+/** A price at any magnitude: '$151.84', '$1.00', '$0.00000992'. */
+export function fmtPrice(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n) || n <= 0) return '—';
+  if (n >= 1000) return `$${Math.round(n).toLocaleString('en-US')}`;
+  if (n >= 1) return `$${n.toFixed(2)}`;
+  return `$${Number(n.toPrecision(3))}`;
+}
+
+/** Missing or zero volume reads '—', never '$0.00'. */
+export const fmtVolume = (n: number | null | undefined): string => (n ? fmtUsdShort(n) : '—');
+
+/** 'Tue 1 Dec 2026' for an epoch-ms day. */
+export const fmtDay = (ts: number): string => new Date(ts).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** Epoch ms of a 'YYYY-MM-DD' UTC day. */
+export const dayTs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
+
+/** Analyst copy prints dates as '18 Oct 2026', never ISO. */
+export const humanDates = (s: string): string => s.replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (m) => fmtDateStr(m));
+
+/** 'HH:MM UTC' of an ISO timestamp. */
+export function fmtUtcTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC` : '';
 }

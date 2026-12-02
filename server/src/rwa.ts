@@ -13,8 +13,10 @@ import { DiskCache } from './cache.ts';
 import { aggregateDexUsage, csvField } from './extinction.ts';
 import type { RawUsagePool } from './extinction.ts';
 import { getSolanaRwaProtocols } from './defillama.ts';
+import { fetchSolanaRwaRegistry, mergeRegistryWithCoinGeckoCatalog, REGISTRY_CATALOG_NOTE } from './tokensXyz.ts';
 import { getSolanaPlatforms } from './world.ts';
 import type {
+  GoldHistoryPoint,
   OffHoursAsset,
   OffHoursPoint,
   RwaBiomeData,
@@ -34,7 +36,13 @@ const CHART_TTL_MS = 60 * 60_000;
 const ONCHAIN_TTL_MS = 30 * 60_000;
 const GOLD_TTL_MS = 6 * 60 * 60_000;
 const ISSUERS_TTL_MS = 24 * 60 * 60_000;
-const RWA_KEY = 'origins:rwa:v4';
+const RWA_KEY = 'origins:rwa:v6';
+const POOL_VOLUME_TTL_MS = 60 * 60_000;
+const SUPPLY_TTL_MS = 60 * 60_000;
+/** CoinGecko onchain `tokens/multi` takes at most 30 addresses per call. */
+const MULTI_MAX = 30;
+const GOLD_DAYS = 365;
+const GOLD_WINDOW_DAYS = 90;
 const SPOT_TTL_MS = 15 * 60_000;
 
 const OFF_HOURS_ASSETS = 5;
@@ -251,15 +259,25 @@ export function tradfiScaleItem(b: TradFiBenchmark, tokenizedUsd: number, tradfi
   };
 }
 
-/** Every benchmark whose category has a market cap; gold is valued at `goldPriceUsd` per troy ounce. */
-export function buildTradfiScale(categories: RawCategoryRow[], goldPriceUsd: number | null): TradFiScaleItem[] {
+/**
+ * Every benchmark whose category has a market cap; gold is valued at `goldPriceUsd` per troy ounce. When
+ * `gold` (the latest /rwas/gold daily close) is given, tokenized gold's size and volume come from it instead
+ * of the category, so the scale bar and the gold chart quote one value.
+ */
+export function buildTradfiScale(
+  categories: RawCategoryRow[],
+  goldPriceUsd: number | null,
+  gold?: { marketCapUsd: number; volume24hUsd?: number | null } | null,
+): TradFiScaleItem[] {
   const byId = new Map(categories.map((c) => [c.id, c]));
   return TRADFI_BENCHMARKS.flatMap((b) => {
     const row = byId.get(b.coingeckoCategoryId);
-    const mcap = row?.market_cap;
+    const fromGold = b.id === 'gold' && gold && positive(gold.marketCapUsd);
+    const mcap = fromGold ? gold.marketCapUsd : row?.market_cap;
+    const volume = fromGold ? gold.volume24hUsd : row?.volume_24h;
     const tradfi = b.tradfiUsd ?? (goldPriceUsd ? GOLD_ABOVE_GROUND_TONNES * TROY_OZ_PER_TONNE * goldPriceUsd : 0);
     if (!positive(mcap) || tradfi <= 0) return [];
-    return [tradfiScaleItem(b, mcap, tradfi, row?.volume_24h)];
+    return [tradfiScaleItem(b, mcap, tradfi, volume)];
   });
 }
 
@@ -376,6 +394,111 @@ export function dailyLast(series: Array<[number, number]>): { date: string; mark
     .map(([date, [, v]]) => ({ date, marketCapUsd: Math.round(v) }));
 }
 
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The trading day a CoinGecko daily sample closes: a point stamped exactly 00:00 UTC is the previous UTC
+ * day's close (CoinGecko's daily contract); any other stamp is an intraday value of its own day.
+ */
+export function closeDateOf(tsMs: number): string {
+  const day = tsMs % DAY_MS === 0 ? tsMs - DAY_MS : tsMs;
+  return new Date(day).toISOString().slice(0, 10);
+}
+
+/** The last sample per close date (see closeDateOf), oldest first. */
+function lastByCloseDate(series: Array<[number, number]> | undefined): Map<string, number> {
+  const byDay = new Map<string, [number, number]>();
+  for (const pt of series ?? []) {
+    const [ts, v] = pt ?? [];
+    if (!Number.isFinite(ts) || !positive(v)) continue;
+    const date = closeDateOf(ts);
+    const prev = byDay.get(date);
+    if (!prev || ts >= prev[0]) byDay.set(date, [ts, v]);
+  }
+  return new Map([...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, [, v]]) => [d, v]));
+}
+
+export interface RawGoldChart {
+  tokenized_prices?: Array<[number, number]>;
+  tokenized_market_caps?: Array<[number, number]>;
+  tokenized_total_volumes?: Array<[number, number]>;
+}
+
+export interface GoldSeries {
+  history: GoldHistoryPoint[];
+  /** Latest tokenized gold price per troy ounce. */
+  priceUsd: number | null;
+  /** Volume on the latest close date (the same day as the last history point). */
+  volume24hUsd: number | null;
+}
+
+/**
+ * `/rwas/gold/market_chart` → daily closes dated by the day they close, with price and implied troy ounces
+ * where the price series has the same day. Market cap is the spine: a day without it is not a point.
+ */
+export function parseGoldChart(body: RawGoldChart | null | undefined, maxDays = GOLD_DAYS): GoldSeries {
+  const caps = lastByCloseDate(body?.tokenized_market_caps);
+  const prices = lastByCloseDate(body?.tokenized_prices);
+  const volumes = lastByCloseDate(body?.tokenized_total_volumes);
+  const history: GoldHistoryPoint[] = [...caps.entries()].slice(-maxDays).map(([date, cap]) => {
+    const price = prices.get(date);
+    return {
+      date,
+      marketCapUsd: Math.round(cap),
+      ...(price ? { priceUsd: round2(price), impliedSupplyOz: Math.round(cap / price) } : {}),
+    };
+  });
+  const lastPrice = [...prices.values()].at(-1);
+  const lastDate = history.at(-1)?.date;
+  const lastVolume = lastDate ? volumes.get(lastDate) : undefined;
+  return { history, priceUsd: lastPrice ?? null, volume24hUsd: lastVolume ? Math.round(lastVolume) : null };
+}
+
+/**
+ * Hourly onchain volume of a tokenized stock's top Solana pool ([tsSec, volumeUsd] candles), set beside its
+ * price points: each point gets the candle of the UTC hour containing it, and the 7-day volume is split by
+ * whether the NYSE was open at each candle's midpoint (the same midpoint rule as the price returns).
+ * Unchanged without candles.
+ */
+export function withHourlyVolume(asset: OffHoursAsset, candles: Array<[number, number]> | null | undefined): OffHoursAsset {
+  const clean = (candles ?? []).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v) && v >= 0);
+  if (clean.length === 0) return asset;
+  const byHour = new Map<number, number>();
+  let total = 0;
+  let closed = 0;
+  for (const [tsSec, v] of clean) {
+    const hour = Math.floor((tsSec * 1000) / HOUR_MS);
+    if (byHour.has(hour)) continue; // one candle per hour
+    byHour.set(hour, v);
+    total += v;
+    if (!isNyseOpen(hour * HOUR_MS + HOUR_MS / 2)) closed += v;
+  }
+  return {
+    ...asset,
+    hourlyPoints: asset.hourlyPoints.map((p) => {
+      const v = byHour.get(Math.floor(p.ts / HOUR_MS));
+      return v === undefined ? p : { ...p, volumeUsd: Math.round(v) };
+    }),
+    totalVolume7dUsd: Math.round(total),
+    ...(total > 0 ? { offHoursVolumeSharePct: round1((closed / total) * 100) } : {}),
+  };
+}
+
+/** The address of the pool with the most 24 h volume, or null. */
+export function topPoolAddress(pools: RawUsagePool[]): string | null {
+  let best: string | null = null;
+  let bestVolume = -1;
+  for (const p of pools) {
+    const address = p.attributes?.address;
+    const v = Number(p.attributes?.volume_usd?.h24) || 0;
+    if (address && v > bestVolume) {
+      bestVolume = v;
+      best = address;
+    }
+  }
+  return best;
+}
+
 /** Holders and 24 h DEX activity for one mint. */
 export function solanaAssetStats(
   info: RawTokenInfo | null,
@@ -433,7 +556,7 @@ export function rwaHeadline(scale: TradFiScaleItem[], offHours: OffHoursAsset[])
   return 'Real-world asset data is unavailable right now.';
 }
 
-export const RWA_METHOD =
+const RWA_BASE_METHOD =
   'Scale: CoinGecko category market caps against cited TradFi benchmarks (gold valued at the live tokenized gold price). ' +
   'While Wall Street sleeps: CoinGecko hourly prices for the most liquid xStocks over 7 days (an aggregate price across venues), ' +
   'each hourly return tagged by whether the NYSE regular session (09:30–16:00 ET, weekdays, holidays and early closes excluded) was open at the hour’s midpoint; ' +
@@ -441,11 +564,22 @@ export const RWA_METHOD =
   'Turnover: CoinGecko category 24 h volume ÷ category market cap. ' +
   'Adoption: holders from CoinGecko onchain token info; 24 h traders and swaps summed across each mint’s top Solana pools (pool-level, not distinct wallets). ' +
   'Solana RWA protocols: DeFiLlama TVL on Solana for protocols in its RWA category. ' +
-  'Market caps are CoinGecko’s all-chain figures.';
+  'Gold: CoinGecko’s tokenized gold RWA series, one daily close per trading day (the 00:00 UTC point is the previous day’s close); its latest close is also the gold scale value. ' +
+  'Onchain volume: hourly candles of each xStock’s top Solana pool (by 24 h volume), split by NYSE session at the candle midpoint. ';
+
+export const RWA_METHOD = RWA_BASE_METHOD +
+  'Catalog market caps are the Solana SPL mint supply × CoinGecko price where CoinGecko onchain reports the mint supply, otherwise CoinGecko’s all-chain figure (tagged per token).';
+
+const REGISTRY_RWA_METHOD = RWA_BASE_METHOD +
+  'Catalog market caps use RWA.xyz or Allium Solana values from the Solana Foundation Asset Registry when available, with CoinGecko and registry market cap fallbacks tagged by scope.';
 
 // --- CSV (long format: one metric per row) ---
 
 export const RWA_CSV_HEADER = ['section', 'asset_id', 'symbol', 'metric', 'value', 'unit', 'source', 'generated_at'] as const;
+
+/** Tokenized gold comes from the /rwas/gold series whenever the payload has it (see buildTradfiScale). */
+const scaleSource = (rwa: RwaBiomeData, s: TradFiScaleItem): string =>
+  s.id === 'gold' && (rwa.goldHistory365d?.length ?? 0) > 0 ? 'CoinGecko RWA gold (latest daily close)' : `CoinGecko category ${s.coingeckoCategoryId}`;
 
 export function formatRwaCsv(rwa: RwaBiomeData): string {
   const rows: Array<Array<string | number>> = [[...RWA_CSV_HEADER]];
@@ -454,7 +588,7 @@ export function formatRwaCsv(rwa: RwaBiomeData): string {
     rows.push([section, id, symbol, metric, value, unit, source, rwa.generatedAt]);
   };
   for (const s of rwa.tradfiScale) {
-    add('tradfi_scale', s.id, '', 'tokenized_usd', s.tokenizedUsd, 'usd', `CoinGecko category ${s.coingeckoCategoryId}`);
+    add('tradfi_scale', s.id, '', 'tokenized_usd', s.tokenizedUsd, 'usd', scaleSource(rwa, s));
     add('tradfi_scale', s.id, '', 'tradfi_usd', s.tradfiUsd, 'usd', s.sourceCitation);
     add('tradfi_scale', s.id, '', 'share_pct', fmtSharePct(s.sharePct).slice(0, -1), 'pct');
     add('tradfi_scale', s.id, '', 'headroom_multiple', s.headroomMultiple, 'x');
@@ -477,10 +611,30 @@ export function formatRwaCsv(rwa: RwaBiomeData): string {
     add('solana_adoption', a.coinId, a.symbol, 'dex_volume_24h_usd', a.dexVolume24hUsd, 'usd');
     add('solana_adoption', a.coinId, a.symbol, 'dex_liquidity_usd', a.dexLiquidityUsd, 'usd');
   }
-  for (const g of rwa.goldHistory90d) add('gold_history', 'gold', 'XAU', `market_cap_usd:${g.date}`, g.marketCapUsd, 'usd');
+  for (const g of rwa.goldHistory365d ?? rwa.goldHistory90d) {
+    add('gold_history', 'gold', 'XAU', `market_cap_usd:${g.date}`, g.marketCapUsd, 'usd');
+    if (g.priceUsd !== undefined) add('gold_history', 'gold', 'XAU', `price_usd:${g.date}`, g.priceUsd, 'usd');
+    if (g.impliedSupplyOz !== undefined) add('gold_history', 'gold', 'XAU', `implied_supply_oz:${g.date}`, g.impliedSupplyOz, 'troy_oz');
+  }
+  for (const a of rwa.offHours) {
+    if (a.totalVolume7dUsd !== undefined) add('off_hours', a.coinId, a.symbol, 'top_pool_volume_7d_usd', a.totalVolume7dUsd, 'usd', 'CoinGecko onchain');
+    if (a.offHoursVolumeSharePct !== undefined) add('off_hours', a.coinId, a.symbol, 'off_hours_volume_share_pct', a.offHoursVolumeSharePct, 'pct', 'CoinGecko onchain');
+  }
+  const registryCatalog = rwa.solanaCatalog?.note === REGISTRY_CATALOG_NOTE;
+  const solanaCatalogSource = registryCatalog
+    ? 'Solana Foundation Asset Registry and CoinGecko'
+    : 'CoinGecko onchain mint supply × CoinGecko price';
+  for (const i of rwa.solanaCatalog?.items ?? []) {
+    const solana = i.marketCapScope === 'solana';
+    const source = solana || registryCatalog ? solanaCatalogSource : 'CoinGecko';
+    add('solana_catalog', i.id, i.symbol, solana ? 'solana_market_cap_usd' : 'global_market_cap_usd', i.marketCapUsd, 'usd', source);
+  }
+  if (rwa.solanaCatalog?.solanaMarketCapTotalUsd !== undefined) {
+    add('solana_catalog', 'all', '', 'solana_market_cap_total_usd', rwa.solanaCatalog.solanaMarketCapTotalUsd, 'usd', solanaCatalogSource);
+  }
   for (const s of rwa.tradfiScale) {
     if (s.volume24hUsd === undefined) continue;
-    add('tradfi_scale', s.id, '', 'volume_24h_usd', s.volume24hUsd, 'usd', `CoinGecko category ${s.coingeckoCategoryId}`);
+    add('tradfi_scale', s.id, '', 'volume_24h_usd', s.volume24hUsd, 'usd', scaleSource(rwa, s));
     add('tradfi_scale', s.id, '', 'daily_turnover_pct', s.dailyTurnoverPct ?? null, 'pct');
   }
   for (const p of rwa.solanaProtocols ?? []) {
@@ -519,47 +673,131 @@ export const SOLANA_CATALOG_CATEGORIES: ReadonlyArray<{ category: string; bucket
 const BUCKET_PRIORITY: readonly SolanaRwaBucket[] = ['treasuries', 'gold', 'stocks', 'credit-funds'];
 export const SOLANA_CATALOG_MAX_ITEMS = 60;
 export const SOLANA_CATALOG_NOTE =
-  'CoinGecko tokens with a live Solana SPL contract. Multi-chain assets (BUIDL, USDY, PAXG) report global market cap.';
+  'CoinGecko tokens with a live Solana SPL contract. Market cap is the Solana mint supply × price where CoinGecko onchain reports that supply; tokens tagged global show CoinGecko’s all-chain market cap.';
+/**
+ * A Solana-only value cannot exceed the all-chain one: above this multiple (price-timing slack) the mint's
+ * total supply includes unissued or treasury tokens, so the figure is ambiguous and the token stays global.
+ */
+export const MAX_SOLANA_TO_GLOBAL = 1.05;
+
+/** One SPL mint from CoinGecko onchain `tokens/multi`, reduced. */
+export interface SolanaMintStats {
+  /** Mint supply in whole tokens (normalized_total_supply, or total_supply / 10^decimals). */
+  supply: number;
+  /** Liquidity and 24 h volume across the mint's Solana pools. */
+  reserveUsd: number;
+  volume24hUsd: number;
+}
+
+export interface RawMultiToken {
+  attributes?: {
+    address?: string;
+    decimals?: number | null;
+    total_supply?: string | null;
+    normalized_total_supply?: string | null;
+    total_reserve_in_usd?: string | null;
+    volume_usd?: { h24?: string | null } | null;
+  };
+}
+
+/** `tokens/multi` rows → stats by mint. A row without a positive supply is left out (it stays global). */
+export function parseMultiTokens(rows: RawMultiToken[] | null | undefined): Record<string, SolanaMintStats> {
+  const out: Record<string, SolanaMintStats> = {};
+  for (const r of rows ?? []) {
+    const a = r?.attributes;
+    if (!a?.address) continue;
+    const normalized = Number(a.normalized_total_supply);
+    const raw = Number(a.total_supply);
+    const decimals = Number(a.decimals);
+    const supply = positive(normalized)
+      ? normalized
+      : positive(raw) && Number.isInteger(decimals) && decimals >= 0
+        ? raw / 10 ** decimals
+        : 0;
+    if (!positive(supply)) continue;
+    const reserve = Number(a.total_reserve_in_usd);
+    const volume = Number(a.volume_usd?.h24);
+    out[a.address] = { supply, reserveUsd: positive(reserve) ? Math.round(reserve) : 0, volume24hUsd: positive(volume) ? Math.round(volume) : 0 };
+  }
+  return out;
+}
 
 /**
  * Intersect the RWA category lists with CoinGecko's Solana contract index, dedupe by coin id (treasuries,
  * then gold, then stocks, then credit/funds), count every match and keep the largest 60 for the UI.
  */
-export function buildSolanaRwaCatalog(
+/** The catalog's coins as (id, mint) pairs, deduped in bucket priority order: the mints to look up onchain. */
+function catalogEntries(
   sources: ReadonlyArray<{ bucket: SolanaRwaBucket; rows: readonly RawMarketCoin[] }>,
   solanaAddresses: Readonly<Record<string, string>>,
-): SolanaRwaCatalogSummary {
+): Array<{ coin: RawMarketCoin; bucket: SolanaRwaBucket; mint: string }> {
   const ordered = [...sources].sort((a, b) => BUCKET_PRIORITY.indexOf(a.bucket) - BUCKET_PRIORITY.indexOf(b.bucket));
-  const byId = new Map<string, SolanaRwaCatalogItem>();
+  const seen = new Set<string>();
+  const out: Array<{ coin: RawMarketCoin; bucket: SolanaRwaBucket; mint: string }> = [];
   for (const { bucket, rows } of ordered) {
     for (const coin of rows) {
       const id = coin.id;
       const mint = id ? solanaAddresses[id]?.trim() : '';
-      if (!id || !mint || byId.has(id)) continue;
-      const change = coin.price_change_percentage_24h;
-      byId.set(id, {
-        id,
-        symbol: upperSymbol(coin),
-        name: coin.name ?? id,
-        bucket,
-        mint,
-        priceUsd: positive(coin.current_price) ? coin.current_price : 0,
-        marketCapUsd: positive(coin.market_cap) ? Math.round(coin.market_cap) : 0,
-        volume24hUsd: positive(coin.total_volume) ? Math.round(coin.total_volume) : 0,
-        change24hPct: typeof change === 'number' && Number.isFinite(change) ? round2(change) : null,
-        geckoTerminalUrl: `https://www.geckoterminal.com/solana/tokens/${mint}`,
-      });
+      if (!id || !mint || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ coin, bucket, mint });
     }
   }
-  const all = [...byId.values()];
+  return out;
+}
+
+/** Every mint the catalog will list, deduped. */
+export function catalogMints(
+  sources: ReadonlyArray<{ bucket: SolanaRwaBucket; rows: readonly RawMarketCoin[] }>,
+  solanaAddresses: Readonly<Record<string, string>>,
+): string[] {
+  return [...new Set(catalogEntries(sources, solanaAddresses).map((e) => e.mint))];
+}
+
+export function buildSolanaRwaCatalog(
+  sources: ReadonlyArray<{ bucket: SolanaRwaBucket; rows: readonly RawMarketCoin[] }>,
+  solanaAddresses: Readonly<Record<string, string>>,
+  solanaMints: Readonly<Record<string, SolanaMintStats>> = {},
+  maxItems = SOLANA_CATALOG_MAX_ITEMS,
+): SolanaRwaCatalogSummary {
+  const all: SolanaRwaCatalogItem[] = catalogEntries(sources, solanaAddresses).map(({ coin, bucket, mint }) => {
+    const id = coin.id!;
+    const change = coin.price_change_percentage_24h;
+    const priceUsd = positive(coin.current_price) ? coin.current_price : 0;
+    const globalCap = positive(coin.market_cap) ? Math.round(coin.market_cap) : 0;
+    const onchain = solanaMints[mint];
+    const solanaCap = onchain && priceUsd > 0 ? Math.round(onchain.supply * priceUsd) : 0;
+    // Solana-scoped only when the mint supply is reported AND checks out against an all-chain figure: a mint
+    // with no global market cap (no circulating supply on CoinGecko) cannot be verified.
+    const solana = solanaCap > 0 && globalCap > 0 && solanaCap <= globalCap * MAX_SOLANA_TO_GLOBAL;
+    return {
+      id,
+      symbol: upperSymbol(coin),
+      name: coin.name ?? id,
+      bucket,
+      mint,
+      priceUsd,
+      marketCapUsd: solana ? solanaCap : globalCap,
+      volume24hUsd: positive(coin.total_volume) ? Math.round(coin.total_volume) : 0,
+      change24hPct: typeof change === 'number' && Number.isFinite(change) ? round2(change) : null,
+      geckoTerminalUrl: `https://www.geckoterminal.com/solana/tokens/${mint}`,
+      marketCapScope: solana ? 'solana' : 'global',
+      ...(solana ? { globalMarketCapUsd: globalCap } : {}),
+      ...(onchain ? { solanaPoolLiquidityUsd: onchain.reserveUsd, solanaVolume24hUsd: onchain.volume24hUsd } : {}),
+    };
+  });
   const count = (b: SolanaRwaBucket): number => all.filter((i) => i.bucket === b).length;
+  const scoped = all.filter((i) => i.marketCapScope === 'solana');
   return {
     totalCount: all.length,
     countsByBucket: { stocks: count('stocks'), treasuries: count('treasuries'), gold: count('gold'), creditFunds: count('credit-funds') },
     note: SOLANA_CATALOG_NOTE,
+    ...(scoped.length > 0
+      ? { solanaMarketCapTotalUsd: scoped.reduce((sum, i) => sum + i.marketCapUsd, 0), solanaScopedCount: scoped.length }
+      : {}),
     items: all
       .sort((a, b) => b.marketCapUsd - a.marketCapUsd || b.volume24hUsd - a.volume24hUsd)
-      .slice(0, SOLANA_CATALOG_MAX_ITEMS),
+      .slice(0, maxItems),
   };
 }
 
@@ -587,22 +825,58 @@ async function categoryCaps(cfg: CoinGeckoConfig): Promise<RawCategoryRow[]> {
   );
 }
 
-async function goldSeries(cfg: CoinGeckoConfig): Promise<{ history: { date: string; marketCapUsd: number }[]; priceUsd: number | null }> {
+async function goldSeries(cfg: CoinGeckoConfig): Promise<GoldSeries> {
   return rwaCache().getOrFetch(
-    'gold-chart:v1',
+    'gold-chart:v2',
     GOLD_TTL_MS,
+    async () => parseGoldChart(await cgGetUncached<RawGoldChart>(cfg, '/rwas/gold/market_chart', { vs_currency: 'usd', days: GOLD_DAYS })),
+    { allowStaleOnError: true },
+  );
+}
+
+/** Hourly [tsSec, volumeUsd] candles of one pool, last 168 hours, cached 1 h; null when unavailable. */
+async function poolHourlyVolume(cfg: CoinGeckoConfig, pool: string): Promise<Array<[number, number]> | null> {
+  return rwaCache().getOrFetch(
+    `pool-hourly:v1:${pool}`,
+    POOL_VOLUME_TTL_MS,
     async () => {
-      const body = await cgGetUncached<{ tokenized_prices?: Array<[number, number]>; tokenized_market_caps?: Array<[number, number]> }>(
+      const body = await cgGetOptional<{ data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } } }>(
         cfg,
-        '/rwas/gold/market_chart',
-        { vs_currency: 'usd', days: 90 },
+        `/onchain/networks/solana/pools/${pool}/ohlcv/hour`,
+        { aggregate: 1, limit: 168, currency: 'usd' },
+        POOL_VOLUME_TTL_MS,
       );
-      const prices = body.tokenized_prices ?? [];
-      const last = prices[prices.length - 1]?.[1];
-      return { history: dailyLast(body.tokenized_market_caps ?? []), priceUsd: Number.isFinite(last) && last > 0 ? last : null };
+      const list = body?.data?.attributes?.ohlcv_list;
+      return list ? list.map((row): [number, number] => [row[0], row[5]]) : null;
     },
     { allowStaleOnError: true },
   );
+}
+
+/** Solana mint supply and pool stats for every catalog mint, 30 per call, cached 1 h per batch. */
+async function solanaMintStats(cfg: CoinGeckoConfig, mints: string[]): Promise<Record<string, SolanaMintStats>> {
+  const sorted = [...mints].sort();
+  const batches: string[][] = [];
+  for (let i = 0; i < sorted.length; i += MULTI_MAX) batches.push(sorted.slice(i, i + MULTI_MAX));
+  const parts = await Promise.all(
+    batches.map((batch) =>
+      safe(
+        'solana mint supply',
+        () =>
+          rwaCache().getOrFetch(
+            `solana-mints:v1:${batch.join(',')}`,
+            SUPPLY_TTL_MS,
+            async () => {
+              const body = await cgGetUncached<{ data?: RawMultiToken[] }>(cfg, `/onchain/networks/solana/tokens/multi/${batch.join(',')}`);
+              return parseMultiTokens(body.data);
+            },
+            { allowStaleOnError: true },
+          ),
+        {},
+      ),
+    ),
+  );
+  return Object.assign({}, ...parts);
 }
 
 async function issuers(cfg: CoinGeckoConfig): Promise<{ total: number; featured: string[] }> {
@@ -667,16 +941,20 @@ async function hourlyPrices(cfg: CoinGeckoConfig, coinId: string): Promise<Array
   );
 }
 
-async function onchainStats(cfg: CoinGeckoConfig, mint: string): Promise<ReturnType<typeof solanaAssetStats>> {
+/** Holders and pool activity for one mint, plus its top pool's address, cached 30 min. */
+async function onchainStats(
+  cfg: CoinGeckoConfig,
+  mint: string,
+): Promise<{ stats: ReturnType<typeof solanaAssetStats>; topPool: string | null }> {
   return rwaCache().getOrFetch(
-    `onchain:v1:${mint}`,
+    `onchain:v2:${mint}`,
     ONCHAIN_TTL_MS,
     async () => {
       const [info, pools] = await Promise.all([
         cgGetOptional<RawTokenInfo>(cfg, `/onchain/networks/solana/tokens/${mint}/info`, {}, ONCHAIN_TTL_MS),
         cgGetOptional<{ data?: RawUsagePool[] }>(cfg, `/onchain/networks/solana/tokens/${mint}/pools`, { page: 1 }, ONCHAIN_TTL_MS),
       ]);
-      return solanaAssetStats(info, pools?.data ?? []);
+      return { stats: solanaAssetStats(info, pools?.data ?? []), topPool: topPoolAddress(pools?.data ?? []) };
     },
     { allowStaleOnError: true },
   );
@@ -696,9 +974,9 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
       rows: await safe(`catalog ${category}`, () => catalogRows(category, perPage), []),
     })),
   );
-  const [categories, gold, issuerInfo, xstocks, rwaCoins, platforms, treasuryRows, stockRows, solanaProtocols, referencePrice, catalogSources] = await Promise.all([
+  const [categories, gold, issuerInfo, xstocks, rwaCoins, platforms, treasuryRows, stockRows, solanaProtocols, referencePrice, catalogSources, registry] = await Promise.all([
     safe('categories', () => categoryCaps(cfg), []),
-    safe('gold chart', () => goldSeries(cfg), { history: [], priceUsd: null }),
+    safe('gold chart', (): Promise<GoldSeries> => goldSeries(cfg), { history: [], priceUsd: null, volume24hUsd: null }),
     safe('issuers', () => issuers(cfg), { total: 0, featured: [] }),
     safe('xstocks', () => catalogRows('xstocks-ecosystem', 100), []),
     safe('rwa coins', () => marketRows(cfg, { ids: SOLANA_RWA_CANDIDATES.join(','), order: 'market_cap_desc' }), []),
@@ -708,24 +986,42 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
     getSolanaRwaProtocols(),
     safe('spot reference', () => rwaReferencePrice(cfg, SPOT_REFERENCE.rwaId), null),
     catalogFetch,
+    fetchSolanaRwaRegistry().catch(() => {
+      console.warn('RWA Tokens.xyz registry unavailable');
+      return null;
+    }),
   ]);
 
-  const tradfiScale = buildTradfiScale(categories, gold.priceUsd);
+  // One gold value: the scale bar reads the chart's latest close whenever the chart is there.
+  const lastGold = gold.history.at(-1);
+  const tradfiScale = buildTradfiScale(categories, gold.priceUsd, lastGold ? { marketCapUsd: lastGold.marketCapUsd, volume24hUsd: gold.volume24hUsd } : null);
 
   // The most liquid tokenized stocks, by market cap: thin listings say nothing about price discovery.
   const stocks = xstocks.filter((c) => validCoin(c) && (c.total_volume ?? 0) >= MIN_STOCK_VOLUME_USD).slice(0, OFF_HOURS_ASSETS);
   const offHoursRaw = await Promise.all(
     stocks.map(async (coin): Promise<OffHoursAsset | null> => {
-      const prices = await safe(`chart ${coin.id}`, () => hourlyPrices(cfg, coin.id!), []);
+      const mint = platforms.addresses[coin.id!];
+      const [prices, candles] = await Promise.all([
+        safe(`chart ${coin.id}`, () => hourlyPrices(cfg, coin.id!), []),
+        mint
+          ? safe(`pool volume ${coin.id}`, async () => {
+              const { topPool } = await onchainStats(cfg, mint);
+              return topPool ? poolHourlyVolume(cfg, topPool) : null;
+            }, null)
+          : Promise.resolve(null),
+      ]);
       if (prices.length < 24) return null;
-      return {
-        coinId: coin.id!,
-        symbol: upperSymbol(coin),
-        name: coin.name ?? coin.id!,
-        priceUsd: coin.current_price!,
-        marketCapUsd: Math.round(coin.market_cap!),
-        ...offHoursStats(prices),
-      };
+      return withHourlyVolume(
+        {
+          coinId: coin.id!,
+          symbol: upperSymbol(coin),
+          name: coin.name ?? coin.id!,
+          priceUsd: coin.current_price!,
+          marketCapUsd: Math.round(coin.market_cap!),
+          ...offHoursStats(prices),
+        },
+        candles,
+      );
     }),
   );
   const offHours = offHoursRaw.filter((a): a is OffHoursAsset => a !== null);
@@ -746,7 +1042,7 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
     await Promise.all(
       adoptionCoins.map(async ({ coin, kind }): Promise<SolanaRwaAsset | null> => {
         const mint = platforms.addresses[coin.id!];
-        const stats = await safe(`onchain ${coin.id}`, () => onchainStats(cfg, mint), null);
+        const stats = (await safe(`onchain ${coin.id}`, () => onchainStats(cfg, mint), null))?.stats;
         if (!stats) return null;
         return { coinId: coin.id!, symbol: upperSymbol(coin), name: coin.name ?? coin.id!, mint, kind, marketCapUsd: Math.round(coin.market_cap!), ...stats };
       }),
@@ -757,24 +1053,29 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
     ...measured.filter((a) => a.kind === 'rwa' && a.poolsSampled > 0).slice(0, RWA_ASSETS),
   ];
 
-  if (tradfiScale.length === 0 && offHours.length === 0 && solanaAssets.length === 0) {
+  const hasRegistry = Boolean(registry?.items.length);
+  if (!hasRegistry && tradfiScale.length === 0 && offHours.length === 0 && solanaAssets.length === 0) {
     throw new Error('Real-world asset data is unavailable right now.');
   }
 
   const stablecoinCompliance = buildStablecoinCompliance(categories);
   const topProducts = [...productLeaders(treasuryRows, 'treasuries'), ...productLeaders(stockRows, 'stocks')];
-  const solanaCatalog = buildSolanaRwaCatalog([...catalogSources, { bucket: 'stocks', rows: xstocks }], platforms.addresses);
+  const catalogInput = [...catalogSources, { bucket: 'stocks' as const, rows: xstocks }];
+  const mintStats = await solanaMintStats(cfg, catalogMints(catalogInput, platforms.addresses));
+  const cgCatalog = buildSolanaRwaCatalog(catalogInput, platforms.addresses, mintStats, hasRegistry ? Infinity : SOLANA_CATALOG_MAX_ITEMS);
+  const solanaCatalog = registry?.items.length ? mergeRegistryWithCoinGeckoCatalog(registry.items, cgCatalog) : cgCatalog;
   const nvdax = [...xstocks, ...stockRows].find((c) => c.id === SPOT_REFERENCE.coinId);
   const spread = spotSpread(SPOT_REFERENCE.symbol, SPOT_REFERENCE.referenceName, referencePrice, nvdax?.current_price);
 
   return {
     generatedAt: new Date().toISOString(),
-    method: RWA_METHOD,
+    method: hasRegistry ? REGISTRY_RWA_METHOD : RWA_METHOD,
     headlineFinding: rwaHeadline(tradfiScale, offHours),
     tradfiScale,
     offHours,
     solanaAssets,
-    goldHistory90d: gold.history,
+    goldHistory90d: gold.history.slice(-GOLD_WINDOW_DAYS),
+    ...(gold.history.length > 0 ? { goldHistory365d: gold.history } : {}),
     totalTrackedIssuers: issuerInfo.total,
     featuredIssuers: issuerInfo.featured,
     ...(stablecoinCompliance ? { stablecoinCompliance } : {}),
@@ -789,5 +1090,6 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
 
 /** The First Cities biome, cached 1 h (each part keeps its own cache underneath). */
 export async function getRwaData(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
-  return rwaCache().getOrFetch(RWA_KEY, RWA_TTL_MS, () => buildRwa(cfg), { allowStaleOnError: true });
+  const key = process.env.TOKENS_XYZ_API_KEY?.trim() ? RWA_KEY : `${RWA_KEY}:coingecko`;
+  return rwaCache().getOrFetch(key, RWA_TTL_MS, () => buildRwa(cfg), { allowStaleOnError: true });
 }

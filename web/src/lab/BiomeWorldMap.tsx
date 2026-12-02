@@ -7,14 +7,14 @@
 // Entering one hands the shell the island's screen position so the camera can dive into it.
 
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { DexId, ExtinctionLabData, FieldDispatchData, RwaBiomeData } from '../../../shared/types.ts';
+import type { ExtinctionLabData, FieldDispatchData, RwaBiomeData } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, RiggedGecko } from '../anim/index.ts';
 import { ATMOSPHERE_DEFS, createRng, filmFinish, plume, wisp } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE, PALETTES } from '../world/palettes.ts';
 import { buildTowers, delay } from './BiomeBackdrop.tsx';
 import type { BiomeId } from './biomes.ts';
-import { dexEconomics, fmtShare, fmtUsdShort, pumpPairName, topHolder } from './labData.ts';
+import { dexEconomics, fmtShare, fmtUsdShort } from './labData.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import { ArrowRightIcon } from './LabIcon.tsx';
 import { GroupedTowerRow, useElementSize } from './worldKit.tsx';
@@ -24,9 +24,6 @@ const f1 = (n: number) => n.toFixed(1);
 export type Territory = BiomeId | 'outpost';
 
 const TERRITORIES = ['launchpads', 'rwa', 'outpost'] as const satisfies readonly Territory[];
-/** The five venues, in the order the West Island card names them. */
-const VENUE_IDS: readonly DexId[] = ['pump-fun', 'pumpswap', 'raydium', 'meteora', 'orca'];
-const VENUES = ['Pump.fun', 'PumpSwap', 'Raydium', 'Meteora', 'Orca'];
 /** Minimum clear space between stacked plaques on a phone. */
 const PLAQUE_GAP = 16;
 
@@ -98,16 +95,20 @@ export function BiomeWorldMap({
   // phones they stack in one column: measure them, then push each one down until it clears the one
   // above by PLAQUE_GAP, and keep the last one inside the screen.
   const plaqueRefs = useRef<Partial<Record<Territory, HTMLButtonElement | null>>>({});
-  const [heights, setHeights] = useState<Partial<Record<Territory, number>>>({});
+  const [sizes, setSizes] = useState<Partial<Record<Territory, [number, number]>>>({});
   useLayoutEffect(() => {
-    const next: Partial<Record<Territory, number>> = {};
-    for (const t of TERRITORIES) next[t] = plaqueRefs.current[t]?.offsetHeight ?? 0;
-    setHeights((prev) => (TERRITORIES.every((t) => prev[t] === next[t]) ? prev : next));
+    const next: Partial<Record<Territory, [number, number]>> = {};
+    for (const t of TERRITORIES) next[t] = [plaqueRefs.current[t]?.offsetWidth ?? 0, plaqueRefs.current[t]?.offsetHeight ?? 0];
+    setSizes((prev) => (TERRITORIES.every((t) => prev[t]?.[0] === next[t]?.[0] && prev[t]?.[1] === next[t]?.[1]) ? prev : next));
   }, [w, h, plaques]);
+  const heights: Partial<Record<Territory, number>> = Object.fromEntries(TERRITORIES.map((t) => [t, sizes[t]?.[1] ?? 0]));
+  const lefts: Partial<Record<Territory, number>> = {};
   const tops: Partial<Record<Territory, number>> = {};
   if (a) {
     let floor = -Infinity;
     for (const t of TERRITORIES) {
+      const [x] = a[t];
+      lefts[t] = t === 'outpost' && a.portrait ? Math.min(w - 126, x + a.r * 0.5 + 112) : Math.max(150, Math.min(w - 150, x));
       const below = t === 'outpost' ? (a.portrait ? -a.r * 0.55 : a.r * 0.32) : a.r * (a.portrait ? 0.72 : 0.78);
       let top = a[t][1] + below;
       if (a.portrait) {
@@ -116,6 +117,20 @@ export function BiomeWorldMap({
         floor = top + (heights[t] ?? 0);
       }
       tops[t] = top;
+    }
+    if (!a.portrait) {
+      // Landscape: the brief stays inside the fold, and an island plaque that would touch it (boxes
+      // intersecting horizontally) rises until it clears the brief by PLAQUE_GAP.
+      const out = 'outpost' as const;
+      tops[out] = Math.min(tops[out] ?? 0, h - (heights[out] ?? 0) - 16);
+      const [ow] = sizes[out] ?? [0, 0];
+      const oL = (lefts[out] ?? 0) - ow / 2;
+      for (const t of ['launchpads', 'rwa'] as const) {
+        const [tw, th] = sizes[t] ?? [0, 0];
+        const tL = (lefts[t] ?? 0) - tw / 2;
+        const xHit = tL < oL + ow && oL < tL + tw;
+        if (xHit && (tops[t] ?? 0) + th + PLAQUE_GAP > (tops[out] ?? 0)) tops[t] = Math.max(120, (tops[out] ?? 0) - PLAQUE_GAP - th);
+      }
     }
   }
 
@@ -142,14 +157,12 @@ export function BiomeWorldMap({
 
       <header className="lab-map-head">
         <h1 className="lab-world-title">Solana Data Worlds</h1>
-        <p className="lab-map-sub">Pick a live ecosystem to enter. Walk to any milestone to open its Data Board.</p>
       </header>
 
       {a &&
         TERRITORIES.map((t) => {
-          const [x] = a[t];
           const p = plaques[t];
-          const px = t === 'outpost' && a.portrait ? Math.min(w - 126, x + a.r * 0.5 + 112) : Math.max(150, Math.min(w - 150, x));
+          const px = lefts[t] ?? 0;
           return (
             <button
               key={t}
@@ -180,46 +193,25 @@ export function BiomeWorldMap({
 
 function usePlaques(lab: Resource<ExtinctionLabData>, rwa: Resource<RwaBiomeData>, dispatch: Resource<FieldDispatchData>) {
   return useMemo(() => {
-    let hatch = lab.loading ? 'Reading 24h volume and fees across five venues…' : VENUES.join(', ');
-    if (lab.data) {
-      // Protocol-wide volume and fees (DeFiLlama) only: never a survival rate on the map.
-      const e = dexEconomics(lab.data);
-      const names = VENUE_IDS.map((id) => lab.data?.dexes.find((d) => d.dexId === id)?.name).filter(Boolean);
-      hatch = [
-        e.totalVolume24hUsd > 0 ? `${fmtUsdShort(e.totalVolume24hUsd)} 24h DEX vol${e.protocolWide ? '' : ' (top pools)'}` : '',
-        e.totalFees24hUsd ? `${fmtUsdShort(e.totalFees24hUsd)}/day fees` : '',
-        e.pumpFeeSharePct !== null ? `${pumpPairName(e)} = ${Math.round(e.pumpFeeSharePct)}% of fees` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      if (!hatch) hatch = (names.length ? names : VENUES).join(', ');
-    }
-    let city = rwa.loading ? 'Reading tokenized markets…' : 'Tokenized stocks, gold and dollars';
-    if (rwa.data) {
-      // Floors, never rounded up: "120+ live Solana RWAs", "$582M+ TVL".
-      const count = rwa.data.solanaCatalog?.totalCount ?? 0;
-      const tvl = rwa.data.totalSolanaRwaTvlUsd ?? 0;
-      const top = topHolder(rwa.data);
-      const eq = rwa.data.tradfiScale.find((s) => s.id === 'equities');
-      city = [
-        count > 0 ? `${count >= 20 ? `${Math.floor(count / 10) * 10}+` : count} live Solana RWAs` : eq ? `${fmtShare(eq.sharePct)} of US stocks onchain` : '',
-        tvl > 0 ? `${fmtUsdShort(Math.floor(tvl / 1e6) * 1e6)}+ TVL` : '',
-        top ? `24/7 $${top.symbol}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-    }
+    const economics = lab.data ? dexEconomics(lab.data) : null;
+    const hatch = economics && economics.totalVolume24hUsd > 0
+      ? `${fmtUsdShort(economics.totalVolume24hUsd)} traded in 24h`
+      : 'Five Solana venues';
+    const count = rwa.data?.solanaCatalog?.totalCount ?? 0;
+    const equity = rwa.data?.tradfiScale.find((s) => s.id === 'equities');
+    const city = count > 0 ? `${count.toLocaleString('en-US')} classified Solana RWAs`
+      : equity ? `${fmtShare(equity.sharePct)} of US stocks onchain` : 'Tokenized stocks, gold and dollars';
     return {
       launchpads: { title: 'Token Launchpads & DEXs', stat: hatch, cta: 'Explore DEXs', featured: false },
       rwa: { title: 'RWAs vs. Wall Street', stat: city, cta: 'Explore RWAs', featured: true },
       outpost: {
         title: 'Weekly Data Brief',
-        stat: dispatch.data ? `${dispatch.data.weekLabel} · X thread · CSV/JSON` : 'X thread · CSV/JSON',
-        cta: 'Open Brief',
+        stat: dispatch.data ? dispatch.data.weekLabel : 'This week on Solana',
+        cta: 'Read Brief',
         featured: false,
       },
     };
-  }, [lab.data, lab.loading, rwa.data, rwa.loading, dispatch.data]);
+  }, [lab.data, rwa.data, dispatch.data]);
 }
 
 // --- The illustrated map ----------------------------------------------------------------------

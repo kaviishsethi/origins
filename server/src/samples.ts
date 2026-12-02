@@ -1,8 +1,8 @@
 // Three real Solana wallets for the sample picker (docs/VISION.md §3): an old survivor, a memecoin
-// degen and a quiet everyday wallet. Each hatches in a different chapter (Asteroid, Cambrian, Mammals)
-// and lives through several, so no demo is a one-era walk. All three were verified live against the
-// CoinGecko Pro onchain API on 2026-12-02 (balances, pnl, and the full hatch scan). The two newer picks
-// were found as long-term holders of 2021-era Solana tokens and screened for human-paced activity.
+// degen and a wide-ranging explorer. All three were verified live against the CoinGecko Pro onchain API
+// on 2026-12-02 through getWalletLife. The Elder is a quiet year by design (its Wrapped is holdings, spam
+// shield and Solana's price at its hatch); the other two were found as takers on popular Solana pools and
+// screened for human-paced swapping across the whole rolling year, clean token names and live balances.
 //
 // Only the address and copy live here. Every number on screen is computed live from CoinGecko, so no
 // stat can go stale or drift from the data.
@@ -23,19 +23,19 @@ export const SAMPLE_WALLETS: readonly SampleWallet[] = [
   {
     address: '9AhKqLR67hwapvG8SA2JFXaCshXc9nALJjpKaHZrsbkw',
     label: 'The Elder',
-    tagline: 'A pre-2023 wallet still holding a wide, living collection.',
+    tagline: 'Hatched in the ashes of the crash, now quiet, and still holding a wide, living collection.',
     archetype: 'elder',
   },
   {
-    address: 'ztXuoDC83evb4GGBjk18sWpeiQNaiGXKQ6DN9xyf77r',
+    address: '52cFSFX4wGueSChgSm1f86hpUiTCdHVNeq6VNVJasLA7',
     label: 'The Meme Hunter',
-    tagline: 'Hatched on the eve of the first summit and has hunted the meme plains through every chapter since.',
+    tagline: 'Rides the meme plains all year, chasing fresh launches and selling into the pumps.',
     archetype: 'degen',
   },
   {
-    address: '87n2LcaGQSezAKpLcf3xnUJV9k1BrHSpYf8sprZ7PJcc',
+    address: 'W9MECakkcc1SKYV4wjffHQdpzAeafKQZV8oHoDyGRfC',
     label: 'The Explorer',
-    tagline: 'A quiet everyday wallet that trades a few times a year and mostly lives on the DeFi reef.',
+    tagline: 'Samples a little of everything, swaps most days, and keeps a sprawling collection.',
     archetype: 'explorer',
   },
 ];

@@ -1,10 +1,11 @@
-// The Weekly Field Dispatch: a short note written deterministically from computed CoinGecko facts (the
-// current chapter, the Extinction Lab, First Cities (RWAs) and sector moves). No LLM, no free text: every
-// number in a sentence is a field of WorldData, ExtinctionLabData, RwaBiomeData or /coins/categories.
+// The Weekly Field Dispatch: a short note written deterministically from computed CoinGecko and DeFiLlama
+// facts (today's market phase, DEX economics, launch survival, Solana RWAs and sector moves). No LLM, no
+// free text: every number in a sentence is a field of WorldData, ExtinctionLabData, RwaBiomeData or
+// /coins/categories. The prose uses plain crypto terms only; the app's world names stay in the app.
 
 import { cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
-import { extinctionCache, mondayOf, rankDexes } from './extinction.ts';
+import { economicsHeadline, extinctionCache, mondayOf, rankDexes } from './extinction.ts';
 import { getRwaData, rwaHeadline } from './rwa.ts';
 import { WORLD_CACHE_VERSION } from './world.ts';
 import type {
@@ -100,10 +101,10 @@ export function headlineMover(sectors: SectorPulse[]): SectorPulse | undefined {
     .sort((a, b) => Math.abs(b.change24hPct) - Math.abs(a.change24hPct))[0];
 }
 
-/** One sentence on First Cities: the RWA lab's own headline, so the page and the dispatch quote one set of numbers. */
+/** One sentence on Solana RWAs: the RWA lab's own headline, so the page and the dispatch quote one set of numbers. */
 export function rwaBullet(rwa: RwaBiomeData | null | undefined): string | null {
   if (!rwa || (rwa.tradfiScale.length === 0 && rwa.offHours.length === 0)) return null;
-  return `First Cities: ${rwaHeadline(rwa.tradfiScale, rwa.offHours)}`;
+  return `Solana RWAs: ${rwaHeadline(rwa.tradfiScale, rwa.offHours)}`;
 }
 
 /** The most recent snapshot from an earlier week than `weekOf`, if any. */
@@ -147,8 +148,10 @@ export function buildFieldDispatch(
   const cities = rwaBullet(rwa);
   const prior = priorWeek(lab.weeklyHistory, weekOf);
   const eraName = era ? era.earthEra : 'Unknown';
-
-  const venue = (r: DexSurvivalReport): string => `${r.name}'s ${r.habitatLabel}`;
+  // The market phase in plain words ('long drawdown'), never the app's chapter name.
+  const phase = era ? era.regime.toLowerCase() : '';
+  // The DEX world's own finding (one helper), so the brief never contradicts the board.
+  const economics = lab.economicsHeadline ?? economicsHeadline(lab);
   // The lab's own thresholds, so the dispatch can never quote a different rule than the one measured.
   const perDay = `${compactUsd(lab.activeVolumeThresholdUsd).replace('.0', '')}+/day`;
   const established = ranked.filter((r) => (r.establishedAssetPools ?? 0) > 0);
@@ -156,23 +159,26 @@ export function buildFieldDispatch(
     ? `Secondary pools for established tokens and xStocks in the sample: ${established.map((r) => `${r.name} ${r.establishedAssetPools}`).join(', ')}. `
     : '';
 
-  const headline =
-    hi && lo && hi !== lo
+  const headline = economics
+    ? economics
+    : hi && lo && hi !== lo
       ? `${r0(hi.day30RatePct)} of indexed ${hi.name} pools still trade ${perDay} at day 30; ${lo.name}: ${r0(lo.day30RatePct)}`
       : hi
         ? `${r0(hi.day30RatePct)} of indexed ${hi.name} pools still trade ${perDay} at day 30`
-        : `Solana is in its ${eraName} chapter`;
+        : era
+          ? `Solana has been in a ${phase} since ${era.startDate}`
+          : 'Solana market data is unavailable';
 
   const eraBullet = era
-    ? endSentence(`Chapter: Solana is in the ${era.earthEra} chapter (${era.regime}) since ${era.startDate}. ${era.triggerReason}`)
-    : 'Chapter: no chapter detected.';
+    ? endSentence(`Today: Solana has been in a ${phase} since ${era.startDate}. ${era.triggerReason}`)
+    : 'Today: no market phase detected.';
   // Names each rate's venue so "X% and Y%" is never ambiguous: top-ranked first, bottom-ranked second.
   const aliveToday = hi && lo && hi !== lo ? `${r0(hi.todayRatePct)} (${hi.name}) and ${r0(lo.todayRatePct)} (${lo.name}) are alive today.` : '';
 
   const survivalBullet =
     hi && lo
-      ? `Launchpads: ${venue(hi)} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} indexed pools trading ${perDay} at day 30 (±${hi.day30MarginPct} pts); ` +
-        `${venue(lo)} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts); ` +
+      ? `Launchpads: ${hi.name} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} indexed pools trading ${perDay} at day 30 (±${hi.day30MarginPct} pts); ` +
+        `${lo.name} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts); ` +
         (aliveToday ? `${aliveToday} ` : '') +
         secondaryNote +
         `Cohort launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}.`
@@ -203,7 +209,8 @@ export function buildFieldDispatch(
 
   const summaryParagraph = [
     `SOL trades at ${priceUsd(sol.usd)} (${signedPct(sol.change24hPct)} in 24 h)` +
-      (era ? ` in the ${era.earthEra} chapter (${era.regime}).` : '.'),
+      (era ? `, in a ${phase} since ${era.startDate}.` : '.'),
+    economics ? endSentence(`DEX economics: ${economics}`) : '',
     hi && lo && hi !== lo
       ? `Across ${lab.totalSampledPools} indexed Solana pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo} on ${ranked.length} venues, ` +
         `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ${aliveToday}`
@@ -216,7 +223,7 @@ export function buildFieldDispatch(
   const venueLines = ranked.map((r) => `${r.name} ${r0(r.day30RatePct)} (±${r.day30MarginPct}, n=${r.sampleSize})`);
   const xThread = [
     fitTweet(`Solana Field Dispatch, ${weekLabel.toLowerCase()} 🧵\n\n${headline}.\n\nSOL ${priceUsd(sol.usd)} (${signedPct(sol.change24hPct)} 24h).`),
-    fitTweet(era ? `1/ Chapter: ${era.earthEra} (${era.regime}), since ${era.startDate}.\n\n${era.triggerReason}` : '1/ Chapter: none detected.'),
+    fitTweet(era ? `1/ Today: ${era.regime}, since ${era.startDate}.\n\n${era.triggerReason}` : '1/ Today: no market phase detected.'),
     fitTweet(
       venueLines.length
         ? `2/ Of indexed pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}, still trading ${perDay} at day 30 (±95% margin):\n\n${venueLines.join('\n')}`
@@ -270,7 +277,7 @@ export async function getFieldDispatch(
     getSectorPulse(cfg).catch((): SectorPulse[] => []), // the dispatch still reads true without sectors
     getRwaData(cfg).catch(() => null), // ...and without First Cities
   ]);
-  const key = `origins:dispatch:v4|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
+  const key = `origins:dispatch:v5|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
   if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
   const value = buildFieldDispatch(world, lab, sectors, now, rwa);
   dispatchMemo = { key, at: now, value };

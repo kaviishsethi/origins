@@ -8,7 +8,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { DiskCache } from './cache.ts';
-import type { DailyPoint, DexId, DexUsage24h, SolanaRwaProtocol } from '../../shared/types.ts';
+import type { DailyPoint, DexDailyVenuePoint, DexId, DexUsage24h, SolanaRwaProtocol } from '../../shared/types.ts';
 
 const BASE = 'https://api.llama.fi';
 const OVERVIEW_TTL_MS = 15 * 60_000;
@@ -37,6 +37,8 @@ export interface RawLlamaOverview {
   protocols?: RawLlamaProtocol[];
   /** [epoch seconds, USD] per UTC day. */
   totalDataChart?: Array<[number, number]>;
+  /** [epoch seconds, { protocol name: USD }] per UTC day. */
+  totalDataChartBreakdown?: Array<[number, Record<string, number>]>;
 }
 
 export interface RawLlamaTvlPoint {
@@ -51,6 +53,7 @@ export interface ProtocolDexTotals {
   protocolVolume7dUsd: number;
   protocolVolume30dUsd: number;
   protocolFees24hUsd: number;
+  protocolFees7dUsd: number;
   protocolFees30dUsd: number;
   /** protocolFees24hUsd / protocolVolume24hUsd × 100, two decimals; 0 without volume. */
   effectiveFeeRatePct: number;
@@ -92,10 +95,10 @@ export function aggregateProtocolTotals(
   dexProtocols: RawLlamaProtocol[],
   feeProtocols: RawLlamaProtocol[],
 ): Partial<Record<DexId, ProtocolDexTotals>> {
-  const sums = new Map<DexId, { v24: number; v7: number; v30: number; f24: number; f30: number }>();
+  const sums = new Map<DexId, { v24: number; v7: number; v30: number; f24: number; f7: number; f30: number }>();
   const slot = (id: DexId) => {
     let s = sums.get(id);
-    if (!s) sums.set(id, (s = { v24: 0, v7: 0, v30: 0, f24: 0, f30: 0 }));
+    if (!s) sums.set(id, (s = { v24: 0, v7: 0, v30: 0, f24: 0, f7: 0, f30: 0 }));
     return s;
   };
   for (const p of dexProtocols) {
@@ -111,6 +114,7 @@ export function aggregateProtocolTotals(
     if (!id || !sums.has(id)) continue;
     const s = slot(id);
     s.f24 += num(p.total24h);
+    s.f7 += num(p.total7d);
     s.f30 += num(p.total30d);
   }
   const out: Partial<Record<DexId, ProtocolDexTotals>> = {};
@@ -121,11 +125,66 @@ export function aggregateProtocolTotals(
       protocolVolume7dUsd: Math.round(s.v7),
       protocolVolume30dUsd: Math.round(s.v30),
       protocolFees24hUsd: Math.round(s.f24),
+      protocolFees7dUsd: Math.round(s.f7),
       protocolFees30dUsd: Math.round(s.f30),
       effectiveFeeRatePct: s.v24 > 0 ? round2((s.f24 / s.v24) * 100) : 0,
     };
   }
   return out;
+}
+
+const DEX_IDS: readonly DexId[] = ['pump-fun', 'pumpswap', 'raydium', 'meteora', 'orca'];
+const zeroByDex = (): Record<DexId, number> => ({ 'pump-fun': 0, pumpswap: 0, raydium: 0, meteora: 0, orca: 0 });
+
+/** One `totalDataChartBreakdown` → 'YYYY-MM-DD' → per-bucket USD, with the same names as aggregateProtocolTotals. */
+function bucketedByDate(rows: unknown): Map<string, Record<DexId, number>> {
+  const out = new Map<string, Record<DexId, number>>();
+  if (!Array.isArray(rows)) return out;
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const [sec, byName] = row as [unknown, unknown];
+    if (typeof sec !== 'number' || !Number.isFinite(sec) || !byName || typeof byName !== 'object') continue;
+    const date = isoDay(sec);
+    const day = out.get(date) ?? zeroByDex();
+    for (const [name, value] of Object.entries(byName as Record<string, unknown>)) {
+      const id = dexBucketOf(name);
+      if (id) day[id] += num(value);
+    }
+    out.set(date, day);
+  }
+  return out;
+}
+
+/**
+ * Per-venue daily volume and fees from `/overview/dexs/solana` and `/overview/fees/solana` with
+ * `excludeTotalDataChartBreakdown=false`, bucketed by dexBucketOf (so a copycat or a frontend never counts).
+ * The current UTC day is still filling (DeFiLlama carries some adapters' last value forward), so only days
+ * before `nowMs`'s UTC day are kept: the last 30 then sum to DeFiLlama's own `total30d`. Days on which no
+ * venue reports volume are dropped; the last `maxDays` remain, oldest first, every venue present (0 = none).
+ */
+export function parseDailyVenueBreakdown(
+  rawVolume: RawLlamaOverview | null | undefined,
+  rawFees: RawLlamaOverview | null | undefined,
+  maxDays = 365,
+  nowMs: number = Date.now(),
+): DexDailyVenuePoint[] {
+  const today = isoDay(Math.floor(nowMs / 1000));
+  const volume = bucketedByDate(rawVolume?.totalDataChartBreakdown);
+  const fees = bucketedByDate(rawFees?.totalDataChartBreakdown);
+  const out: DexDailyVenuePoint[] = [];
+  for (const date of [...volume.keys()].sort()) {
+    if (date >= today) continue;
+    const v = volume.get(date)!;
+    if (DEX_IDS.every((id) => v[id] <= 0)) continue;
+    const f = fees.get(date) ?? zeroByDex();
+    const round = (r: Record<DexId, number>): Record<DexId, number> => {
+      const o = zeroByDex();
+      for (const id of DEX_IDS) o[id] = Math.round(r[id]);
+      return o;
+    };
+    out.push({ date, volumeByDex: round(v), feesByDex: round(f) });
+  }
+  return maxDays > 0 ? out.slice(-maxDays) : [];
 }
 
 /** CoinGecko's top-pool usage with DeFiLlama's protocol-wide totals attached (unchanged without them). */
@@ -170,7 +229,7 @@ async function llamaGet<T>(path: string): Promise<T> {
 export async function getProtocolDexTotals(): Promise<Partial<Record<DexId, ProtocolDexTotals>> | null> {
   try {
     const totals = await cache().getOrFetch(
-      'llama:protocol-totals:v1',
+      'llama:protocol-totals:v2',
       OVERVIEW_TTL_MS,
       async () => {
         const [dexs, fees] = await Promise.all([
@@ -211,6 +270,32 @@ export async function getSolanaDefiHistory(): Promise<SolanaDefiHistory | null> 
       { allowStaleOnError: true },
     );
     return { tvlByDate: new Map(raw.tvl), dexVolumeByDate: new Map(raw.dexVolume) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A year of per-venue daily volume and fees, cached 6 h: two calls (DEX volume and fees overviews with the
+ * per-protocol breakdown). The cache holds only the parsed 365 days, not the multi-MB bodies. null when
+ * unavailable.
+ */
+export async function getDailyVenueSeries(): Promise<DexDailyVenuePoint[] | null> {
+  try {
+    return await cache().getOrFetch(
+      'llama:daily-venue-series:v1',
+      HISTORY_TTL_MS,
+      async () => {
+        const [dexs, fees] = await Promise.all([
+          llamaGet<RawLlamaOverview>('/overview/dexs/solana?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=false'),
+          llamaGet<RawLlamaOverview>('/overview/fees/solana?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=false'),
+        ]);
+        const series = parseDailyVenueBreakdown(dexs, fees);
+        if (series.length === 0) throw new Error('DeFiLlama returned no per-venue daily breakdown');
+        return series;
+      },
+      { allowStaleOnError: true },
+    );
   } catch {
     return null;
   }

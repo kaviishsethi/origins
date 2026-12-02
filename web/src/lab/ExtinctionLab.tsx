@@ -3,7 +3,10 @@
 //   Layer 0  /lab                      the world map (BiomeWorldMap): two living territories and the
 //                                      Weekly Data Brief outpost.
 //   Layer 1A /lab?biome=launchpads     Token Launchpads & DEXs (HatcheryWorld): five DEX milestones.
-//   Layer 1B /lab?biome=rwa            RWAs vs. Wall Street (FirstCitiesWorld): four milestones.
+//   Layer 1B /lab?biome=rwa            RWAs vs. Wall Street (FirstCitiesWorld): five milestones.
+//   Deep links inside a world:         ?biome=rwa&board=stack|clock|plaza|hall|mint and
+//                                      ?biome=launchpads&dex=orca|…|pump-fun&view=market|venue|sample
+//                                      (each world reads them on entry and rewrites them with replaceState).
 //   /dispatch                          the map with the Weekly Data Brief drawer open.
 //
 // Entering a territory is a 550 ms camera dive into its island (zoom, then a feathered glow of the
@@ -139,7 +142,7 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
   useEffect(() => {
     if (shortcutsOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '?' || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || document.querySelector('.lab-drawer')) return;
+      if (e.key !== '?' || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || document.querySelector('.lab-drawer, .obs-details[open]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       setShortcutsOpen(true);
@@ -212,7 +215,7 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
 
       {dispatchOpen && (
         <LabDrawer title="Weekly Data Brief" onClose={closeDispatch}>
-          <DispatchPanel dispatch={dispatch} />
+          <DispatchPanel dispatch={dispatch} lab={lab} rwa={rwa} />
         </LabDrawer>
       )}
     </div>

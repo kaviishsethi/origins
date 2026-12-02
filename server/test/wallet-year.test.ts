@@ -3,14 +3,18 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildWalletYearInReview, yearWindows } from '../src/wallet.ts';
-import type { RawTrade, RawTransfer, YearTokenMeta } from '../src/wallet.ts';
+import { buildWalletYearInReview, computeMatchedBestTrade, isDustTransfer, normalizeDexName, yearWindows } from '../src/wallet.ts';
+import type { RawPnlToken, RawTrade, RawTransfer, YearTokenMeta } from '../src/wallet.ts';
+import { isProfaneLabel, pickTopTokens1y, sanitizeTokenLabel } from '../src/world.ts';
+import type { RawMarketCoin } from '../src/world.ts';
 
 const SOL = 'So11111111111111111111111111111111111111112';
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
 const WIF = 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm';
 const DEAD = 'Dead1111111111111111111111111111111111111111';
+const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
+const RUDE = 'Rude1111111111111111111111111111111111111111';
 
 const TOKENS: Record<string, YearTokenMeta> = {
   [SOL]: { symbol: 'SOL', name: 'Solana', category: 'bluechip', isFossil: false },
@@ -18,6 +22,8 @@ const TOKENS: Record<string, YearTokenMeta> = {
   [BONK]: { symbol: 'BONK', name: 'Bonk', category: 'meme', isFossil: false },
   [WIF]: { symbol: 'WIF', name: 'dogwifhat', category: 'meme', isFossil: false },
   [DEAD]: { symbol: 'RUG', name: 'Rugged', category: 'meme', isFossil: true },
+  [JUP]: { symbol: 'JUP', name: 'Jupiter', category: 'infra', isFossil: false },
+  [RUDE]: { symbol: 'FUCKCOIN', name: 'Fuck Coin', category: 'meme', isFossil: false },
 };
 const resolveToken = (address: string): YearTokenMeta | null => TOKENS[address] ?? null;
 
@@ -150,4 +156,258 @@ test('a dormant wallet returns clean zeros, and a transfer-only year picks its b
   assert.equal(mover.busiestMonth?.transfers, 2);
   assert.equal(mover.biggestDay, null);
   assert.equal(mover.activeMonths, 2);
+});
+
+
+// --- Milestone 18A: data integrity ---
+
+/** One leg of a routed swap: legs of one transaction share a tx_hash. */
+function leg(tx: string, at: string, from: string, to: string, volumeUsd: number, poolDex: string): RawTrade {
+  return {
+    id: `t${seq++}`,
+    attributes: {
+      block_timestamp: at,
+      kind: 'buy',
+      from_token_address: from,
+      to_token_address: to,
+      volume_in_usd: String(volumeUsd),
+      tx_hash: tx,
+      pool_dex: poolDex,
+    },
+  };
+}
+function ping(date: string, amount: string, from = 'Spammer1', extra: Partial<NonNullable<RawTransfer['attributes']>> = {}): RawTransfer {
+  return {
+    id: `x${seq++}`,
+    attributes: { block_timestamp: `${date}T03:00:00Z`, direction: 'in', token_address: SOL, symbol: 'SOL', amount, from_address: from, ...extra },
+  };
+}
+
+test('a routed swap is one swap at its largest leg, its intermediate hop never ranks, and its venue is the home DEX', () => {
+  const at = '2026-06-10T14:30:00Z';
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [
+      // SOL → USDC → JUP → BONK across four pools (the last hop split over two): one Jupiter swap.
+      leg('tx1', at, SOL, USDC, 100, 'meteora-dlmm'),
+      leg('tx1', at, USDC, JUP, 99.8, 'raydium-clmm'),
+      leg('tx1', at, JUP, BONK, 60, 'raydium'),
+      leg('tx1', at, JUP, BONK, 39.5, 'orca'),
+      leg('tx2', '2026-07-01T09:00:00Z', SOL, WIF, 40, 'raydium'),
+    ],
+    transfers: [],
+    resolveToken,
+  });
+  assert.equal(yr.tradesCount, 2);
+  assert.equal(yr.volumeUsd, 140);
+  assert.deepEqual(yr.topTokens.map((t) => t.symbol).sort(), ['BONK', 'WIF']);
+  assert.equal(yr.topTokens.find((t) => t.symbol === 'BONK')?.volumeUsd, 100);
+  assert.ok(!yr.topTokens.some((t) => t.symbol === 'JUP'), 'the intermediate hop is not a traded token');
+  // tx1's dominant leg is Meteora, tx2's is Raydium: one swap each.
+  assert.equal(yr.homeDex?.swaps, 1);
+  assert.equal(yr.homeDex?.sharePct, 50);
+  assert.equal(yr.introSwap?.symbol, 'BONK');
+  assert.equal(yr.introSwap?.dex, 'Meteora');
+  assert.equal(yr.introSwap?.timestampIso, '2026-06-10T14:30:00.000Z');
+  assert.equal(yr.introSwap?.valueUsd, 100);
+});
+
+test('homeDex is the most-swapped venue by grouped swap, and DEX ids get their public names', () => {
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [
+      leg('a', '2026-03-01T00:00:00Z', SOL, BONK, 10, 'pumpswap'),
+      leg('b', '2026-03-02T00:00:00Z', SOL, BONK, 10, 'pumpswap'),
+      leg('c', '2026-03-03T00:00:00Z', SOL, WIF, 10, 'raydium'),
+      leg('c', '2026-03-03T00:00:00Z', SOL, WIF, 9, 'raydium-clmm'),
+    ],
+    transfers: [],
+    resolveToken,
+  });
+  assert.deepEqual(yr.homeDex, { dex: 'PumpSwap', swaps: 2, sharePct: 66.7 });
+  assert.equal(normalizeDexName('raydium-clmm'), 'Raydium');
+  assert.equal(normalizeDexName('meteora-dlmm'), 'Meteora');
+  assert.equal(normalizeDexName('orca'), 'Orca');
+  assert.equal(normalizeDexName('pump-fun'), 'Pump.fun');
+  assert.equal(normalizeDexName('pancakeswap-v3-solana'), 'PancakeSwap');
+  assert.equal(normalizeDexName(undefined), null);
+  const none = buildWalletYearInReview({ today: TODAY, trades: [buy('2026-03-01', BONK, 5)], transfers: [], resolveToken });
+  assert.equal(none.homeDex, null);
+});
+
+test('inbound dust pings are blocked from every count and tallied as spam', () => {
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [],
+    transfers: [
+      ping('2026-04-01', '0.000000001'), // 1 lamport
+      ping('2026-04-02', '0.000001', 'Spammer2'), // 1,000 lamports
+      ping('2026-05-03', '0.0009'), // under 1,000,000 lamports
+      ping('2026-05-04', '25', 'Spammer3', { token_address: BONK, symbol: 'BONK', value_usd: '0.01' }), // worthless token
+      ping('2026-06-01', '0.5'), // a real SOL deposit
+      { id: 'out', attributes: { block_timestamp: '2026-06-02T10:00:00Z', direction: 'out', token_address: SOL, symbol: 'SOL', amount: '0.0001' } },
+    ],
+    resolveToken,
+  });
+  assert.equal(yr.spamPingsBlocked, 4);
+  assert.equal(yr.spamSendersCount, 3);
+  assert.equal(yr.transfersCount, 2);
+  assert.equal(yr.activeDays, 2);
+  assert.equal(yr.activeMonths, 1);
+  assert.equal(yr.busiestMonth?.month, '2026-06');
+  assert.equal(yr.monthlyActivity.find((m) => m.month === '2026-04')?.transfers, 0);
+  assert.equal(yr.hourlyBuckets?.[3], 1, 'only the real 03:00 deposit is in the rhythm');
+  assert.equal(yr.hourlyBuckets?.reduce((a, b) => a + b, 0), 2);
+  assert.ok(isDustTransfer(ping('2026-01-01', '0.000005')));
+  assert.ok(!isDustTransfer(ping('2026-01-01', '0.001')), 'exactly 1,000,000 lamports is real');
+  assert.ok(!isDustTransfer(transfer('2026-01-01')), 'an unknown amount is never dust');
+});
+
+test('hourly and weekday buckets count each transaction once, in UTC', () => {
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [
+      leg('s1', '2026-11-01T23:15:00Z', SOL, BONK, 10, 'raydium'), // a Sunday
+      leg('s1', '2026-11-01T23:15:00Z', USDC, BONK, 9, 'orca'),
+      leg('s2', '2026-11-04T07:00:00Z', SOL, WIF, 10, 'orca'), // a Wednesday
+    ],
+    transfers: [
+      // The swap's own token movement shares its tx_hash: one event, not two.
+      { id: 'x-s1', attributes: { block_timestamp: '2026-11-01T23:15:00Z', direction: 'in', token_address: BONK, symbol: 'BONK', amount: '1000', tx_hash: 's1' } },
+      { id: 'x-dep', attributes: { block_timestamp: '2026-11-07T07:30:00Z', direction: 'in', token_address: SOL, symbol: 'SOL', amount: '2', tx_hash: 'dep' } }, // a Saturday
+    ],
+    resolveToken,
+  });
+  assert.equal(yr.hourlyBuckets?.length, 24);
+  assert.equal(yr.weekdayBuckets?.length, 7);
+  assert.equal(yr.hourlyBuckets?.[23], 1);
+  assert.equal(yr.hourlyBuckets?.[7], 2);
+  assert.deepEqual(yr.weekdayBuckets, [1, 0, 0, 1, 0, 0, 1]);
+});
+
+test('introSwap is the earliest non-dust swap in the window, and an empty year has none', () => {
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [buy('2025-11-01', BONK, 500), buy('2026-01-05', WIF, 0.01), buy('2026-01-06', WIF, 42), buy('2026-02-01', BONK, 10)],
+    transfers: [],
+    resolveToken,
+  });
+  assert.equal(yr.introSwap?.symbol, 'WIF');
+  assert.equal(yr.introSwap?.date, '2026-01-06');
+  assert.equal(yr.introSwap?.valueUsd, 42);
+  assert.equal(yr.introSwap?.dex, undefined);
+  assert.equal(buildWalletYearInReview({ today: TODAY, trades: [], transfers: [], resolveToken }).introSwap, null);
+});
+
+function pnl(symbol: string, o: { buyAmt: number; sellAmt: number; avgBuy: number; avgSell: number; sellUsd?: number }): RawPnlToken {
+  return {
+    address: `${symbol}addr`,
+    symbol,
+    name: symbol,
+    total_buy_token_amount: String(o.buyAmt),
+    total_sell_token_amount: String(o.sellAmt),
+    average_buy_price_usd: String(o.avgBuy),
+    average_sell_price_usd: String(o.avgSell),
+    total_sell_usd: String(o.sellUsd ?? o.sellAmt * o.avgSell),
+  };
+}
+
+test('matched-quantity PnL ignores transferred-in tokens and needs a real profit', () => {
+  // Bought 100 at $1, sold 100 at $10: $900 on matched quantity.
+  const clean = computeMatchedBestTrade([pnl('BONK', { buyAmt: 100, sellAmt: 100, avgBuy: 1, avgSell: 10 })], '2022-03-04');
+  assert.deepEqual(clean, { symbol: 'BONK', name: 'BONK', matchedPnlUsd: 900, roiPct: 900, avgBuyUsd: 1, avgSellUsd: 10, sinceYear: '2022' });
+
+  // Bought 10, sold 10,000 (the rest arrived by transfer at $0 basis): never a best trade.
+  assert.equal(computeMatchedBestTrade([pnl('WIF', { buyAmt: 10, sellAmt: 10_000, avgBuy: 1, avgSell: 5 })], '2022-01-01'), null);
+  // Sold slightly more than bought (≤1.2×): matched on the bought quantity only.
+  assert.equal(computeMatchedBestTrade([pnl('WIF', { buyAmt: 100, sellAmt: 115, avgBuy: 1, avgSell: 5 })], '2022-01-01')?.matchedPnlUsd, 400);
+  // Under $250, a loss, or a stablecoin: none.
+  assert.equal(computeMatchedBestTrade([pnl('WIF', { buyAmt: 100, sellAmt: 100, avgBuy: 1, avgSell: 3 })], '2022-01-01'), null);
+  assert.equal(computeMatchedBestTrade([pnl('WIF', { buyAmt: 100, sellAmt: 100, avgBuy: 5, avgSell: 1 })], '2022-01-01'), null);
+  assert.equal(computeMatchedBestTrade([pnl('USDC', { buyAmt: 1e6, sellAmt: 1e6, avgBuy: 0.99, avgSell: 1.01 })], '2022-01-01'), null);
+  // An upstream decimals glitch (matched sells worth far more than all sells): none.
+  assert.equal(computeMatchedBestTrade([pnl('CBBTC', { buyAmt: 10, sellAmt: 10, avgBuy: 1, avgSell: 1e6, sellUsd: 50 })], '2022-01-01'), null);
+});
+
+test('a SOL staking wrapper is a best trade only at $1,000+, flagged as a staking hold', () => {
+  const small = computeMatchedBestTrade([pnl('mSOL', { buyAmt: 10, sellAmt: 10, avgBuy: 20, avgSell: 80 })], '2021-05-01'); // $600
+  assert.equal(small, null);
+  const big = computeMatchedBestTrade(
+    [pnl('jitoSOL', { buyAmt: 50, sellAmt: 50, avgBuy: 20, avgSell: 150 }), pnl('BONK', { buyAmt: 100, sellAmt: 100, avgBuy: 1, avgSell: 4 })],
+    '2021-05-01',
+  );
+  assert.equal(big?.symbol, 'jitoSOL');
+  assert.equal(big?.matchedPnlUsd, 6500);
+  assert.equal(big?.isStakingHold, true);
+  assert.equal(computeMatchedBestTrade([pnl('SOL', { buyAmt: 50, sellAmt: 50, avgBuy: 20, avgSell: 150 })], '2021-05-01'), null);
+});
+
+test('the year review carries matchedBestTrade and the SOL close on the hatch date', () => {
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [],
+    transfers: [],
+    resolveToken,
+    pnlTokens: [pnl('BONK', { buyAmt: 100, sellAmt: 100, avgBuy: 1, avgSell: 10 })],
+    hatchDate: '2022-11-12',
+    daily: [{ date: '2022-11-11', price: 16 }, { date: '2022-11-12', price: 14.16 }],
+  });
+  assert.equal(yr.hatchSolCloseUsd, 14.16);
+  assert.equal(yr.matchedBestTrade?.sinceYear, '2022');
+  const unknown = buildWalletYearInReview({ today: TODAY, trades: [], transfers: [], resolveToken, hatchDate: '2019-01-01', daily: [] });
+  assert.equal(unknown.hatchSolCloseUsd, undefined);
+  assert.equal(unknown.matchedBestTrade, null);
+});
+
+test('profane token labels are sanitized on every shareable surface', () => {
+  assert.ok(isProfaneLabel('FUCKCOIN'));
+  assert.ok(isProfaneLabel('Big Cock Energy'));
+  assert.ok(!isProfaneLabel('Peacock'), 'a word that merely contains a short slur stays');
+  assert.ok(!isProfaneLabel('Grape'));
+  assert.ok(!isProfaneLabel('BONK'));
+  assert.deepEqual(sanitizeTokenLabel({ symbol: 'SHITX', name: 'Fine' }), { symbol: 'TOKEN', name: 'Unnamed Token' });
+  assert.deepEqual(sanitizeTokenLabel({ symbol: 'WIF', name: 'dogwifhat' }), { symbol: 'WIF', name: 'dogwifhat' });
+
+  const yr = buildWalletYearInReview({
+    today: TODAY,
+    trades: [buy('2026-02-01', RUDE, 300), buy('2026-02-02', RUDE, 300)],
+    transfers: [],
+    resolveToken,
+    pnlTokens: [pnl('FUCKCOIN', { buyAmt: 100, sellAmt: 100, avgBuy: 1, avgSell: 10 })],
+    hatchDate: '2023-01-01',
+  });
+  assert.equal(yr.topTokens[0].symbol, 'TOKEN');
+  assert.equal(yr.topTokens[0].name, 'Unnamed Token');
+  assert.equal(yr.introSwap?.symbol, 'TOKEN');
+  assert.equal(yr.matchedBestTrade?.symbol, 'TOKEN');
+  assert.ok(!JSON.stringify(yr).toLowerCase().includes('fuck'));
+});
+
+test('topTokens1y: ≥$50M Solana tokens by 1-year change, no stables, wrappers or bridged majors; [] without the field', () => {
+  const coin = (id: string, symbol: string, cap: number, change: number | null | undefined, name = symbol): RawMarketCoin => ({
+    id, symbol, name, current_price: 2, market_cap: cap, market_cap_rank: null, total_volume: 1, price_change_percentage_24h: 0,
+    ath: 1, ath_change_percentage: 0, ath_date: null, price_change_percentage_1y_in_currency: change,
+  });
+  const rows = [
+    coin('solana', 'sol', 9e10, 50),
+    coin('usd-coin', 'usdc', 6e10, 0.1),
+    coin('jito-staked-sol', 'jitosol', 2e9, 60),
+    coin('coinbase-wrapped-btc', 'cbbtc', 5e9, 80, 'Coinbase Wrapped BTC'),
+    coin('tiny', 'tiny', 1e6, 900),
+    coin('a', 'aaa', 1e8, 10),
+    coin('b', 'bbb', 1e8, 250.04),
+    coin('c', 'ccc', 1e8, -20),
+    coin('d', 'ddd', 1e8, 75),
+    coin('e', 'eee', 1e8, 5),
+    coin('f', 'fff', 1e8, 1),
+    coin('rude', 'shitx', 1e8, 300),
+    { ...coin('cash', 'cash', 1e8, 0.2), current_price: 1.0 }, // an unlisted stablecoin
+    coin('onyc', 'onyc', 1e8, 400, 'OnRe Tokenized Reinsurance'),
+    coin('n', 'nnn', 1e8, null),
+  ];
+  const top = pickTopTokens1y(rows);
+  assert.deepEqual(top.map((t) => t.symbol), ['TOKEN', 'BBB', 'DDD', 'AAA', 'EEE']);
+  assert.equal(top[1].change1yPct, 250);
+  assert.deepEqual(pickTopTokens1y(rows.map((r) => ({ ...r, price_change_percentage_1y_in_currency: undefined }))), []);
+  assert.deepEqual(pickTopTokens1y(null), []);
 });

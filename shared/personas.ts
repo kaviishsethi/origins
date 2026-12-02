@@ -1,5 +1,7 @@
-// Personas for the wallet's life (docs/VISION.md §3). Each rule scores 0 to 1: the strongest is the reveal at stop 09,
-// the next two become trait chips. Thresholds are starting points, still an open question: tune them on real wallets.
+// Personas for the wallet's life (docs/VISION.md §3). Each rule scores 0 to 1. The species is the strongest persona
+// that clears its own qualification bar (a top score alone is not enough: 34% meme trades is not a Fire Starter);
+// when none clears it, a fallback that the wallet's facts support. The next two scores become trait chips.
+// Thresholds are starting points, still an open question: tune them on real wallets.
 // Tone per docs/CHARACTER.md: friendly, badge-of-honour, never a roast.
 
 import type { PersonaScore, TraitChip, WalletPersonaResult } from './types.ts';
@@ -45,7 +47,19 @@ export interface WalletPersonaInputs {
 
 export const PERSONA_THRESHOLDS = {
   /** A secondary persona surfaces as a trait chip only at this score or above. */
-  traitMinScore: 0.5,
+  traitMinScore: 0.35,
+  /** A threshold persona (fossil, hatchling, fire, grazer, mayfly) is the species only at this score or above. */
+  qualifyMinScore: 0.75,
+  /** Ancient One is the species only at this score or above (hatched at least half a year before the giants). */
+  ancientQualifyMinScore: 0.5,
+  /** Fire Starter is never the species below this meme share of trades, whatever the other bars say. */
+  fireStarterMinMemeShare: 0.5,
+  /** Shellback qualifies on a never-sold wallet, or at this median hold. */
+  shellbackQualifyHoldDays: 60,
+  /** Fallback: a wallet still holding with holds this long reads as a Shellback. */
+  fallbackShellbackHoldDays: 30,
+  /** Fallback: a wallet with this share of volume in top-100 coins reads as a Grazer. */
+  fallbackGrazerTop100Share: 0.4,
   fossilShareOfBought: 0.5,
   hatchlingShareOfBuys: 0.4,
   hatchlingWithinHours: 24,
@@ -126,8 +140,9 @@ export function scorePersonas(
     'fire-starter': clamp01(memeTradeShare / th.memeShareOfTrades),
     grazer: clamp01(top100VolumeShare / th.top100ShareOfVolume),
     shellback: neverSold ? 1 : clamp01(medianHoldDays / th.shellbackMedianHoldDays),
-    // A wallet that never sold cannot be a mayfly, however short its estimated hold time looks.
-    mayfly: neverSold
+    // A wallet that never sold cannot be a mayfly, however short its estimated hold time looks; a zero median is
+    // "no measured hold", not an instant flip, so it scores nothing either.
+    mayfly: neverSold || !(medianHoldDays > 0)
       ? 0
       : clamp01(th.mayflyMedianHoldHours / Math.max(1e-9, medianHoldHours)) *
         clamp01(busiestMonthTrades / th.mayflyBusiestMonthTrades),
@@ -151,12 +166,39 @@ export function scorePersonas(
     (a, b) => b.score - a.score || order.get(a.id)! - order.get(b.id)!,
   );
 
+  // A persona the wallet's own facts contradict can never be the species, not even as a fallback.
+  const contradicted = (id: PersonaId): boolean =>
+    (id === 'fire-starter' && memeTradeShare < th.fireStarterMinMemeShare) || scores[id] <= 0;
+  const qualifies = (id: PersonaId): boolean => {
+    if (contradicted(id)) return false;
+    switch (id) {
+      case 'ancient-one':
+        return scores[id] >= th.ancientQualifyMinScore;
+      case 'survivor':
+        return survivedAsteroid;
+      case 'shellback':
+        return neverSold || medianHoldDays >= th.shellbackQualifyHoldDays;
+      default:
+        return scores[id] >= th.qualifyMinScore;
+    }
+  };
+  const byId = (id: PersonaId): PersonaScore => ranked.find((r) => r.id === id)!;
+  const fallback = (): PersonaScore => {
+    if (stillHoldsToday && medianHoldDays >= th.fallbackShellbackHoldDays) return byId('shellback');
+    if (top100VolumeShare >= th.fallbackGrazerTop100Share) return byId('grazer');
+    const best = ranked.find((r) => !contradicted(r.id));
+    if (best) return best;
+    // Nothing scored: a wallet still holding is quietly holding; one that holds nothing kept to the herd.
+    return byId(stillHoldsToday ? 'shellback' : 'grazer');
+  };
+  const primary = ranked.find((r) => qualifies(r.id)) ?? fallback();
+
   // The next two strong personas become trait chips (a 0.02 score is noise, not a trait), never two
   // chips with the same text.
   const traits: TraitChip[] = [];
   const seenLabels = new Set<string>();
-  for (const r of ranked.slice(1)) {
-    if (r.score < th.traitMinScore) continue;
+  for (const r of ranked) {
+    if (r.id === primary.id || r.score < th.traitMinScore) continue;
     const label = labels[r.id];
     if (seenLabels.has(label)) continue;
     seenLabels.add(label);
@@ -164,5 +206,5 @@ export function scorePersonas(
     if (traits.length === 2) break;
   }
 
-  return { primary: ranked[0], traits, scores: ranked };
+  return { primary, traits, scores: ranked };
 }

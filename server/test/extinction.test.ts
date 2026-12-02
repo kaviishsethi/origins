@@ -401,6 +401,7 @@ test('DeFiLlama buckets: every pool type per DEX, never the Pump.fun app, copyca
     protocolVolume7dUsd: 667_557_036,
     protocolVolume30dUsd: 3_016_602_594,
     protocolFees24hUsd: 1_190_897,
+    protocolFees7dUsd: 0, // the fixture has no 7 d fee total
     protocolFees30dUsd: 38_260_569,
     effectiveFeeRatePct: 1.25,
   });
@@ -560,10 +561,14 @@ test('field dispatch is deterministic and only restates computed numbers', () =>
   assert.equal(a.solChange24hPct, -2.3);
   assert.equal(a.headline, '45% of indexed Orca pools still trade $1K+/day at day 30; Pump.fun: 3%');
   assert.equal(a.bullets.length, 4);
-  assert.match(a.bullets[0], /^Chapter: Solana is in the Ice age chapter \(Long winter\) since 2026-02-01\. SOL closed 52%/);
+  // Plain crypto terms only: the market phase, never the app's chapter or habitat names.
+  assert.match(a.bullets[0], /^Today: Solana has been in a long winter since 2026-02-01\. SOL closed 52%/);
+  for (const text of [a.headline, a.summaryParagraph, ...a.bullets, ...a.xThread]) {
+    assert.doesNotMatch(text, /Ice age|chapter|Deep Lagoon|Hatchery|First Cities/, text);
+  }
   assert.match(a.bullets[0], /\.$/);
   assert.doesNotMatch(a.bullets[0], /\.\.$/);
-  assert.match(a.bullets[1], /Orca's Deep Lagoon kept 45% of 60 indexed pools trading \$1K\+\/day at day 30 \(±12\.6 pts\)/);
+  assert.match(a.bullets[1], /Launchpads: Orca kept 45% of 60 indexed pools trading \$1K\+\/day at day 30 \(±12\.6 pts\)/);
   assert.doesNotMatch(a.bullets[1], /Secondary pools/);
   const flagged = labFixture();
   flagged.dexes = flagged.dexes.map((d) => (d.dexId === 'orca' ? { ...d, establishedAssetPools: 14 } : d));
@@ -575,7 +580,7 @@ test('field dispatch is deterministic and only restates computed numbers', () =>
   assert.match(a.summaryParagraph, /; 30% \(Orca\) and 2% \(Pump\.fun\) are alive today\./);
   assert.match(a.bullets[2], /^Sectors: AI Agents moved −6\.0% in 24 h to \$3\.0B market cap/);
   assert.match(a.bullets[3], /^Baseline: this is the lab's first weekly snapshot \(300 pools across 5 venues\)/);
-  assert.match(a.summaryParagraph, /^SOL trades at \$142\.50 \(−2\.3% in 24 h\) in the Ice age chapter/);
+  assert.match(a.summaryParagraph, /^SOL trades at \$142\.50 \(−2\.3% in 24 h\), in a long winter since 2026-02-01\./);
 });
 
 test('field dispatch reports week-over-week deltas against the latest earlier week', () => {

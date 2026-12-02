@@ -28,8 +28,8 @@ export const WORLD_TINT: Record<WorldId, string> = { solana: '#245ec9', wallet: 
 /** The Universe's own sky, for the rise back out. */
 export const UNIVERSE_TINT = '#132158';
 
-/** Cards in a Wrapped pack, straight from the deck's type. */
-const PACK_SIZE: WrappedDeck['cards']['length'] = 5;
+/** Cards in the Solana Wrapped pack (nine moments, the last a Holo). */
+const PACK_SIZE = 9;
 
 const f1 = (n: number) => n.toFixed(1);
 

@@ -283,6 +283,19 @@ export interface WorldData {
    */
   ath: { price: number; date: string; basis: 'intraday' | 'daily-close'; dailyClose?: { price: number; date: string } };
   atl: { price: number; date: string; basis: 'intraday' | 'daily-close'; dailyClose?: { price: number; date: string } };
+  /** The five Solana-ecosystem tokens (≥$50M cap, no stables or wrappers) with the best 1-year return. Absent on older caches. */
+  topTokens1y?: TopToken1y[];
+}
+
+/** A Solana-ecosystem token ranked by its 1-year price change (CoinGecko /coins/markets). */
+export interface TopToken1y {
+  id: string;
+  symbol: string;
+  name: string;
+  image?: string;
+  priceUsd: number;
+  marketCapUsd: number;
+  change1yPct: number;
 }
 
 // --- The wallet's life ---
@@ -499,6 +512,55 @@ export interface WalletYearInReview {
   deadTokensTried: number;
   habitats: WalletHabitatSlice[];
   primaryHabitatName: string;
+  /** The earliest non-dust swap in the window (routed legs grouped by tx_hash). */
+  introSwap?: WalletIntroSwap | null;
+  /** The DEX the wallet swapped on most, by grouped swap count. */
+  homeDex?: WalletHomeDex | null;
+  /** Non-dust trades + transfers per UTC hour, index 0..23. */
+  hourlyBuckets?: number[];
+  /** Non-dust trades + transfers per UTC weekday, index 0 = Sunday .. 6 = Saturday. */
+  weekdayBuckets?: number[];
+  /** Inbound dust transfers (spam pings) excluded from every count. */
+  spamPingsBlocked?: number;
+  /** Distinct senders of those dust transfers, when the sender is known. */
+  spamSendersCount?: number;
+  /** SOL's daily close on the wallet's hatch date. */
+  hatchSolCloseUsd?: number;
+  /** Best all-time trade on matched quantity only: tokens that arrived by transfer never inflate it. */
+  matchedBestTrade?: WalletMatchedBestTrade | null;
+}
+
+/** The wallet's first swap of the rolling year. */
+export interface WalletIntroSwap {
+  symbol: string;
+  name: string;
+  address: string;
+  date: string;
+  timestampIso: string;
+  valueUsd: number;
+  dex?: string;
+}
+
+/** The wallet's most-used DEX in the rolling year. */
+export interface WalletHomeDex {
+  dex: string;
+  swaps: number;
+  /** Share of swaps with a known DEX, 0..100. */
+  sharePct: number;
+}
+
+/** Profit on the quantity both bought and sold: min(bought, sold) × (avg sell − avg buy). */
+export interface WalletMatchedBestTrade {
+  symbol: string;
+  name: string;
+  matchedPnlUsd: number;
+  roiPct: number;
+  avgBuyUsd: number;
+  avgSellUsd: number;
+  /** The ledger is all-time: the year the wallet hatched, 'YYYY'. */
+  sinceYear: string;
+  /** A SOL staking wrapper (mSOL, jitoSOL, bSOL, INF): a long SOL hold, not a token trade. */
+  isStakingHold?: boolean;
 }
 
 /** The wallet's token survival rate set against Solana's day-30 launch survival. */
@@ -598,9 +660,31 @@ export interface DexUsage24h {
   protocolVolume7dUsd?: number;
   protocolVolume30dUsd?: number;
   protocolFees24hUsd?: number;
+  protocolFees7dUsd?: number;
   protocolFees30dUsd?: number;
   /** Protocol 24h fees / protocol 24h volume as a percentage (e.g. 1.25% on Pump.fun vs 0.08% on Orca). */
   effectiveFeeRatePct?: number;
+  /** The DEX's 5 largest pools by 24 h volume, from the same CoinGecko top-20 page as the counts above. */
+  topPools?: DexTopPool[];
+}
+
+/** One of a DEX's largest pools right now (CoinGecko `/dexes/{dex}/pools`). */
+export interface DexTopPool {
+  address: string;
+  /** Pool name as CoinGecko reports it, e.g. 'SOL / USDC'. */
+  name: string;
+  baseSymbol: string;
+  liquidityUsd: number;
+  volume24hUsd: number;
+  priceUsd: number;
+}
+
+/** One complete UTC day of protocol-wide volume and fees per venue (DeFiLlama), every venue present. */
+export interface DexDailyVenuePoint {
+  /** 'YYYY-MM-DD' UTC; DeFiLlama keys each day by the day itself. */
+  date: string;
+  volumeByDex: Record<DexId, number>;
+  feesByDex: Record<DexId, number>;
 }
 
 /** One weekly snapshot of every DEX's survival rates, keyed by the week's Monday (UTC). */
@@ -634,6 +718,13 @@ export interface ExtinctionLabData {
   cohortWaves?: CohortDecayWave[];
   /** Pump.fun vs PumpSwap: survival and live 24 h usage side by side (absent unless both are measured). */
   graduationBridge?: GraduationBridge;
+  /** Up to 365 complete UTC days of protocol-wide volume and fees per venue, oldest first (DeFiLlama). */
+  dailyVenueSeries?: DexDailyVenuePoint[];
+  /**
+   * The DEX economics finding (30 d protocol fees and volume across the five venues), absent without
+   * DeFiLlama data. The world, board and brief all quote this one string.
+   */
+  economicsHeadline?: string;
 }
 
 /** One DEX inside a launch wave, measured only on the alive-today rule. */
@@ -795,6 +886,8 @@ export interface OffHoursPoint {
   ts: number;
   price: number;
   nyseOpen: boolean;
+  /** USD traded in the top Solana pool during the UTC hour containing `ts` (absent when not measured). */
+  volumeUsd?: number;
 }
 
 /** While Wall Street sleeps: how much of a tokenized stock's 7-day movement came with the NYSE closed. */
@@ -816,6 +909,10 @@ export interface OffHoursAsset {
   /** ISO 8601 end of that hour. */
   biggestOffHoursMoveAt: string;
   hourlyPoints: OffHoursPoint[];
+  /** USD traded in the token's top Solana pool over the last 168 hourly candles. */
+  totalVolume7dUsd?: number;
+  /** Share of totalVolume7dUsd traded while the NYSE was closed (compare with offHoursTimeSharePct). */
+  offHoursVolumeSharePct?: number;
 }
 
 /** A tokenized asset on Solana: who holds it and how much it trades onchain. */
@@ -849,8 +946,10 @@ export interface RwaBiomeData {
   tradfiScale: TradFiScaleItem[];
   offHours: OffHoursAsset[];
   solanaAssets: SolanaRwaAsset[];
-  /** Daily tokenized-gold market cap (CoinGecko /rwas/gold), oldest first. */
-  goldHistory90d: { date: string; marketCapUsd: number }[];
+  /** Daily tokenized-gold market cap (CoinGecko /rwas/gold), oldest first: the last 90 days of goldHistory365d. */
+  goldHistory90d: GoldHistoryPoint[];
+  /** Up to 365 daily closes of tokenized gold, oldest first, dated by the trading day they close. */
+  goldHistory365d?: GoldHistoryPoint[];
   totalTrackedIssuers: number;
   featuredIssuers: string[];
   stablecoinCompliance?: StablecoinComplianceSummary;
@@ -860,6 +959,16 @@ export interface RwaBiomeData {
   totalSolanaRwaTvlUsd?: number;
   spotSpread?: SpotReferenceSpread;
   solanaCatalog?: SolanaRwaCatalogSummary;
+}
+
+/** One daily close of tokenized gold (CoinGecko /rwas/gold/market_chart). */
+export interface GoldHistoryPoint {
+  /** 'YYYY-MM-DD': the UTC day this close ends (CoinGecko stamps it 00:00 UTC of the next day). */
+  date: string;
+  marketCapUsd: number;
+  priceUsd?: number;
+  /** marketCapUsd / priceUsd: troy ounces represented by tokenized gold. */
+  impliedSupplyOz?: number;
 }
 
 export type SolanaRwaBucket = 'stocks' | 'treasuries' | 'gold' | 'credit-funds';
@@ -875,6 +984,16 @@ export interface SolanaRwaCatalogItem {
   volume24hUsd: number;
   change24hPct: number | null;
   geckoTerminalUrl: string;
+  /**
+   * What marketCapUsd measures: 'solana' = the SPL mint's supply × price (CoinGecko onchain tokens/multi),
+   * 'global' = CoinGecko's all-chain coin market cap (Solana supply unavailable).
+   */
+  marketCapScope?: 'global' | 'solana';
+  /** CoinGecko's all-chain market cap, kept beside a Solana-scoped marketCapUsd. */
+  globalMarketCapUsd?: number;
+  /** Liquidity and 24 h volume across the mint's Solana pools (CoinGecko onchain). */
+  solanaPoolLiquidityUsd?: number;
+  solanaVolume24hUsd?: number;
 }
 
 export interface SolanaRwaCatalogSummary {
@@ -885,8 +1004,12 @@ export interface SolanaRwaCatalogSummary {
     gold: number;
     creditFunds: number;
   };
-  /** Note explaining that global cross-chain mcap is reported for multi-chain assets like BUIDL/USDY/PAXG. */
+  /** How marketCapUsd is scoped (Solana mint supply where measured, else global). */
   note: string;
+  /** Sum of Solana-scoped market caps over every catalog token (not only the 60 items); absent when none was measured. */
+  solanaMarketCapTotalUsd?: number;
+  /** Catalog tokens whose marketCapUsd is Solana-scoped. */
+  solanaScopedCount?: number;
   /** Top assets sorted by marketCapUsd desc (capped at 60 items for fast UI). */
   items: SolanaRwaCatalogItem[];
 }

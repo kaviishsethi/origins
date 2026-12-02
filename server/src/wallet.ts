@@ -13,17 +13,21 @@ import { DiskCache } from './cache.ts';
 import { isFossilToken } from '../../shared/eras.ts';
 import { scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
-import { getTokenLookup, isSolWrapperSymbol, isStablecoinSymbol } from './world.ts';
+import { getTokenLookup, isSolWrapperSymbol, isStablecoinSymbol, sanitizeTokenLabel } from './world.ts';
 import { csvField, peekExtinctionLab } from './extinction.ts';
 import { SAMPLE_WALLETS } from './samples.ts';
 import type { TokenLookup, TokenMeta } from './world.ts';
 import type {
+  DailyPoint,
   KeyMoment,
   TokenCategory,
   WalletFossil,
   WalletHabitatSlice,
   WalletHolding,
+  WalletHomeDex,
+  WalletIntroSwap,
   WalletLife,
+  WalletMatchedBestTrade,
   WalletProgressEvent,
   WalletSurvivalBenchmark,
   WalletYearInReview,
@@ -125,6 +129,9 @@ export interface RawTrade {
     price_to_in_usd?: string;
     volume_in_usd?: string;
     pool_address?: string;
+    pool_dex?: string;
+    tx_hash?: string;
+    tx_from_address?: string;
     is_anomalous?: boolean;
   };
 }
@@ -138,6 +145,11 @@ export interface RawTransfer {
     amount?: string;
     name?: string;
     symbol?: string;
+    from_address?: string;
+    to_address?: string;
+    tx_hash?: string;
+    value_usd?: string;
+    price_usd?: string;
   };
 }
 
@@ -163,7 +175,7 @@ interface RawBalances {
   };
 }
 
-interface RawPnlToken {
+export interface RawPnlToken {
   address?: string;
   name?: string;
   symbol?: string;
@@ -275,14 +287,44 @@ interface ActivityWindow {
 
 type EmitFn = (event: WalletProgressEvent) => void;
 
+/** Pages (100 rows each) read per window for the story; probes that only ask "any activity?" read one. */
+const MAX_PAGES_PER_WINDOW = 5;
+
+/**
+ * One window of a wallet list endpoint, following `meta.next_cursor` up to `maxPages` pages. Each page is
+ * its own request (the cursor is a query param), so each page caches under its own key. The returned
+ * `next_cursor` is the last page's: non-null means the window is still truncated.
+ */
+async function fetchPaged<T>(
+  cfg: CoinGeckoConfig,
+  path: string,
+  from: string,
+  to: string,
+  ttlMs: number,
+  maxPages: number,
+): Promise<RawList<T> | null> {
+  const first = await cgGetOptional<RawList<T>>(cfg, path, { from, to }, ttlMs);
+  if (!first) return null;
+  const data = [...(first.data ?? [])];
+  let cursor = first.meta?.next_cursor ?? null;
+  for (let page = 1; cursor && page < maxPages; page++) {
+    const next = await cgGetOptional<RawList<T>>(cfg, path, { from, to, cursor }, ttlMs);
+    if (!next) break;
+    data.push(...(next.data ?? []));
+    cursor = next.meta?.next_cursor ?? null;
+  }
+  return { data, meta: { next_cursor: cursor } };
+}
+
 function fetchTransfers(
   cfg: CoinGeckoConfig,
   address: string,
   from: string,
   to: string,
   ttlMs: number,
+  maxPages = 1,
 ): Promise<RawList<RawTransfer> | null> {
-  return cgGetOptional<RawList<RawTransfer>>(cfg, `/onchain/networks/solana/wallets/${address}/transfers`, { from, to }, ttlMs);
+  return fetchPaged<RawTransfer>(cfg, `/onchain/networks/solana/wallets/${address}/transfers`, from, to, ttlMs, maxPages);
 }
 
 function fetchTrades(
@@ -291,8 +333,9 @@ function fetchTrades(
   from: string,
   to: string,
   ttlMs: number,
+  maxPages = 1,
 ): Promise<RawList<RawTrade> | null> {
-  return cgGetOptional<RawList<RawTrade>>(cfg, `/onchain/networks/solana/wallets/${address}/trades`, { from, to }, ttlMs);
+  return fetchPaged<RawTrade>(cfg, `/onchain/networks/solana/wallets/${address}/trades`, from, to, ttlMs, maxPages);
 }
 
 function windowDates(window: ActivityWindow): string[] {
@@ -439,11 +482,13 @@ async function buildWalletLife(
     memo.set(key, promise);
     return promise;
   };
-  const scanWindow = async (from: string, to: string, withTrades = false): Promise<ActivityWindow> => {
-    const key = `${from}:${to}`;
+  // `pages` > 1 follows next_cursor so a busy month is read in full (the recent and rolling-year windows);
+  // the hatch probes only ask whether a window is active, so they read one page.
+  const scanWindow = async (from: string, to: string, withTrades = false, pages = 1): Promise<ActivityWindow> => {
+    const key = `${from}:${to}:${pages}`;
     const [transfers, trades] = await Promise.all([
-      memoized(transferMemo, key, () => fetchTransfers(cfg, address, from, to, ttlFor(to))),
-      withTrades ? memoized(tradeMemo, key, () => fetchTrades(cfg, address, from, to, ttlFor(to))) : Promise.resolve(null),
+      memoized(transferMemo, key, () => fetchTransfers(cfg, address, from, to, ttlFor(to), pages)),
+      withTrades ? memoized(tradeMemo, key, () => fetchTrades(cfg, address, from, to, ttlFor(to), pages)) : Promise.resolve(null),
     ]);
     return {
       from,
@@ -471,14 +516,14 @@ async function buildWalletLife(
     progress('Scanning Solana eras…', 50);
 
     const recentFrom = addDays(today, -29);
-    const recentPromise = scanWindow(recentFrom, today, true);
+    const recentPromise = scanWindow(recentFrom, today, true, MAX_PAGES_PER_WINDOW);
 
     // The rolling year for Wrapped: every 30-day window of the last 365 days. Transfers first; trades
     // only for an active window (every trade moves tokens), as the checkpoints do. A busy wallet's 30-day
     // window can time out upstream (408, not retried); it is then read as two halves that share a day.
     const scanYearWindow = async (from: string, to: string): Promise<ActivityWindow> => {
       const window = await scanWindow(from, to);
-      return hasActivity(window) ? scanWindow(from, to, true) : window;
+      return hasActivity(window) ? scanWindow(from, to, true, MAX_PAGES_PER_WINDOW) : window;
     };
     const yearPromise = Promise.all(
       yearWindows(today).map(async ([from, to]): Promise<ActivityWindow[]> => {
@@ -678,7 +723,7 @@ async function buildWalletLife(
     hatchWindow,
     ...yearScan.filter(hasActivity),
   ];
-  const windowsScanned = new Set([...transferMemo.keys(), ...tradeMemo.keys()]).size;
+  const windowsScanned = new Set([...transferMemo.keys(), ...tradeMemo.keys()].map((key) => key.split(':').slice(0, 2).join(':'))).size;
   const activityDates = new Set<string>();
   for (const window of allWindows) for (const date of windowDates(window)) activityDates.add(date);
 
@@ -844,6 +889,9 @@ async function buildWalletLife(
         isFossil: status ? statusIsDead(status, meta?.athChangePct) : meta?.isFossil === true,
       };
     },
+    pnlTokens,
+    hatchDate,
+    daily: world.daily,
   });
 
   // Survival benchmark: every bought creature whose live state is known, alive or dead today.
@@ -905,8 +953,7 @@ async function buildWalletLife(
       const price = num(balance.price_usd);
       const status = balance.address ? tokenStatus.get(balance.address) : undefined;
       return {
-        symbol: balance.symbol ?? '',
-        name: balance.name ?? balance.symbol ?? '',
+        ...sanitizeTokenLabel({ symbol: balance.symbol ?? '', name: balance.name ?? balance.symbol ?? '' }),
         address: balance.address ?? '',
         balanceUsd: num(balance.value_usd),
         priceUsd: price,
@@ -1011,17 +1058,154 @@ const dateOf = (timestamp: string | undefined): string | null => {
   return Number.isFinite(ts) ? isoDay(ts) : null;
 };
 
+/** Below this, an inbound transfer is a spam ping, not activity (both rules are inbound-only). */
+const DUST_SOL = 0.001; // 1,000,000 lamports
+const DUST_USD = 0.05;
+
+/**
+ * An inbound dust transfer: SOL/wSOL under 0.001 SOL (the 1–1,000 lamport address-poisoning pings), or
+ * any token CoinGecko values under $0.05. Outbound transfers are the wallet's own act and never dust.
+ */
+export function isDustTransfer(transfer: RawTransfer): boolean {
+  const a = transfer.attributes;
+  if (a?.direction !== 'in') return false;
+  const amount = Number(a.amount);
+  if (isSolLike(a.symbol, a.token_address) && Number.isFinite(amount) && amount > 0 && amount < DUST_SOL) return true;
+  const valueUsd = Number(a.value_usd);
+  return a.value_usd !== undefined && Number.isFinite(valueUsd) && valueUsd > 0 && valueUsd < DUST_USD;
+}
+
+/** CoinGecko pool_dex ids → the venue names people know. Unknown ids are title-cased. */
+export function normalizeDexName(poolDex: string | undefined): string | null {
+  const id = (poolDex ?? '').trim().toLowerCase();
+  if (!id) return null;
+  if (id.startsWith('pumpswap') || id.startsWith('pump-swap')) return 'PumpSwap';
+  if (id.startsWith('pump-fun') || id.startsWith('pumpfun') || id === 'pump') return 'Pump.fun';
+  if (id.startsWith('raydium')) return 'Raydium';
+  if (id.startsWith('meteora')) return 'Meteora';
+  if (id.startsWith('orca')) return 'Orca';
+  if (id.startsWith('pancakeswap')) return 'PancakeSwap';
+  if (id.startsWith('phoenix')) return 'Phoenix';
+  if (id.startsWith('lifinity')) return 'Lifinity';
+  return id
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+/** One swap as the wallet made it: an aggregator routes one swap across several pools, one row per leg. */
+interface GroupedSwap {
+  key: string;
+  ts: number;
+  date: string;
+  /** The largest leg: the hops carry the same value, so summing them would count it once per pool. */
+  volumeUsd: number;
+  kind: string | undefined;
+  /** Net token in and out across the legs (an intermediate hop is both, so it cancels). */
+  inputs: string[];
+  outputs: string[];
+  /** Raw pool_dex of the largest leg that has one. */
+  poolDex: string | undefined;
+}
+
+/** Group trade rows into swaps by tx_hash (falling back to the row id), so one routed swap counts once. */
+export function groupSwaps(trades: RawTrade[]): GroupedSwap[] {
+  const groups = new Map<string, RawTrade[]>();
+  trades.forEach((trade, i) => {
+    const key = trade.attributes?.tx_hash || trade.id || `row:${i}`;
+    const legs = groups.get(key);
+    if (legs) legs.push(trade);
+    else groups.set(key, [trade]);
+  });
+  const swaps: GroupedSwap[] = [];
+  for (const [key, legs] of groups) {
+    const ts = Math.min(...legs.map((leg) => Date.parse(leg.attributes?.block_timestamp ?? '')).filter(Number.isFinite));
+    if (!Number.isFinite(ts)) continue;
+    const byVolume = [...legs].sort((a, b) => tradeVolumeUsd(b) - tradeVolumeUsd(a));
+    const froms = legs.map((leg) => leg.attributes?.from_token_address).filter((x): x is string => !!x);
+    const tos = legs.map((leg) => leg.attributes?.to_token_address).filter((x): x is string => !!x);
+    const netIn = [...new Set(froms.filter((x) => !tos.includes(x)))];
+    const netOut = [...new Set(tos.filter((x) => !froms.includes(x)))];
+    swaps.push({
+      key,
+      ts,
+      date: isoDay(ts),
+      volumeUsd: tradeVolumeUsd(byVolume[0]),
+      kind: byVolume[0].attributes?.kind,
+      // A circular route (SOL → X → SOL) nets to nothing: fall back to every token it touched.
+      inputs: netIn.length + netOut.length > 0 ? netIn : [...new Set(froms)],
+      outputs: netIn.length + netOut.length > 0 ? netOut : [...new Set(tos)],
+      poolDex: byVolume.find((leg) => leg.attributes?.pool_dex)?.attributes?.pool_dex,
+    });
+  }
+  return swaps.sort((a, b) => a.ts - b.ts);
+}
+
+/** The SOL staking wrappers whose ledger rows are a long SOL hold, not a token trade. */
+const isStakingWrapper = (symbol: string | undefined, address: string | undefined): boolean =>
+  isSolWrapperSymbol(symbol) && !isSolLike(symbol, address);
+
+const MATCHED_BEST_MIN_USD = 250;
+const MATCHED_STAKING_MIN_USD = 1000;
+/** Sold at most this multiple of what was bought: more means most of the sold tokens arrived by transfer. */
+const MATCHED_SELL_RATIO = 1.2;
+
+/**
+ * The best trade on matched quantity only: min(bought, sold) × (avg sell − avg buy). Tokens that arrived by
+ * transfer carry no cost basis, so a position that sold over 1.2× what it bought is skipped outright, and
+ * the matched quantity never counts them. A token trade needs ≥$250; a SOL staking wrapper (mSOL, jitoSOL,
+ * bSOL, INF) needs ≥$1,000 and is flagged as a staking hold. The larger qualifying profit wins.
+ */
+export function computeMatchedBestTrade(pnlTokens: RawPnlToken[], hatchDate: string): WalletMatchedBestTrade | null {
+  let best: WalletMatchedBestTrade | null = null;
+  for (const token of pnlTokens) {
+    const symbol = token.symbol ?? '';
+    if (!symbol || isPureStable(symbol) || isStablecoinSymbol(symbol) || isSolLike(symbol, token.address)) continue;
+    const staking = isStakingWrapper(symbol, token.address);
+    const buyAmt = num(token.total_buy_token_amount);
+    const sellAmt = num(token.total_sell_token_amount);
+    const avgBuy = num(token.average_buy_price_usd);
+    const avgSell = num(token.average_sell_price_usd);
+    if (!(buyAmt > 0 && sellAmt > 0 && avgBuy > 0 && avgSell > avgBuy && sellAmt <= MATCHED_SELL_RATIO * buyAmt)) continue;
+    const matchedQty = Math.min(buyAmt, sellAmt);
+    const matchedPnlUsd = matchedQty * (avgSell - avgBuy);
+    // The matched sells can never be worth more than every sell together: past that, upstream decimals glitched.
+    const soldUsd = num(token.total_sell_usd);
+    if (soldUsd > 0 && matchedQty * avgSell > soldUsd * PNL_SANITY_RATIO) continue;
+    if (matchedPnlUsd < (staking ? MATCHED_STAKING_MIN_USD : MATCHED_BEST_MIN_USD)) continue;
+    if (best && best.matchedPnlUsd >= matchedPnlUsd) continue;
+    best = {
+      ...sanitizeTokenLabel({ symbol, name: token.name || symbol }),
+      matchedPnlUsd: round2(matchedPnlUsd),
+      roiPct: round1(((avgSell - avgBuy) / avgBuy) * 100),
+      avgBuyUsd: avgBuy,
+      avgSellUsd: avgSell,
+      sinceYear: hatchDate.slice(0, 4),
+      ...(staking ? { isStakingHold: true } : {}),
+    };
+  }
+  return best;
+}
+
 /**
  * The wallet's rolling year (today and the 364 days before it): totals, a 12-month rhythm ending in
- * today's UTC month, its busiest month and day, top tokens and habitats. Pure: trades and transfers in,
- * token metadata through `resolveToken`. Activity in the window's partial oldest month counts in the
- * totals but has no bar, because the rhythm is exactly 12 calendar months.
+ * today's UTC month, its busiest month and day, top tokens, habitats and its daily rhythm. Pure: trades and
+ * transfers in, token metadata through `resolveToken`. Activity in the window's partial oldest month counts
+ * in the totals but has no bar, because the rhythm is exactly 12 calendar months.
+ *
+ * A swap is one transaction: routed legs sharing a tx_hash count once, at the largest leg's volume.
+ * Inbound dust transfers are spam and count only in `spamPingsBlocked`. The all-time `pnlTokens` ledger
+ * feeds `matchedBestTrade`; `daily` and `hatchDate` give `hatchSolCloseUsd`.
  */
 export function buildWalletYearInReview(opts: {
   today: string;
   trades: RawTrade[];
   transfers: RawTransfer[];
   resolveToken: (address: string, symbol?: string) => YearTokenMeta | null;
+  pnlTokens?: RawPnlToken[];
+  hatchDate?: string;
+  daily?: Array<Pick<DailyPoint, 'date' | 'price'>>;
 }): WalletYearInReview {
   const { today, resolveToken } = opts;
   const windowFrom = addDays(today, -(YEAR_DAYS - 1));
@@ -1055,17 +1239,37 @@ export function buildWalletYearInReview(opts: {
   };
   const isQuote = (tokenAddress: string, m: YearTokenMeta | null): boolean =>
     isSolOrWrapper(m?.symbol, tokenAddress) || isStablecoinSymbol(m?.symbol) || isPureStable(m?.symbol);
+  const labelFor = (tokenAddress: string): { symbol: string; name: string } => {
+    const m = meta(tokenAddress);
+    return sanitizeTokenLabel({
+      symbol: m?.symbol || `${tokenAddress.slice(0, 4)}…${tokenAddress.slice(-4)}`,
+      name: m?.name || m?.symbol || tokenAddress,
+    });
+  };
+
+  // The daily rhythm counts each transaction once: a swap's own token movements share its tx_hash.
+  const hourlyBuckets = new Array<number>(24).fill(0);
+  const weekdayBuckets = new Array<number>(7).fill(0);
+  const rhythmKeys = new Set<string>();
+  const addRhythm = (key: string, ts: number): void => {
+    if (rhythmKeys.has(key)) return;
+    rhythmKeys.add(key);
+    const d = new Date(ts);
+    hourlyBuckets[d.getUTCHours()]++;
+    weekdayBuckets[d.getUTCDay()]++;
+  };
 
   let tradesCount = 0;
   let volumeUsd = 0;
-  for (const trade of opts.trades) {
-    const a = trade.attributes;
-    const date = dateOf(a?.block_timestamp);
+  let introSwap: WalletIntroSwap | null = null;
+  const dexCounts = new Map<string, number>();
+  for (const swap of groupSwaps(opts.trades)) {
+    const { date, volumeUsd: volume } = swap;
     if (!inWindow(date)) continue;
-    const volume = tradeVolumeUsd(trade);
     tradesCount++;
     volumeUsd += volume;
     activeDates.add(date);
+    addRhythm(swap.key, swap.ts);
     const m = monthIndex.get(date.slice(0, 7));
     if (m) {
       m.trades++;
@@ -1075,16 +1279,16 @@ export function buildWalletYearInReview(opts: {
     day.trades++;
     day.volumeUsd += volume;
     days.set(date, day);
+    const dex = normalizeDexName(swap.poolDex);
+    if (dex) dexCounts.set(dex, (dexCounts.get(dex) ?? 0) + 1);
 
     // The traded token is the side that is neither SOL nor a stablecoin: bought on a buy, sold on a sell.
-    const buy = a?.kind === 'buy';
-    const sides = buy ? [a?.to_token_address, a?.from_token_address] : [a?.from_token_address, a?.to_token_address];
-    const tokenAddress = sides.find((side): side is string => !!side && !isQuote(side, meta(side)));
+    const sides = swap.kind === 'buy' ? [...swap.outputs, ...swap.inputs] : [...swap.inputs, ...swap.outputs];
+    const tokenAddress = sides.find((side) => !isQuote(side, meta(side)));
     if (!tokenAddress) continue;
     const tokenMeta = meta(tokenAddress);
     const entry = tokens.get(tokenAddress) ?? {
-      symbol: tokenMeta?.symbol || `${tokenAddress.slice(0, 4)}…${tokenAddress.slice(-4)}`,
-      name: tokenMeta?.name || tokenMeta?.symbol || tokenAddress,
+      ...labelFor(tokenAddress),
       address: tokenAddress,
       trades: 0,
       volumeUsd: 0,
@@ -1094,14 +1298,35 @@ export function buildWalletYearInReview(opts: {
     entry.trades++;
     entry.volumeUsd += volume;
     tokens.set(tokenAddress, entry);
+
+    // Swaps are sorted oldest first, so the first real-money one is the year's opening move.
+    if (!introSwap && volume >= DUST_USD) {
+      introSwap = {
+        ...labelFor(tokenAddress),
+        address: tokenAddress,
+        date,
+        timestampIso: new Date(swap.ts).toISOString(),
+        valueUsd: round2(volume),
+        ...(dex ? { dex } : {}),
+      };
+    }
   }
 
   let transfersCount = 0;
+  let spamPingsBlocked = 0;
+  const spamSenders = new Set<string>();
   for (const transfer of opts.transfers) {
-    const date = dateOf(transfer.attributes?.block_timestamp);
+    const a = transfer.attributes;
+    const date = dateOf(a?.block_timestamp);
     if (!inWindow(date)) continue;
+    if (isDustTransfer(transfer)) {
+      spamPingsBlocked++;
+      if (a?.from_address) spamSenders.add(a.from_address);
+      continue;
+    }
     transfersCount++;
     activeDates.add(date);
+    addRhythm(a?.tx_hash || transfer.id || `transfer:${transfersCount}`, Date.parse(a!.block_timestamp!));
     const m = monthIndex.get(date.slice(0, 7));
     if (m) m.transfers++;
   }
@@ -1125,6 +1350,14 @@ export function buildWalletYearInReview(opts: {
   for (const token of ranked) counts[token.category] += token.trades;
   const habitats = habitatSlices(counts);
 
+  const swapsWithDex = [...dexCounts.values()].reduce((sum, n) => sum + n, 0);
+  const topDex = [...dexCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const homeDex: WalletHomeDex | null = topDex
+    ? { dex: topDex[0], swaps: topDex[1], sharePct: round1((topDex[1] / swapsWithDex) * 100) }
+    : null;
+
+  const hatchClose = opts.hatchDate && opts.daily ? solCloseOn(opts.daily, opts.hatchDate) : undefined;
+
   return {
     windowFrom,
     windowTo,
@@ -1141,7 +1374,28 @@ export function buildWalletYearInReview(opts: {
     deadTokensTried: ranked.filter((token) => token.isFossil).length,
     habitats,
     primaryHabitatName: habitats[0]?.habitatName ?? HABITAT_NAMES.other,
+    introSwap,
+    homeDex,
+    hourlyBuckets,
+    weekdayBuckets,
+    spamPingsBlocked,
+    ...(spamSenders.size > 0 ? { spamSendersCount: spamSenders.size } : {}),
+    ...(typeof hatchClose === 'number' && hatchClose > 0 ? { hatchSolCloseUsd: hatchClose } : {}),
+    matchedBestTrade: opts.pnlTokens && opts.hatchDate ? computeMatchedBestTrade(opts.pnlTokens, opts.hatchDate) : null,
   };
+}
+
+/**
+ * SOL's close on `date`. CoinGecko's 00:00 UTC point stamped D is the close of D − 1, so `date`'s close is the
+ * point stamped `date` + 1; only when that point does not exist yet and `date`'s own point is the series' last
+ * (today's live, intraday price) does that point stand in. The Wrapped age card pins the same point.
+ */
+export function solCloseOn(daily: ReadonlyArray<Pick<DailyPoint, 'date' | 'price'>>, date: string): number | undefined {
+  const next = addDays(date, 1);
+  const close = daily.find((point) => point.date === next);
+  if (close) return close.price;
+  const last = daily[daily.length - 1];
+  return last?.date === date ? last.price : undefined;
 }
 
 // --- Survival benchmark ---
@@ -1741,7 +1995,7 @@ export async function getWalletLife(
 ): Promise<WalletLife> {
   if (!isValidSolanaAddress(address)) throw new InvalidWalletAddressError(address);
 
-  const key = `origins:wallet:v11:${address}:${todayIso()}`;
+  const key = `origins:wallet:v13:${address}:${todayIso()}`;
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });

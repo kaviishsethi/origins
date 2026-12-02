@@ -1,12 +1,15 @@
 // The walkable-world kit shared by both Data Worlds (Token Launchpads & DEXs, RWAs vs. Wall Street):
 // stage sizing (1 SVG unit = 1 CSS px, so every label's font-size is its real size), a terrain of
-// plateaus joined by valleys, the rigged gecko walking that terrain by arc length, world keys, the
-// milestone Data Board that opens when the gecko arrives, and the slide-over drawer.
+// plateaus joined by valleys, the rigged gecko walking that terrain by arc length, world keys, deep
+// links, the Observatory Sheet (with the dock as its tab bar) that opens when the gecko arrives, and
+// the slide-over drawer.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
 import { delay, type Tower } from './BiomeBackdrop.tsx';
-import { ArrowIcon, CloseIcon } from '../ui/icons.tsx';
+import { CloseIcon } from '../ui/icons.tsx';
+import { exportSvgPng } from './chartKit.tsx';
+import { useCopy } from './share.ts';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -279,7 +282,7 @@ export function useWorldKeys(enabled: boolean, count: number, index: number, go:
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('.obs-details[open]')) return;
       const s = state.current;
       const k = e.key.toLowerCase();
       if (k === 'arrowleft' || k === 'a') s.go(Math.max(0, s.index - 1));
@@ -342,100 +345,258 @@ export function useDataBoard(reducedMotion: boolean) {
   return { open, arrive, arm, close, show };
 }
 
+// --- Deep links ---------------------------------------------------------------------------------
+
+/** One query parameter of the current Lab URL. */
+export function labParam(name: string): string | null {
+  return typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(name);
+}
+
+/** Rewrites Lab query parameters in place (replaceState), so Back still walks the layers, not every tab. */
+export function setLabParams(params: Record<string, string | null>): void {
+  const u = new URL(window.location.href);
+  if (!u.pathname.startsWith('/lab')) return;
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null) u.searchParams.delete(k);
+    else u.searchParams.set(k, v);
+  }
+  const next = `${u.pathname}${u.search}${u.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, '', next);
+}
+
+// --- Observatory Sheet ----------------------------------------------------------------------------
+
+export interface SheetTab {
+  id: string;
+  label: string;
+  color: string;
+}
+
 /**
- * The spacious milestone board, centred over the world (a near-full sheet on phones). Its head names
- * the milestone and offers "View World" and "World Map"; its foot steps to the previous and next
- * milestone like a research deck. The body scrolls on its own and restarts at the top on every board.
+ * The world's milestone dock, which doubles as the sheet's tab bar: digits 1…n and a
+ * short label. In reading mode the chips are tabs (`aria-selected`); a pick swaps the sheet at once
+ * while the gecko walks behind it. `chips` is the phone sheet's scrollable 44 px row.
  */
-export function DataBoard({
-  index,
-  names,
-  kicker,
-  title,
-  accent,
-  onStep,
-  onClose,
-  onMap,
-  children,
-}: {
-  index: number;
-  /** Every milestone's short name, in walking order. */
-  names: readonly string[];
-  kicker: string;
-  title: string;
-  accent: string;
-  onStep: (i: number) => void;
-  onClose: () => void;
-  onMap: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLElement>(null);
+export function TabDock({ tabs, index, onPick, reading, label, variant = 'dock' }: { tabs: SheetTab[]; index: number; onPick: (i: number) => void; reading: boolean; label: string; variant?: 'dock' | 'chips' }) {
+  const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus({ preventScroll: true });
-    return () => prev?.focus?.({ preventScroll: true });
-  }, []);
-  const count = names.length;
-  const prev = index > 0 ? names[index - 1] : null;
-  const next = index < count - 1 ? names[index + 1] : null;
+    if (variant === 'chips') current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [index, variant]);
   return (
-    <div className="lab-board-wrap" style={{ ['--hab' as string]: accent } as CSSProperties}>
-      <button type="button" className="lab-board-scrim" aria-label="Close the Data Board and view the world" tabIndex={-1} onClick={onClose} />
-      <section ref={ref} className="lab-board" role="dialog" aria-label={`${title} Data Board`} tabIndex={-1}>
-        <header className="lab-board-head">
-          <div className="lab-board-nav">
-            <button type="button" className="origins-pill origins-pill-sm lab-arrowed lab-back" onClick={onClose}>
-              <ArrowIcon dir="left" className="lab-arrow" />
-              View World
-            </button>
-            <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onMap}>
-              <ArrowIcon dir="left" className="lab-arrow" />
-              World Map
-            </button>
-          </div>
-          <p className="lab-kicker">
-            Milestone {index + 1} of {count} · {kicker}
-          </p>
-          <h2 className="lab-board-title">{title}</h2>
-        </header>
-        <div key={index} className="lab-board-body">
-          {children}
-        </div>
-        <nav className="lab-board-foot" aria-label="Milestones">
-          <button type="button" className="lab-board-step" disabled={!prev} onClick={() => onStep(index - 1)}>
-            <ArrowIcon dir="left" className="lab-arrow" />
-            <span>
-              <small>Prev</small>
-              {prev ?? 'Start'}
-            </span>
-          </button>
-          <span className="lab-board-dots" aria-hidden>
-            {names.map((n, i) => (
-              <i key={n} className={i === index ? 'is-on' : undefined} />
-            ))}
+    <div className={variant === 'chips' ? 'obs-chips' : 'lab-dock'} role={reading ? 'tablist' : 'group'} aria-label={label}>
+      {tabs.map((t, i) => (
+        <button
+          key={t.id}
+          ref={i === index ? current : undefined}
+          type="button"
+          role={reading ? 'tab' : undefined}
+          aria-selected={reading ? i === index : undefined}
+          aria-current={!reading && i === index ? 'true' : undefined}
+          className={`lab-dock-chip${i === index ? ' is-on' : ''}`}
+          style={{ ['--hab' as string]: t.color } as CSSProperties}
+          onClick={() => onPick(i)}
+        >
+          <span className="lab-dock-key" aria-hidden>
+            {i + 1}
           </span>
-          <button type="button" className="lab-board-step is-next" disabled={!next} onClick={() => onStep(index + 1)}>
-            <span>
-              <small>Next</small>
-              {next ?? 'End'}
-            </span>
-            <ArrowIcon className="lab-arrow" />
-          </button>
-        </nav>
-      </section>
+          <span className="lab-dock-name">{t.label}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
-/** The floating bottom-centre button that reopens the board while the world is in view. */
-export function BoardReopen({ name, onOpen }: { name: string; onOpen: () => void }) {
+/** The board's one-line finding, computed from live numbers. */
+export function SheetLead({ children }: { children: ReactNode }) {
+  return <h3 className="obs-lead">{children}</h3>;
+}
+
+export interface KpiItem {
+  label: string;
+  value: ReactNode;
+}
+/** Flat figures with short labels. */
+export function KpiStrip({ items }: { items: KpiItem[] }) {
   return (
-    <button type="button" className="lab-board-reopen" onClick={onOpen}>
-      <span>
-        Open Data Board: <b>{name}</b>
-      </span>
-      <ArrowIcon className="lab-arrow" />
-    </button>
+    <dl className="obs-kpis">
+      {items.map((k) => (
+        <div key={k.label}>
+          <dt>{k.label}</dt>
+          <dd className="obs-kpi-value">{k.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A signed change: up/down colors always carry their sign; under 0.05% it is a neutral '0.0%'. */
+export function DeltaText({ d }: { d: { text: string; tone: 'up' | 'down' | null } }) {
+  return <span className={d.tone ? `obs-${d.tone}` : 'obs-flat'}>{d.text}</span>;
+}
+
+export function ObservatorySheet({
+  title,
+  accent,
+  tabs,
+  index,
+  onTab,
+  narrow,
+  csvHref,
+  onPng,
+  method,
+  embed,
+  source,
+  detailsOpen,
+  onDetailsChange,
+  detailsLabel = 'Learn more',
+  onClose,
+  children,
+}: {
+  title: string;
+  accent: string;
+  tabs: SheetTab[];
+  index: number;
+  onTab: (i: number) => void;
+  narrow: boolean;
+  csvHref: string;
+  /** Saves this world's share card. */
+  onPng: () => Promise<void>;
+  method: ReactNode;
+  embed: string;
+  source: string;
+  detailsOpen?: boolean;
+  onDetailsChange?: (open: boolean) => void;
+  detailsLabel?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = detailsOpen ?? localOpen;
+  const setOpen = onDetailsChange ?? setLocalOpen;
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const tab = tabs[index];
+  const next = (index + 1) % tabs.length;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    return () => before?.focus({ preventScroll: true });
+  }, []);
+  const downloadPng = () => {
+    const chart = ref.current?.querySelector<SVGSVGElement>('.obs-body svg[data-chart]');
+    return chart ? exportSvgPng(chart, `origins-${tab.id}`) : onPng();
+  };
+  return (
+    <div className="obs-wrap" style={{ ['--hab' as string]: accent } as CSSProperties}>
+      <section ref={ref} className="obs-sheet" role="dialog" aria-label={`${title} Data Board`} tabIndex={-1}>
+        <header className="obs-head">
+          <h2 className="obs-title">{title}</h2>
+          <div className="obs-tools">
+            <button type="button" className="obs-tool" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              {detailsLabel}
+            </button>
+            <button type="button" className="obs-close" onClick={onClose}>View world</button>
+          </div>
+        </header>
+        {narrow && <TabDock tabs={tabs} index={index} onPick={onTab} reading label={`${title} boards`} variant="chips" />}
+        <div
+          key={tab?.id ?? index}
+          className="obs-body"
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            const el = e.target as HTMLElement;
+            touch.current = narrow && t && !el.closest('.ck-plot, .obs-scroll, input, .ck-seg, .obs-hscroll') ? { x: t.clientX, y: t.clientY } : null;
+          }}
+          onTouchEnd={(e) => {
+            const s = touch.current;
+            const t = e.changedTouches[0];
+            touch.current = null;
+            if (!s || !t) return;
+            const dx = t.clientX - s.x;
+            const dy = t.clientY - s.y;
+            if (Math.abs(dx) > 64 && Math.abs(dx) > 2 * Math.abs(dy)) onTab(Math.max(0, Math.min(tabs.length - 1, index + (dx < 0 ? 1 : -1))));
+          }}
+        >
+          {children}
+        </div>
+        <footer className="obs-footer">
+          <span className="obs-src">Data: {source}</span>
+          <button type="button" className="obs-next" aria-label={`Next → ${tabs[next]?.label}`} onClick={() => onTab(next)}>
+            Next →
+          </button>
+        </footer>
+      </section>
+      {open && (
+        <BoardDetails title={title} source={source} csvHref={csvHref} onPng={downloadPng} embed={embed} onClose={() => setOpen(false)}>
+          {method}
+        </BoardDetails>
+      )}
+    </div>
+  );
+}
+
+function BoardDetails({ title, source, csvHref, onPng, embed, onClose, children }: {
+  title: string;
+  source: string;
+  csvHref: string;
+  onPng: () => Promise<void>;
+  embed: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { copied, failed, copy } = useCopy();
+  const [saving, setSaving] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="obs-details"
+      aria-labelledby="obs-details-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="obs-details-panel">
+        <header className="obs-details-head">
+          <h2 id="obs-details-title">Learn more</h2>
+          <button type="button" className="obs-close" onClick={onClose} aria-label="Close Learn more"><CloseIcon /></button>
+        </header>
+        <div className="obs-details-body">
+          <h3>{title}</h3>
+          <p className="obs-details-source">Data: {source}</p>
+          <div className="obs-actions" role="group" aria-label="Export and share">
+            <button type="button" className="obs-tool" disabled={saving === 'busy'} onClick={async () => {
+              setSaving('busy');
+              try {
+                await onPng();
+                setSaving('done');
+              } catch {
+                setSaving('error');
+              }
+            }}>
+              {saving === 'busy' ? 'Saving…' : saving === 'done' ? 'PNG saved' : saving === 'error' ? 'Retry PNG' : 'Download PNG'}
+            </button>
+            <a className="obs-tool" href={csvHref} download>Download CSV</a>
+            <button type="button" className="obs-tool" onClick={() => copy('link', window.location.href)}>
+              {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy Link'}
+            </button>
+            <button type="button" className="obs-tool" onClick={() => copy('embed', embed)}>
+              {copied === 'embed' ? 'Embed copied' : failed === 'embed' ? 'Copy blocked' : 'Copy Embed'}
+            </button>
+          </div>
+          {children}
+        </div>
+      </div>
+    </dialog>
   );
 }
 

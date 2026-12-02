@@ -11,7 +11,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_DIR = fileURLToPath(new URL('../data/cache', import.meta.url));
-const DEFAULT_MAX_ENTRIES = 600;
+const DEFAULT_MAX_ENTRIES = 2400;
 
 export interface CacheEntry<T> {
   key: string;

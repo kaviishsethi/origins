@@ -497,10 +497,10 @@ test('dispatch: a >25% category jump is kept with a note but never headlines', (
   assert.equal(ORGANIC_MOVE_MAX_PCT, 25);
 });
 
-test('dispatch: First Cities bullet reads the RWA numbers', () => {
+test('dispatch: Solana RWAs bullet reads the RWA numbers', () => {
   assert.equal(
     rwaBullet(rwa),
-    `First Cities: ${rwaHeadline(rwa.tradfiScale, rwa.offHours)}`,
+    `Solana RWAs: ${rwaHeadline(rwa.tradfiScale, rwa.offHours)}`,
   );
   assert.equal(rwaBullet(null), null);
 });
@@ -600,6 +600,6 @@ test('buildSolanaRwaCatalog zeroes bad numbers and keeps a null 24h change', () 
   );
   assert.deepEqual(
     { ...catalog.items[0], geckoTerminalUrl: undefined },
-    { id: 'xaut0', symbol: 'XAUT0', name: 'xaut0', bucket: 'gold', mint: 'X', priceUsd: 0, marketCapUsd: 0, volume24hUsd: 0, change24hPct: null, geckoTerminalUrl: undefined },
+    { id: 'xaut0', symbol: 'XAUT0', name: 'xaut0', bucket: 'gold', mint: 'X', priceUsd: 0, marketCapUsd: 0, volume24hUsd: 0, change24hPct: null, geckoTerminalUrl: undefined, marketCapScope: 'global' },
   );
 });

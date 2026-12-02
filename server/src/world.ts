@@ -32,13 +32,14 @@ import type {
   SurvivalCohort,
   SurvivalStudy,
   TokenCategory,
+  TopToken1y,
   WorldData,
 } from '../../shared/types.ts';
 
 const cache = new DiskCache();
 
 /** Bump on any chapter-copy change so stale wording never survives a deploy; Dispatch keys on it too. */
-export const WORLD_CACHE_VERSION = 'v12';
+export const WORLD_CACHE_VERSION = 'v13';
 const WORLD_KEY = `origins:world:${WORLD_CACHE_VERSION}`;
 const WORLD_TTL_MS = 30 * 60_000;
 
@@ -67,7 +68,7 @@ export const STABLECOIN_IDS = new Set([
 ]);
 
 /** Stablecoin tickers, for wallet-side classification where only the symbol is known. */
-export const STABLECOIN_SYMBOLS = new Set(['usdc', 'usdt', 'dai', 'pyusd', 'fdusd', 'usds', 'usde', 'usdg']);
+export const STABLECOIN_SYMBOLS = new Set(['usdc', 'usdt', 'dai', 'pyusd', 'fdusd', 'usds', 'usde', 'usdg', 'usd1']);
 
 export function isStablecoinId(id: string | undefined | null): boolean {
   return Boolean(id && STABLECOIN_IDS.has(id));
@@ -87,6 +88,26 @@ const SOL_WRAPPER_SYMBOLS = new Set(['inf', 'jlp', 'stsol', 'wsol', 'sol']);
 export function isSolWrapperSymbol(symbol: string | undefined | null): boolean {
   const s = (symbol ?? '').toLowerCase();
   return SOL_WRAPPER_SYMBOLS.has(s) || s.endsWith('sol');
+}
+
+// --- Token label safety ---
+
+/** Stems that are unsafe anywhere in a label (no common English word contains them). */
+const PROFANE_STEMS = ['fuck', 'cunt', 'nigg', 'fagg', 'shit', 'pussy', 'bitch', 'whore', 'slut', 'porn', 'nazi', 'hitler'];
+/** Words that are unsafe only on their own, so 'peacock', 'Dickens' and 'grape' stay clean. */
+const PROFANE_WORDS = new Set(['cock', 'cocks', 'dick', 'dicks', 'rape', 'raped', 'rapist']);
+
+/** True when a token symbol or name carries a slur or explicit profanity (case-insensitive). */
+export function isProfaneLabel(label: string | undefined | null): boolean {
+  const s = (label ?? '').toLowerCase();
+  if (!s) return false;
+  if (PROFANE_STEMS.some((stem) => s.includes(stem))) return true;
+  return s.split(/[^a-z]+/).some((word) => PROFANE_WORDS.has(word));
+}
+
+/** A token label that is safe to put on a shareable card: an unsafe symbol or name becomes a neutral one. */
+export function sanitizeTokenLabel(label: { symbol: string; name: string }): { symbol: string; name: string } {
+  return isProfaneLabel(label.symbol) || isProfaneLabel(label.name) ? { symbol: 'TOKEN', name: 'Unnamed Token' } : label;
 }
 
 /** Tokenised cash and treasuries: money, not wildlife. */
@@ -109,7 +130,7 @@ interface RawMarketChart {
   total_volumes?: Array<[number, number]>;
 }
 
-interface RawMarketCoin {
+export interface RawMarketCoin {
   id: string;
   symbol: string;
   name: string;
@@ -121,6 +142,9 @@ interface RawMarketCoin {
   ath: number | null;
   ath_change_percentage: number | null;
   ath_date: string | null;
+  image?: string | null;
+  /** Present only when the request asks for `price_change_percentage: '1y'`. */
+  price_change_percentage_1y_in_currency?: number | null;
 }
 
 interface RawPoolAttributes {
@@ -580,6 +604,70 @@ export async function getTokenLookup(cfg: CoinGeckoConfig): Promise<TokenLookup>
   return new TokenLookup(universe.metas);
 }
 
+// --- The year's top tokens ---
+
+const TOP_TOKENS_1Y_MIN_CAP_USD = 50_000_000;
+
+/**
+ * Not a creature for a 1-year race: a wrapped or bridged major (wBTC, cbBTC, whETH…), tokenised cash or
+ * yield (treasuries, reinsurance), or anything still pegged near $1 (an unlisted stablecoin).
+ */
+function isNotEcosystemRacer(coin: Pick<RawMarketCoin, 'id' | 'symbol' | 'name' | 'current_price'>, change1yPct: number): boolean {
+  const symbol = (coin.symbol ?? '').toLowerCase();
+  const text = `${coin.id} ${coin.name ?? ''}`.toLowerCase();
+  if (/btc|eth/.test(symbol) || /wrapped|bridged|wormhole|portal/.test(text)) return true;
+  if (/tokeni[sz]ed|treasur|reinsurance|stable/.test(text)) return true;
+  const price = finite(coin.current_price);
+  return price > 0.95 && price < 1.05 && Math.abs(change1yPct) < 5;
+}
+
+/**
+ * The five Solana-ecosystem tokens with the best 1-year return: at least $50M market cap, never SOL,
+ * money, a SOL wrapper or a wrapped major. A row without a finite 1y change is skipped, so a response
+ * without the field yields []. `platforms`, when given, also requires a Solana-native mint.
+ */
+export function pickTopTokens1y(rows: RawMarketCoin[] | null | undefined, platforms?: SolanaPlatformIndex): TopToken1y[] {
+  const out: TopToken1y[] = [];
+  for (const coin of rows ?? []) {
+    const change = coin?.price_change_percentage_1y_in_currency;
+    const cap = finite(coin?.market_cap);
+    const symbol = (coin?.symbol ?? '').trim();
+    if (!coin?.id || typeof change !== 'number' || !Number.isFinite(change)) continue;
+    if (cap < TOP_TOKENS_1Y_MIN_CAP_USD || !symbol) continue;
+    if (coin.id === 'solana' || STABLECOIN_IDS.has(coin.id) || isMoneySymbol(symbol) || isSolWrapperSymbol(symbol)) continue;
+    if (isNotEcosystemRacer(coin, change)) continue;
+    if (platforms && platforms.primary[coin.id] !== true) continue;
+    const label = sanitizeTokenLabel({ symbol: symbol.toUpperCase(), name: coin.name ?? symbol });
+    out.push({
+      id: coin.id,
+      ...label,
+      ...(coin.image ? { image: coin.image } : {}),
+      priceUsd: finite(coin.current_price),
+      marketCapUsd: cap,
+      change1yPct: Math.round(change * 10) / 10,
+    });
+  }
+  return out.sort((a, b) => b.change1yPct - a.change1yPct).slice(0, 5);
+}
+
+/** The ecosystem list with 1-year changes. Never fails the world: an upstream blip is simply []. */
+async function loadTopTokens1y(cfg: CoinGeckoConfig): Promise<TopToken1y[]> {
+  try {
+    const [rows, platforms] = await Promise.all([
+      cgGet<RawMarketCoin[]>(
+        cfg,
+        '/coins/markets',
+        { vs_currency: 'usd', category: 'solana-ecosystem', order: 'market_cap_desc', per_page: 100, page: 1, price_change_percentage: '1y' },
+        MARKETS_TTL_MS,
+      ),
+      getSolanaPlatforms(cfg),
+    ]);
+    return pickTopTokens1y(rows, platforms);
+  } catch {
+    return [];
+  }
+}
+
 // --- Creatures: real birth dates, chapter-matched species ---
 
 /**
@@ -938,13 +1026,14 @@ async function loadPoolFossils(
 // --- Assembly ---
 
 async function assembleWorld(cfg: CoinGeckoConfig): Promise<WorldData> {
-  const [priced, markets, pools, live, official, defi] = await Promise.all([
+  const [priced, markets, pools, live, official, defi, topTokens1y] = await Promise.all([
     getSolDaily(cfg),
     getMarketUniverse(cfg),
     loadSurvivalStudy(cfg),
     getSolLivePrice(cfg),
     getOfficialExtremes(cfg),
     getSolanaDefiHistory(), // null on failure: the ground then carries price, cap and spot volume only
+    loadTopTokens1y(cfg),
   ]);
   const daily = withDefiHistory(priced, defi);
 
@@ -982,6 +1071,7 @@ async function assembleWorld(cfg: CoinGeckoConfig): Promise<WorldData> {
     weather: computeRuleOverlays(daily).weather,
     ath: labelExtreme(official?.ath, closes.ath),
     atl: labelExtreme(official?.atl, closes.atl),
+    topTokens1y,
   };
 }
 
