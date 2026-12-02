@@ -22,7 +22,7 @@ import { DAY_MS, buildPriceSampler, buildViewport, eraAt, fmtUsd, slopeAngleDeg,
 import { WorldScene, type WorldCreaturePlacement, type WorldMomentEffect } from '../world/WorldScene.tsx';
 import markUrl from '../art/gecko/mark.svg';
 import { ShareCard } from './ShareCard.tsx';
-import { ERA_COLORS, HABITAT_COLORS, buildIncubatingStop, buildWalletStops, habitatLegend, type WalletStop } from './stops.ts';
+import { ERA_COLORS, HABITAT_COLORS, buildIncubatingStop, buildWalletStops, habitatLegend, survivalBadge, type WalletStop } from './stops.ts';
 import { useWalletLife } from './useWalletLife.ts';
 import { WalletPicker } from './WalletPicker.tsx';
 import '../styles/wallet.css';
@@ -297,7 +297,7 @@ function useWalkModel(
   desktop: boolean,
   reducedMotion: boolean,
 ) {
-  const stops = useMemo(() => buildWalletStops(life, world), [life, world]);
+  const stops = useMemo(() => buildWalletStops(life, world, { desktop }), [life, world, desktop]);
   const priceAt = useMemo(() => buildPriceSampler(world.daily), [world.daily]);
   const latestTs = world.daily.length ? world.daily[world.daily.length - 1].ts : Date.now();
   const hatchTs = stops[0].focusTs;
@@ -582,6 +582,9 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
             <button type="button" className="origins-pill" onClick={onSolana}>
               Solana's life
             </button>
+            <a className="origins-pill" href={walletCsvUrl(life.address)} download>
+              Download CSV
+            </a>
           </div>
         </div>
       ) : (
@@ -771,6 +774,7 @@ function StopHero({
 }) {
   const legend = habitatLegend(life.habitats).filter((h) => h.sharePct > 0);
   const note = stop.explain ?? stopNote(stop, life);
+  const badge = stop.id === '07' ? survivalBadge(life) : null;
   return (
     <section
       className={`wallet-hero${desktop ? '' : ' wallet-hero-mobile'}`}
@@ -821,6 +825,13 @@ function StopHero({
         </div>
       )}
 
+      {badge && (
+        <div className="wallet-benchmark">
+          <p className="wallet-benchmark-line">{badge.line}</p>
+          <p className="wallet-benchmark-note">{badge.footnote}</p>
+        </div>
+      )}
+
       {stop.chips.length > 0 && (
         <ul className="wallet-chips" aria-label="Traits">
           {stop.chips.map((chip) => (
@@ -831,6 +842,9 @@ function StopHero({
     </section>
   );
 }
+
+/** Your wallet's life as CSV (server route registered ahead of the JSON one). */
+const walletCsvUrl = (address: string) => `/api/wallet/${encodeURIComponent(address)}.csv`;
 
 function ShareStage({
   life,
@@ -866,6 +880,9 @@ function ShareStage({
           <button type="button" className="origins-btn origins-btn-ghost" onClick={onSolana} tabIndex={live ? 0 : -1}>
             Solana's life
           </button>
+          <a className="origins-btn origins-btn-ghost" href={walletCsvUrl(life.address)} download tabIndex={live ? 0 : -1}>
+            Download CSV
+          </a>
         </div>
       </div>
       <div className="wallet-share-card-slot">

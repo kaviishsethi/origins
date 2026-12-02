@@ -1,15 +1,17 @@
 // The Weekly Field Dispatch: a short note written deterministically from computed CoinGecko facts (the
-// current chapter, the Extinction Lab and sector moves). No LLM, no free text: every number in a
-// sentence is a field of WorldData, ExtinctionLabData or /coins/categories.
+// current chapter, the Extinction Lab, First Cities (RWAs) and sector moves). No LLM, no free text: every
+// number in a sentence is a field of WorldData, ExtinctionLabData, RwaBiomeData or /coins/categories.
 
 import { cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { extinctionCache, mondayOf, rankDexes } from './extinction.ts';
+import { getRwaData } from './rwa.ts';
 import type {
   DexSurvivalReport,
   ExtinctionHistoryPoint,
   ExtinctionLabData,
   FieldDispatchData,
+  RwaBiomeData,
   SectorPulse,
   WorldData,
 } from '../../shared/types.ts';
@@ -27,6 +29,11 @@ export const TRACKED_SECTORS: ReadonlyArray<{ id: string; habitatName: string }>
 export const ATTRIBUTION = 'Data provided by CoinGecko (coingecko.com/en/api)';
 const TWEET_MAX = 280;
 const SECTORS_TTL_MS = 60 * 60_000;
+/**
+ * A category's market cap moving more than this in 24 h is almost always CoinGecko adding or removing
+ * constituents, not the sector itself moving: it stays in the pulse with a note, never in the headline.
+ */
+export const ORGANIC_MOVE_MAX_PCT = 25;
 const DISPATCH_TTL_MS = 60 * 60_000;
 
 export interface RawCategory {
@@ -66,15 +73,46 @@ export function buildSectorPulse(categories: RawCategory[]): SectorPulse[] {
     return [{ meta: s, c, marketCap: c.market_cap }];
   });
   const total = rows.reduce((sum, r) => sum + r.marketCap, 0);
-  return rows.map(({ meta, c, marketCap }) => ({
-    id: meta.id,
-    name: c.name ?? meta.id,
-    habitatName: meta.habitatName,
-    marketCapUsd: Math.round(marketCap),
-    change24hPct: round1(c.market_cap_change_24h ?? 0),
-    volume24hUsd: Math.round(c.volume_24h ?? 0),
-    shareOfTrackedPct: total > 0 ? round1((marketCap / total) * 100) : 0,
-  }));
+  return rows.map(({ meta, c, marketCap }) => {
+    const change = round1(c.market_cap_change_24h ?? 0);
+    return {
+      id: meta.id,
+      name: c.name ?? meta.id,
+      habitatName: meta.habitatName,
+      marketCapUsd: Math.round(marketCap),
+      change24hPct: change,
+      volume24hUsd: Math.round(c.volume_24h ?? 0),
+      shareOfTrackedPct: total > 0 ? round1((marketCap / total) * 100) : 0,
+      ...(Math.abs(change) > ORGANIC_MOVE_MAX_PCT
+        ? {
+            outlierNote: `CoinGecko reports ${signedPct(change)} in 24 h; a jump this size usually means the category's constituents changed, so it is not ranked as a sector move.`,
+          }
+        : {}),
+    };
+  });
+}
+
+/** The largest organic 24 h move: outliers (re-classifications) never headline. */
+export function headlineMover(sectors: SectorPulse[]): SectorPulse | undefined {
+  return [...sectors]
+    .filter((s) => !s.outlierNote && Math.abs(s.change24hPct) <= ORGANIC_MOVE_MAX_PCT)
+    .sort((a, b) => Math.abs(b.change24hPct) - Math.abs(a.change24hPct))[0];
+}
+
+/** One sentence on First Cities: the tokenized-stock share of TradFi and the off-hours share of moves. */
+export function rwaBullet(rwa: RwaBiomeData | null | undefined): string | null {
+  if (!rwa) return null;
+  const equities = rwa.tradfiScale.find((s) => s.id === 'equities');
+  const lead = rwa.offHours[0];
+  const parts: string[] = [];
+  if (equities) parts.push(`tokenized stocks are ${equities.sharePct}% of the ${equities.tradfiLabel} (${compactUsd(equities.tokenizedUsd)})`);
+  if (lead) {
+    parts.push(
+      `${Math.round(lead.offHoursMoveSharePct)}% of $${lead.symbol}'s 7-day price movement came with the NYSE closed ` +
+        `(${Math.round(lead.offHoursTimeSharePct)}% of the hours)`,
+    );
+  }
+  return parts.length ? `First Cities: ${parts.join('; ')}.` : null;
 }
 
 /** The most recent snapshot from an earlier week than `weekOf`, if any. */
@@ -98,6 +136,7 @@ export function buildFieldDispatch(
   lab: ExtinctionLabData,
   sectors: SectorPulse[],
   nowMs: number,
+  rwa?: RwaBiomeData | null,
 ): FieldDispatchData {
   const weekOf = mondayOf(nowMs);
   const weekLabel = `Week of ${weekOf}`;
@@ -106,7 +145,9 @@ export function buildFieldDispatch(
   const hi: DexSurvivalReport | undefined = ranked[0];
   const lo: DexSurvivalReport | undefined = ranked[ranked.length - 1];
   const sol = world.livePrice;
-  const mover = [...sectors].sort((a, b) => Math.abs(b.change24hPct) - Math.abs(a.change24hPct))[0];
+  const mover = headlineMover(sectors);
+  const outliers = sectors.filter((s) => s.outlierNote);
+  const cities = rwaBullet(rwa);
   const prior = priorWeek(lab.weeklyHistory, weekOf);
   const eraName = era ? era.earthEra : 'Unknown';
 
@@ -131,8 +172,13 @@ export function buildFieldDispatch(
 
   const sectorBullet = mover
     ? `Sectors: ${mover.name} moved ${signedPct(mover.change24hPct)} in 24 h to ${compactUsd(mover.marketCapUsd)} market cap ` +
-      `(${mover.shareOfTrackedPct}% of the ${sectors.length} tracked sectors), the largest move among them.`
-    : 'Sectors: category data unavailable.';
+      `(${mover.shareOfTrackedPct}% of the ${sectors.length} tracked sectors), the largest organic move among them.` +
+      (outliers.length
+        ? ` Set aside: ${outliers.map((o) => `${o.name} (${signedPct(o.change24hPct)}, likely re-classification)`).join(', ')}.`
+        : '')
+    : sectors.length
+      ? 'Sectors: no tracked sector moved organically enough to rank this week.'
+      : 'Sectors: category data unavailable.';
 
   let deltaBullet: string;
   if (prior) {
@@ -155,7 +201,7 @@ export function buildFieldDispatch(
         `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ` +
         `${r0(lo.todayRatePct)} and ${r0(hi.todayRatePct)} are alive today.`
       : '',
-    mover ? `${mover.name} had the largest 24 h move of the tracked sectors (${signedPct(mover.change24hPct)}).` : '',
+    mover ? `${mover.name} had the largest organic 24 h move of the tracked sectors (${signedPct(mover.change24hPct)}).` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -170,9 +216,11 @@ export function buildFieldDispatch(
         : '2/ No pools could be sampled this week.',
     ),
     `${fitTweet(
-      mover
-        ? `3/ Biggest sector move: ${mover.name} ${signedPct(mover.change24hPct)} in 24h, ${compactUsd(mover.marketCapUsd)} market cap.`
-        : '3/ Sector data unavailable.',
+      cities
+        ? `3/ ${cities}`
+        : mover
+          ? `3/ Biggest sector move: ${mover.name} ${signedPct(mover.change24hPct)} in 24h, ${compactUsd(mover.marketCapUsd)} market cap.`
+          : '3/ Sector data unavailable.',
       TWEET_MAX - ATTRIBUTION.length - 2,
     )}\n\n${ATTRIBUTION}`,
   ];
@@ -186,7 +234,7 @@ export function buildFieldDispatch(
     solChange24hPct: round1(sol.change24hPct),
     headline,
     summaryParagraph,
-    bullets: [eraBullet, survivalBullet, sectorBullet, deltaBullet],
+    bullets: [eraBullet, survivalBullet, ...(cities ? [cities] : []), sectorBullet, deltaBullet],
     sectorPulse: sectors,
     xThread,
   };
@@ -195,7 +243,7 @@ export function buildFieldDispatch(
 async function getSectorPulse(cfg: CoinGeckoConfig): Promise<SectorPulse[]> {
   // The full category list is large; cache only the six reduced rows.
   return extinctionCache().getOrFetch(
-    'origins:sectors:v1',
+    'origins:sectors:v2',
     SECTORS_TTL_MS,
     async () => buildSectorPulse(await cgGetUncached<RawCategory[]>(cfg, '/coins/categories', { order: 'market_cap_desc' })),
     { allowStaleOnError: true },
@@ -210,16 +258,14 @@ export async function getFieldDispatch(
   world: WorldData,
   lab: ExtinctionLabData,
 ): Promise<FieldDispatchData> {
-  const key = lab.generatedAt;
   const now = Date.now();
+  const [sectors, rwa] = await Promise.all([
+    getSectorPulse(cfg).catch((): SectorPulse[] => []), // the dispatch still reads true without sectors
+    getRwaData(cfg).catch(() => null), // ...and without First Cities
+  ]);
+  const key = `${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
   if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
-  let sectors: SectorPulse[];
-  try {
-    sectors = await getSectorPulse(cfg);
-  } catch {
-    sectors = []; // the dispatch still reads true without sectors
-  }
-  const value = buildFieldDispatch(world, lab, sectors, now);
+  const value = buildFieldDispatch(world, lab, sectors, now, rwa);
   dispatchMemo = { key, at: now, value };
   return value;
 }

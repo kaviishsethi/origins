@@ -278,3 +278,38 @@
 .wallet-switch {
   align-items: center;
 }
+
+/* Stop 07: the wallet's survival rate against Solana's day-30 launch survival, inside the frosted card. */
+.wallet-benchmark {
+  margin-top: 14px;
+  padding: 10px 14px;
+  max-width: 46ch;
+  border-radius: 14px;
+  background: rgba(20, 241, 149, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(20, 241, 149, 0.32);
+}
+.wallet-benchmark-line {
+  margin: 0;
+  font: 700 15px/1.35 var(--font);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-benchmark-note {
+  margin: 4px 0 0;
+  font: 500 12.5px/1.4 var(--font);
+  color: rgba(242, 240, 250, 0.72);
+}
+.wallet-hero-mobile .wallet-benchmark {
+  margin: 10px auto 0;
+  padding: 8px 12px;
+  text-align: center;
+}
+.wallet-hero-mobile .wallet-benchmark-line {
+  font-size: 13px;
+}
+.wallet-hero-mobile .wallet-benchmark-note {
+  font-size: 11.5px;
+}
+.wallet-share-links a {
+  text-decoration: none;
+}

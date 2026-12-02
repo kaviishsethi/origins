@@ -254,3 +254,136 @@ export function filmFinish(width: number, height: number, vignette = true, grain
   if (grain) r += `<rect width="${f1(width)}" height="${f1(height)}" filter="url(#origins-grain)"/>`;
   return r;
 }
+
+// ---------------------------------------------------------------------------
+// Chapter landmarks (Milestone 2B-1). Flat-vector Kurzgesagt silhouettes, ink-tinted, never black.
+// Each takes screen-space anchors the scene has already resolved on its own parallax layer.
+// ---------------------------------------------------------------------------
+
+/** Molten-moon radial fill + halo; mount once with the other scene defs. */
+export const DEF_LAVA_MOON =
+  '<radialGradient id="origins-moon" cx=".38" cy=".34" r=".75"><stop offset="0" stop-color="#fff3a8"/><stop offset=".35" stop-color="#ffc24a"/><stop offset=".75" stop-color="#ff7a24"/><stop offset="1" stop-color="#d8401c"/></radialGradient>' +
+  '<radialGradient id="origins-moon-halo"><stop offset=".45" stop-color="#ff9a3a" stop-opacity=".55"/><stop offset=".7" stop-color="#ff5a2a" stop-opacity=".18"/><stop offset="1" stop-color="#ff3a2a" stop-opacity="0"/></radialGradient>' +
+  '<linearGradient id="origins-city" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3a9a"/><stop offset=".35" stop-color="#222e80"/><stop offset="1" stop-color="#171e5e"/></linearGradient>' +
+  '<linearGradient id="origins-glacier" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset="1" stop-color="#bfe4fa" stop-opacity=".55"/></linearGradient>';
+
+/** Giant glowing lava moon (docs/references/kurzgesagt-intro/sheet2–3): halo, disc, cooler crust, craters. */
+export function lavaMoon(cx: number, cy: number, r: number): string {
+  const c = (dx: number, dy: number, rr: number, fill: string, o = 1) =>
+    `<circle cx="${f1(cx + dx * r)}" cy="${f1(cy + dy * r)}" r="${f1(rr * r)}" fill="${fill}" opacity="${o}"/>`;
+  return (
+    `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r * 2.1)}" fill="url(#origins-moon-halo)"/>` +
+    `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(r)}" fill="url(#origins-moon)"/>` +
+    // cooled crust plates (darker orange) and glowing seams
+    `<path d="M${f1(cx - r * 0.9)},${f1(cy + r * 0.1)} C${f1(cx - r * 0.5)},${f1(cy - r * 0.05)} ${f1(cx - r * 0.2)},${f1(cy + r * 0.35)} ${f1(cx + r * 0.3)},${f1(cy + r * 0.2)} C${f1(cx + r * 0.6)},${f1(cy + r * 0.1)} ${f1(cx + r * 0.8)},${f1(cy + r * 0.4)} ${f1(cx + r * 0.92)},${f1(cy + r * 0.3)} L${f1(cx + r * 0.7)},${f1(cy + r * 0.72)} C${f1(cx + r * 0.2)},${f1(cy + r)} ${f1(cx - r * 0.5)},${f1(cy + r * 0.9)} ${f1(cx - r * 0.86)},${f1(cy + r * 0.45)}Z" fill="#e0601a" opacity=".55"/>` +
+    c(-0.32, -0.28, 0.17, '#e8742a', 0.75) +
+    c(-0.3, -0.31, 0.11, '#ffd06a', 0.6) +
+    c(0.36, -0.42, 0.1, '#e8742a', 0.7) +
+    c(0.18, 0.12, 0.13, '#d8581c', 0.6) +
+    c(-0.52, 0.42, 0.09, '#c8481a', 0.6) +
+    c(0.55, 0.05, 0.07, '#e8742a', 0.7) +
+    // specular catch-light
+    `<ellipse cx="${f1(cx - r * 0.42)}" cy="${f1(cy - r * 0.5)}" rx="${f1(r * 0.16)}" ry="${f1(r * 0.09)}" fill="#fffbe0" opacity=".7" transform="rotate(-32 ${f1(cx - r * 0.42)} ${f1(cy - r * 0.5)})"/>`
+  );
+}
+
+export interface Tower {
+  x: number;
+  /** Ground line of the tower (its body runs down past it so a ridge always hides its foot). */
+  baseY: number;
+  w: number;
+  h: number;
+  seed: number;
+}
+
+/**
+ * First Cities skyline: deep-indigo towers (#171e5e/#222e80, never black) with crisp warm amber and
+ * cyan windows and soft antenna beacons. Drawn between the far and mid ridges.
+ */
+export function citySkyline(towers: Tower[], sc: number): string {
+  let body = '';
+  let lit = '';
+  let glow = '';
+  for (const t of towers) {
+    const rng = createRng(t.seed * 7919 + 13);
+    const top = t.baseY - t.h;
+    const roof = rng();
+    body += `<rect x="${f1(t.x)}" y="${f1(top)}" width="${f1(t.w)}" height="${f1(t.h + 420 * sc)}" fill="url(#origins-city)"/>`;
+    // a lighter left face edge so towers read as volumes, not cut paper
+    body += `<rect x="${f1(t.x)}" y="${f1(top)}" width="${f1(Math.max(2, t.w * 0.18))}" height="${f1(t.h + 420 * sc)}" fill="#3a4cb0" opacity=".45"/>`;
+    if (roof > 0.62) {
+      const sw = t.w * 0.42;
+      body += `<rect x="${f1(t.x + (t.w - sw) / 2)}" y="${f1(top - 16 * sc)}" width="${f1(sw)}" height="${f1(16 * sc)}" fill="#222e80"/>`;
+      const ax = t.x + t.w / 2;
+      body += `<rect x="${f1(ax - 1 * sc)}" y="${f1(top - 40 * sc)}" width="${f1(2 * sc)}" height="${f1(24 * sc)}" fill="#222e80"/>`;
+      glow += `<circle cx="${f1(ax)}" cy="${f1(top - 40 * sc)}" r="${f1(7 * sc)}" fill="#ff8a8a" opacity=".35"/><circle cx="${f1(ax)}" cy="${f1(top - 40 * sc)}" r="${f1(2.4 * sc)}" fill="#ffd0d0"/>`;
+    } else if (roof < 0.22) {
+      body += `<path d="M${f1(t.x)},${f1(top)} L${f1(t.x + t.w / 2)},${f1(top - t.w * 0.55)} L${f1(t.x + t.w)},${f1(top)}Z" fill="#222e80"/>`;
+    }
+    const ww = 4.5 * sc;
+    const wh = 6.5 * sc;
+    const cols = Math.max(1, Math.floor((t.w - 6 * sc) / (10 * sc)));
+    const rows = Math.max(1, Math.floor((t.h - 12 * sc) / (15 * sc)));
+    const n = Math.min(cols * rows, 4 + Math.floor(rng() * 9));
+    for (let k = 0; k < n; k++) {
+      const cx = Math.floor(rng() * cols);
+      const cy = Math.floor(rng() * rows);
+      const wx = t.x + 5 * sc + cx * 10 * sc;
+      const wy = top + 10 * sc + cy * 15 * sc;
+      const col = rng() > 0.72 ? '#6df0ff' : '#ffd98a';
+      glow += `<rect x="${f1(wx - 2.5 * sc)}" y="${f1(wy - 2.5 * sc)}" width="${f1(ww + 5 * sc)}" height="${f1(wh + 5 * sc)}" rx="${f1(2 * sc)}" fill="${col}" opacity=".22"/>`;
+      lit += `<rect x="${f1(wx)}" y="${f1(wy)}" width="${f1(ww)}" height="${f1(wh)}" fill="${col}"/>`;
+    }
+  }
+  return body + glow + lit;
+}
+
+/** Layered reef mounds on the mid seabed: turquoise and blue domes with polyp dots. */
+export function reefMound(x: number, y: number, w: number, sc: number, seed: number): string {
+  const rng = createRng(seed * 4099 + 7);
+  const cols = ['#1f8fa8', '#2bb3b8', '#3a7fd0', '#46c9c0'];
+  let r = '';
+  const lobes = 3 + Math.floor(rng() * 3);
+  for (let k = 0; k < lobes; k++) {
+    const lx = x + (k / (lobes - 1) - 0.5) * w * 0.8 + (rng() - 0.5) * 20 * sc;
+    const lw = w * (0.28 + rng() * 0.22);
+    const lh = lw * (0.45 + rng() * 0.4);
+    const c = cols[Math.floor(rng() * cols.length)];
+    r += `<path d="M${f1(lx - lw / 2)},${f1(y + 30 * sc)} C${f1(lx - lw / 2)},${f1(y - lh)} ${f1(lx + lw / 2)},${f1(y - lh)} ${f1(lx + lw / 2)},${f1(y + 30 * sc)}Z" fill="${c}" opacity=".82"/>`;
+    r += `<path d="M${f1(lx - lw * 0.3)},${f1(y - lh * 0.55)} C${f1(lx - lw * 0.1)},${f1(y - lh * 0.78)} ${f1(lx + lw * 0.15)},${f1(y - lh * 0.78)} ${f1(lx + lw * 0.3)},${f1(y - lh * 0.6)}" fill="none" stroke="#c8fff0" stroke-opacity=".45" stroke-width="${f1(3 * sc)}" stroke-linecap="round"/>`;
+    for (let d = 0; d < 3; d++) {
+      r += `<circle cx="${f1(lx + (rng() - 0.5) * lw * 0.6)}" cy="${f1(y - rng() * lh * 0.5)}" r="${f1((2 + rng() * 3) * sc)}" fill="#0f5a78" opacity=".45"/>`;
+    }
+  }
+  return r;
+}
+
+/** A smoldering volcanic crater on the mid ridge: dark rim, glowing magma pool. */
+export function ridgeCrater(x: number, y: number, w: number, sc: number): string {
+  return (
+    `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(w * 1.1)}" ry="${f1(w * 0.55)}" fill="url(#origins-hot)" opacity=".55"/>` +
+    `<path d="M${f1(x - w)},${f1(y + 6 * sc)} L${f1(x - w * 0.55)},${f1(y - w * 0.32)} L${f1(x + w * 0.55)},${f1(y - w * 0.32)} L${f1(x + w)},${f1(y + 6 * sc)}Z" fill="#2a0c24"/>` +
+    `<ellipse cx="${f1(x)}" cy="${f1(y - w * 0.3)}" rx="${f1(w * 0.56)}" ry="${f1(w * 0.12)}" fill="#ff7a2a"/>` +
+    `<ellipse cx="${f1(x)}" cy="${f1(y - w * 0.31)}" rx="${f1(w * 0.3)}" ry="${f1(w * 0.06)}" fill="#fff1b0"/>`
+  );
+}
+
+/** A rolling conifer treeline silhouette (one path) over the given ridge points. */
+export function treeline(pts: Array<[number, number, number]>, fill: string): string {
+  let d = '';
+  for (const [x, y, h] of pts) {
+    const w = h * 0.42;
+    d += `M${f1(x - w)},${f1(y + 4)} L${f1(x - w * 0.45)},${f1(y - h * 0.45)} L${f1(x - w * 0.7)},${f1(y - h * 0.45)} L${f1(x)},${f1(y - h)} L${f1(x + w * 0.7)},${f1(y - h * 0.45)} L${f1(x + w * 0.45)},${f1(y - h * 0.45)} L${f1(x + w)},${f1(y + 4)}Z`;
+  }
+  return `<path d="${d}" fill="${fill}"/>`;
+}
+
+/** Faceted translucent glacial peak (light face, shade face, frost rim). */
+export function glacier(x: number, y: number, w: number, h: number, sc: number): string {
+  const px = x + w * 0.08;
+  return (
+    `<path d="M${f1(x - w / 2)},${f1(y + 40 * sc)} L${f1(px)},${f1(y - h)} L${f1(x + w / 2)},${f1(y + 40 * sc)}Z" fill="url(#origins-glacier)"/>` +
+    `<path d="M${f1(px)},${f1(y - h)} L${f1(x + w / 2)},${f1(y + 40 * sc)} L${f1(x + w * 0.1)},${f1(y + 40 * sc)} L${f1(x + w * 0.02)},${f1(y - h * 0.35)}Z" fill="#8cc4ea" opacity=".55"/>` +
+    `<path d="M${f1(px - w * 0.14)},${f1(y - h * 0.72)} L${f1(px)},${f1(y - h)} L${f1(px + w * 0.13)},${f1(y - h * 0.7)} L${f1(px + w * 0.04)},${f1(y - h * 0.78)} L${f1(px - w * 0.04)},${f1(y - h * 0.66)}Z" fill="#ffffff"/>`
+  );
+}

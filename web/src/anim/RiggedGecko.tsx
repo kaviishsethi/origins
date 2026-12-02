@@ -307,6 +307,37 @@ function HatchSet({ p }: { p: number }): ReactElement {
   );
 }
 
+/**
+ * The cracked shell halves left resting on the ground after the hatch: HatchSet's final frame, placed
+ * in world space by the scene (so they stay where the egg fell while the gecko walks on) and faded by
+ * `opacity` as the camera leaves the stop. `x`/`y` are the gecko's hatch position (its feet).
+ */
+export function HatchShells({
+  x,
+  y,
+  scale = 1,
+  facing = 1,
+  opacity = 1,
+}: {
+  x: number;
+  y: number;
+  scale?: number;
+  facing?: 1 | -1;
+  opacity?: number;
+}): ReactElement | null {
+  if (opacity <= 0.001) return null;
+  return (
+    <g
+      transform={`translate(${n2(x)} ${n2(y)}) scale(${n2(scale * facing)} ${n2(scale)})`}
+      opacity={n2(Math.min(1, opacity))}
+      pointerEvents="none"
+      data-art="hatch-shells"
+    >
+      <HatchSet p={1} />
+    </g>
+  );
+}
+
 interface Motion {
   // GSAP-tweened one-shots
   lift: number;

@@ -14,6 +14,7 @@ import { isFossilToken } from '../../shared/eras.ts';
 import { scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
 import { getTokenLookup, isSolWrapperSymbol, isStablecoinSymbol } from './world.ts';
+import { csvField, peekExtinctionLab } from './extinction.ts';
 import type { TokenLookup, TokenMeta } from './world.ts';
 import type {
   KeyMoment,
@@ -23,6 +24,7 @@ import type {
   WalletHolding,
   WalletLife,
   WalletProgressEvent,
+  WalletSurvivalBenchmark,
   WorldData,
 } from '../../shared/types.ts';
 
@@ -768,6 +770,21 @@ async function buildWalletLife(
 
   const holdStats = buildHoldStats(trades, pnlTokens, daysAlive, balances.length);
 
+  // Survival benchmark: every bought creature whose live state is known, alive or dead today.
+  let measuredBought = 0;
+  let aliveBought = 0;
+  for (const tokenAddress of boughtAddresses) {
+    const symbol = symbolByAddress.get(tokenAddress) ?? '';
+    if (isStablecoinSymbol(symbol) || isPureStable(symbol) || isSolOrWrapper(symbol, tokenAddress)) continue;
+    const status = tokenStatus.get(tokenAddress);
+    const meta = lookup.resolve({ address: tokenAddress, symbol });
+    if (!status && !meta) continue; // unknown is unmeasured, never dead
+    const dead = status ? statusIsDead(status, meta?.athChangePct) : meta!.isFossil;
+    measuredBought++;
+    if (!dead) aliveBought++;
+  }
+  const survivalBenchmark = buildSurvivalBenchmark(measuredBought, aliveBought, solanaDay30Benchmark(world));
+
   // Personas need a few shares the ledger alone cannot give.
   const stillHoldsToday = balances.some(
     (balance) =>
@@ -889,7 +906,102 @@ async function buildWalletLife(
       windowsScanned,
       oldestActivityDate: hatchDate,
     },
+    ...(survivalBenchmark ? { survivalBenchmark } : {}),
   };
+}
+
+// --- Survival benchmark ---
+
+/**
+ * Solana's day-30 launch survival: pooled across the Extinction Lab's five launchpads when a lab run is
+ * cached (never fetched here, so a wallet never waits on it), else the world's own survival study.
+ */
+export function solanaDay30Benchmark(
+  world: Pick<WorldData, 'survivalStudy'>,
+  lab: { dexes: Array<{ sampleSize: number; checkpoints: Array<{ day: number | null; alivePools: number }> }> } | null = peekExtinctionLab(),
+): { pct: number; source: WalletSurvivalBenchmark['benchmarkSource'] } | null {
+  if (lab) {
+    let alive = 0;
+    let sampled = 0;
+    for (const dex of lab.dexes) {
+      const day30 = dex.checkpoints.find((c) => c.day === 30);
+      if (!day30 || dex.sampleSize <= 0) continue;
+      alive += day30.alivePools;
+      sampled += dex.sampleSize;
+    }
+    if (sampled > 0) return { pct: round1((alive / sampled) * 100), source: 'launchpads' };
+  }
+  const day30 = world.survivalStudy?.cohorts?.find((c) => c.day === 30);
+  return day30 && day30.sampledPools > 0 ? { pct: day30.survivalRatePct, source: 'survival-study' } : null;
+}
+
+export function buildSurvivalBenchmark(
+  bought: number,
+  alive: number,
+  benchmark: { pct: number; source: WalletSurvivalBenchmark['benchmarkSource'] } | null,
+): WalletSurvivalBenchmark | undefined {
+  if (bought <= 0 || !benchmark) return undefined;
+  const walletPct = round1((alive / bought) * 100);
+  const delta = round1(walletPct - benchmark.pct);
+  const cohort = `the ${Math.round(benchmark.pct)}% of Solana ${benchmark.source === 'launchpads' ? 'launchpad tokens' : 'launches'} still trading at day 30.`;
+  const verdict = delta > 0 ? `outliving ${cohort}` : delta < 0 ? `below ${cohort}` : `level with ${cohort}`;
+  const tokens = bought === 1 ? 'token' : 'tokens';
+  return {
+    tokensBoughtCount: bought,
+    tokensStillAliveCount: alive,
+    walletSurvivalPct: walletPct,
+    solanaDay30AvgPct: benchmark.pct,
+    deltaPts: delta,
+    benchmarkSource: benchmark.source,
+    summary: `${Math.round(walletPct)}% of the ${bought} ${tokens} you bought still trade, ${verdict}`,
+  };
+}
+
+// --- CSV (RFC 4180, long format: one fact per row) ---
+
+export const WALLET_CSV_HEADER = ['section', 'item', 'symbol', 'address', 'date', 'value', 'unit', 'note'] as const;
+
+export function formatWalletCsv(life: WalletLife): string {
+  const rows: Array<Array<string | number>> = [[...WALLET_CSV_HEADER]];
+  const add = (section: string, item: string, o: { symbol?: string; address?: string; date?: string; value?: number | null; unit?: string; note?: string } = {}): void => {
+    rows.push([section, item, o.symbol ?? '', o.address ?? '', o.date ?? '', o.value ?? '', o.unit ?? '', o.note ?? '']);
+  };
+  add('profile', 'wallet', { address: life.address, date: life.generatedAt.slice(0, 10), note: `generated ${life.generatedAt}` });
+  add('profile', 'hatch_date', { date: life.hatchDate, note: life.hatchEraName });
+  add('profile', 'days_alive', { value: life.daysAlive, unit: 'days' });
+  add('profile', 'extinctions_survived', { value: life.extinctionsSurvived, unit: 'count' });
+  add('profile', 'persona', { value: round2(life.persona.primary.score), unit: 'score', note: life.persona.primary.name });
+  add('profile', 'primary_habitat', { note: life.primaryHabitatName });
+  if (life.firstCreature) {
+    add('profile', 'first_creature', { symbol: life.firstCreature.symbol, date: life.firstCreature.date, value: life.firstCreature.priceUsd, unit: 'usd' });
+  }
+  add('hold_stats', 'median_hold_days', { value: life.holdStats.medianHoldDays, unit: 'days' });
+  add('hold_stats', 'held_over_month_pct', { value: life.holdStats.heldOverMonthPct, unit: 'pct' });
+  add('hold_stats', 'total_trades', { value: life.holdStats.totalTrades, unit: 'count' });
+  add('hold_stats', 'busiest_month_trades', { value: life.holdStats.busiestMonthTrades, unit: 'count', note: life.holdStats.diamondLabel });
+  if (life.bestTrade) {
+    const b = life.bestTrade;
+    add('trade', 'best', { symbol: b.symbol, address: b.address, date: b.date, value: b.pnlUsd, unit: 'usd', note: b.roiMode === 'pct' ? `roi ${b.roiPct}%` : 'roi n/a (transfer-fed)' });
+  }
+  if (life.worstTrade) {
+    const w = life.worstTrade;
+    add('trade', 'worst', { symbol: w.symbol, address: w.address, date: w.date, value: w.pnlUsd, unit: 'usd', note: `roi ${w.roiPct}%${w.isDead ? ', token dead' : ''}` });
+  }
+  for (const h of life.habitats) add('habitat', h.habitatName, { value: h.sharePct, unit: 'pct', note: `${h.tradeCount} trades` });
+  for (const h of life.aliveToday.holdings) {
+    add('holding', h.name, { symbol: h.symbol, address: h.address, value: round2(h.balanceUsd), unit: 'usd', note: h.isStablecoin ? 'stablecoin' : h.isFossil ? 'fossil' : 'alive' });
+  }
+  add('graveyard', 'total_buried', { value: life.graveyard.totalBuried, unit: 'count' });
+  for (const f of life.graveyard.fossils) {
+    add('graveyard', f.name, { symbol: f.symbol, address: f.address, date: f.boughtDate, value: f.athChangePct ?? null, unit: f.athChangePct === undefined ? '' : 'pct_from_ath' });
+  }
+  const sb = life.survivalBenchmark;
+  if (sb) {
+    add('survival_benchmark', 'wallet_survival_pct', { value: sb.walletSurvivalPct, unit: 'pct', note: `${sb.tokensStillAliveCount} of ${sb.tokensBoughtCount} tokens alive` });
+    add('survival_benchmark', 'solana_day30_pct', { value: sb.solanaDay30AvgPct, unit: 'pct', note: sb.benchmarkSource });
+    add('survival_benchmark', 'delta_pts', { value: sb.deltaPts, unit: 'pts', note: sb.summary });
+  }
+  return rows.map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n';
 }
 
 // --- Scoring helpers ---
@@ -1098,6 +1210,8 @@ interface TradeStory {
   avgBuyUsd: number;
   avgSellUsd: number;
   buyUsd: number;
+  /** Total USD received from sells; 0 or absent when unknown. */
+  sellUsd?: number;
   /** Sold well over what was bought: most of the tokens arrived by transfer, so a % has no cost basis. */
   transferFed: boolean;
   isDead: boolean;
@@ -1132,6 +1246,16 @@ export function tradeStory(token: {
   return { roiPct: round1(roiPct), transferFed: sellTokenAmount > buyTokenAmount * 1.25 };
 }
 
+/**
+ * Realized profit can never exceed what the sells brought in (plus a little rounding slack). When it does,
+ * CoinGecko's upstream cost basis or decimals glitched (a $234M "profit" on cbBTC), so the trade is no story.
+ */
+export function isPnlAnomaly(s: { pnlUsd: number; sellUsd?: number }): boolean {
+  const sold = s.sellUsd ?? 0;
+  return sold > 0 && s.pnlUsd > sold * PNL_SANITY_RATIO;
+}
+const PNL_SANITY_RATIO = 1.15;
+
 /** Pick the best and worst trades from stories (exported for tests). */
 export function pickBestWorst(stories: TradeStory[]): {
   best: (Omit<TradeStory, 'transferFed' | 'buyUsd' | 'isDead'> & { roiMode: 'pct' | 'usd' }) | null;
@@ -1140,6 +1264,7 @@ export function pickBestWorst(stories: TradeStory[]): {
   // A win needs a real cost basis, a profit, and a sell price above the buy price.
   const winners = stories
     .filter((s) => s.buyUsd >= BEST_TRADE_MIN_BUY_USD && s.pnlUsd > 0 && s.avgBuyUsd > 0 && s.avgSellUsd > s.avgBuyUsd)
+    .filter((s) => !isPnlAnomaly(s))
     .sort((a, b) => b.pnlUsd - a.pnlUsd);
   const losers = stories.filter((s) => s.pnlUsd < 0).sort((a, b) => a.pnlUsd - b.pnlUsd);
   const best = winners[0];
@@ -1216,6 +1341,7 @@ function buildBestWorst(
         avgBuyUsd: num(token.average_buy_price_usd),
         avgSellUsd: num(token.average_sell_price_usd),
         buyUsd: num(token.total_buy_usd),
+        sellUsd: num(token.total_sell_usd),
         transferFed: story.transferFed,
         isDead,
       };
@@ -1376,7 +1502,7 @@ export async function getWalletLife(
 ): Promise<WalletLife> {
   if (!isValidSolanaAddress(address)) throw new InvalidWalletAddressError(address);
 
-  const key = `origins:wallet:v9:${address}:${todayIso()}`;
+  const key = `origins:wallet:v10:${address}:${todayIso()}`;
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });

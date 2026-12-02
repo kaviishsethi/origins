@@ -356,13 +356,19 @@ export function mountainPath(
 // Era lookup
 // ---------------------------------------------------------------------------
 
-/** The era active at an instant, or the nearest edge era before/after the data. */
+/**
+ * The era active at an instant: era i owns `[era.startTs, nextEra.startTs)` (the same half-open
+ * bounds as `chapterBounds`), so there is never a gap between two eras where a lookup could fall
+ * through to the wrong chapter. Before the first era → the first; after the last start → the last.
+ */
 export function eraAt(ts: number, eras: DetectedEra[]): DetectedEra | undefined {
   if (eras.length === 0) return undefined;
+  let found = eras[0];
   for (const e of eras) {
-    if (ts >= e.startTs && ts <= e.endTs) return e;
+    if (ts >= e.startTs) found = e;
+    else break;
   }
-  return ts < eras[0].startTs ? eras[0] : eras[eras.length - 1];
+  return found;
 }
 
 /** 1-based day number since Solana Genesis (the HUD's "day 421"): Genesis itself is day 1. */

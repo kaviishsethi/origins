@@ -380,7 +380,7 @@ const CATEGORY_QUERIES = [
  * assets. The authoritative test is whether the coin has an SPL mint, so `/coins/list` supplies that
  * map (cached a day) and every market row must pass it.
  */
-async function getSolanaPlatforms(cfg: CoinGeckoConfig): Promise<SolanaPlatformIndex> {
+export async function getSolanaPlatforms(cfg: CoinGeckoConfig): Promise<SolanaPlatformIndex> {
   const now = Date.now();
   if (platformMemo && now - platformMemo.at < 24 * 60 * 60_000) return platformMemo.value;
   const value = await cache.getOrFetch(
@@ -422,7 +422,7 @@ const INFRA_SYMBOLS = new Set([
   'io',
 ]);
 
-interface SolanaPlatformIndex {
+export interface SolanaPlatformIndex {
   /** Every coin with an SPL mint: the wallet lookup needs these even for bridged assets. */
   addresses: Record<string, string>;
   /** Coins whose primary platform is Solana: the real ecosystem creatures. */

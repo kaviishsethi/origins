@@ -6,12 +6,12 @@
 // chapter 1. "Start walking", "Extinction Lab" and "Walk your wallet" are there from the first frame. Only a click,
 // Enter or Escape leaves; a stray scroll wheel never skips it. Reduced motion lands on the title.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ParticleCanvas } from '../anim/index.ts';
 import { PALETTES } from '../world/palettes.ts';
 import { WorldScene } from '../world/WorldScene.tsx';
 import { DAY_MS, dayNumber, fmtDate, fmtDateStr } from '../world/terrain.ts';
-import type { WorldData } from '../../../shared/types.ts';
+import type { DailyPoint, WorldData } from '../../../shared/types.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 
@@ -25,7 +25,7 @@ export interface IntroSequenceProps {
 }
 
 /** Counter runs over this window of the 10s timeline (matches origins.css `intro-*` keyframes). */
-const COUNT_FROM_S = 3.4;
+const COUNT_FROM_S = 4.1;
 const COUNT_TO_S = 7.0;
 const WIPE_MS = 720;
 
@@ -37,6 +37,22 @@ export function IntroSequence({ world, desktop, reducedMotion, onEnter, onWallet
   const genesisTs = Date.parse(`${world.genesisDate}T00:00:00Z`);
   const latestTs = world.daily.length ? world.daily[world.daily.length - 1].ts : genesisTs;
   const totalDays = dayNumber(latestTs, genesisTs);
+
+  // The molten shot stays purely Hadean: a flat sea at the first price, with no later hills peeking in
+  // from the right. Two far-off anchors keep the real log scale (all-time low/high), so the sea sits
+  // exactly where chapter 1's ground does.
+  const hadeanDaily = useMemo<DailyPoint[]>(() => {
+    const d = world.daily;
+    if (d.length === 0) return d;
+    let lo = d[0];
+    let hi = d[0];
+    for (const p of d) {
+      if (p.price > 0 && p.price < lo.price) lo = p;
+      if (p.price > hi.price) hi = p;
+    }
+    const at = (p: DailyPoint, days: number): DailyPoint => ({ ...p, ts: genesisTs + days * DAY_MS });
+    return [at(hi, -40000), at(lo, -36000), at(d[0], -30000), at(d[0], 30000)];
+  }, [world.daily, genesisTs]);
 
   // The ticking day counter: eased count from day 1 to today, written straight to the DOM.
   useEffect(() => {
@@ -97,7 +113,7 @@ export function IntroSequence({ world, desktop, reducedMotion, onEnter, onWallet
       {/* Shot 2 (under): the Hadean lava sea, molten before the first price. */}
       <div className="intro-hadean" aria-hidden>
         <WorldScene
-          daily={world.daily}
+          daily={hadeanDaily}
           eras={world.eras}
           focusTs={genesisTs}
           spanDays={520}

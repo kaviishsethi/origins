@@ -2,22 +2,24 @@
 //
 //   /embed/extinction-lab            five DEXes: Day-30 and Today survival
 //   /embed/extinction-lab?dex=<id>   one DEX: Day 1 → 7 → 30 → Today with alive/fossil counts
+//   /embed/rwa                       RWAs vs. TradFi: scale, $NVDAx off-hours move, top Solana holders
 //   /embed/era/<id>                  one chapter's ground, hero stat and four metrics
 //
 // Each carries the linked CoinGecko credit and a link back to the full view.
 
 import type { ReactNode } from 'react';
-import type { DexSurvivalReport, ExtinctionLabData, WorldData } from '../../../shared/types.ts';
+import type { DexSurvivalReport, ExtinctionLabData, RwaBiomeData, WorldData } from '../../../shared/types.ts';
 import type { EraId } from '../../../shared/eras.ts';
 import { Attribution } from '../components/Attribution.tsx';
 import markUrl from '../art/gecko/mark.svg';
 import { useApi } from '../lab/useExtinctionLab.ts';
 import { SurvivalBars } from '../lab/ExtinctionLab.tsx';
-import { checkpoint, cohortWindow, isDexId, margin, pct0, rankDexes } from '../lab/labData.ts';
+import { DayNightChart } from '../lab/RwaBiome.tsx';
+import { checkpoint, cohortWindow, fmtCount, fmtRate, fmtShare, isDexId, margin, pct0, rankDexes } from '../lab/labData.ts';
 import { eraGround } from '../export/mediaCards.ts';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
 import { PALETTES } from '../world/palettes.ts';
-import { fmtDateStr, fmtPct } from '../world/terrain.ts';
+import { fmtCompactUsd, fmtDateStr, fmtPct } from '../world/terrain.ts';
 import '../styles/lab.css';
 
 /** Embeds re-poll quietly every 10 minutes (the server caches the lab for hours). */
@@ -30,10 +32,11 @@ export function EmbedView() {
     const dex = new URLSearchParams(window.location.search).get('dex');
     return <LabEmbed dex={isDexId(dex) ? dex : null} />;
   }
+  if (path === '/embed/rwa') return <RwaEmbed />;
   if (era) return <EraEmbed id={era} />;
   return (
     <EmbedFrame open={{ href: '/', label: 'Open Origins ↗' }}>
-      <p className="embed-state">This embed does not exist. Try /embed/extinction-lab or /embed/era/asteroid.</p>
+      <p className="embed-state">This embed does not exist. Try /embed/extinction-lab, /embed/rwa or /embed/era/asteroid.</p>
     </EmbedFrame>
   );
 }
@@ -180,6 +183,60 @@ function DexDetail({ lab, d }: { lab: ExtinctionLabData; d: DexSurvivalReport })
         </table>
       </div>
     </>
+  );
+}
+
+// --- RWAs vs. TradFi -------------------------------------------------------------------------
+
+function RwaEmbed() {
+  const { data, error, retry } = useApi<RwaBiomeData>('/api/rwa', REFRESH_MS);
+  const open = { href: '/lab?biome=rwa', label: 'Open RWA Biome ↗' };
+  if (!data) {
+    return (
+      <EmbedFrame open={open} accent="#7a92ff">
+        <Loading text="Reading tokenized assets…" error={error} retry={retry} />
+      </EmbedFrame>
+    );
+  }
+  const lead = data.offHours[0];
+  const holders = [...data.solanaAssets]
+    .filter((a) => a.holdersCount !== null)
+    .sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))
+    .slice(0, 3);
+  return (
+    <EmbedFrame open={open} accent="#7a92ff">
+      <EmbedHead kicker="RWAs vs. TradFi · First Cities · live" title="Wall Street sleeps. Solana doesn’t." sub={data.headlineFinding} />
+      <ul className="embed-rwa-scale">
+        {data.tradfiScale.map((s) => (
+          <li key={s.id}>
+            <strong>{fmtShare(s.sharePct)}</strong>
+            <span>
+              {s.label}: {fmtCompactUsd(s.tokenizedUsd)} of {fmtCompactUsd(s.tradfiUsd)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {lead && (
+        <div className="embed-rwa-sleep">
+          <DayNightChart a={lead} compact />
+          <p className="embed-rwa-sleep-stat">
+            <strong>{Math.round(lead.offHoursMoveSharePct)}%</strong> of ${lead.symbol}’s 7-day movement came with the NYSE closed, {Math.round(lead.offHoursTimeSharePct)}% of the hours ·{' '}
+            {fmtRate(lead.nyseOpenAvgAbsMovePct)} open vs {fmtRate(lead.offHoursAvgAbsMovePct)} off-hours
+          </p>
+        </div>
+      )}
+      {holders.length > 0 && (
+        <p className="embed-rwa-holders">
+          Solana holders ·{' '}
+          {holders.map((a, i) => (
+            <span key={a.coinId}>
+              {i > 0 && ' · '}
+              <strong>${a.symbol}</strong> {fmtCount(a.holdersCount ?? 0)}
+            </span>
+          ))}
+        </p>
+      )}
+    </EmbedFrame>
   );
 }
 

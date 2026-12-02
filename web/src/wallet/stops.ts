@@ -194,10 +194,21 @@ const SWIM_DY = 120;
 /** Today's herd trails the gecko under the stop copy, so its swimmer hovers low, clear of the headline. */
 const HERD_SWIM_DY = 22;
 
-function buildFirstCreature(life: WalletLife, world: WorldData, ts: number): WorldCreaturePlacement[] {
+/**
+ * Days ahead of the gecko for the first coin on stop 02 (spanDays 280). The gecko's snout reaches ~91 units
+ * ahead of it on desktop (~122 on a phone) and a shrew's tail ~120 (~195) units behind its centre, so these
+ * leads (~229 / ~257 units) put the creature right beside the gecko without the two overlapping.
+ */
+const FIRST_CREATURE_LEAD_DAYS = { desktop: 40, phone: 80 } as const;
+
+/**
+ * The first coin, a few steps ahead of the gecko. It carries the stop's own era, not the era at its own
+ * instant: WorldScene draws one era per frame, so a creature tagged with the next chapter would vanish.
+ */
+function buildFirstCreature(life: WalletLife, ts: number, stopEraId: EraId | undefined): WorldCreaturePlacement[] {
   const first = life.firstCreature;
   if (!first) return [];
-  const eraId = eraAt(ts, world.eras)?.id;
+  const eraId = stopEraId;
   const name = creatureForEra(eraId);
   return [
     {
@@ -260,10 +271,14 @@ export function livingHoldings(life: WalletLife): WalletHolding[] {
 
 /** Today's living herd: 1 hero + up to 4 accents, species by ecological variety, size by √balance. */
 const ALIVE_SPECIES: CreatureKey[] = ['shrew', 'trilobite', 'jellyfish', 'shrew'];
-const MAX_ALIVE = 5;
+/** A phone frame holds three creatures with clear ground between their pills; desktop holds five. */
+const MAX_ALIVE = { desktop: 5, phone: 3 } as const;
+/** Days between neighbouring creatures (stop 10 spans 260 days: ~83 px apart on desktop, ~156 px on a phone). */
+const ALIVE_STEP_DAYS = { desktop: 24, phone: 45 } as const;
 
-function buildAliveCreatures(life: WalletLife, world: WorldData, nowTs: number): WorldCreaturePlacement[] {
-  const living = livingHoldings(life).slice(0, MAX_ALIVE);
+function buildAliveCreatures(life: WalletLife, world: WorldData, nowTs: number, desktop: boolean): WorldCreaturePlacement[] {
+  const frame = desktop ? 'desktop' : 'phone';
+  const living = livingHoldings(life).slice(0, MAX_ALIVE[frame]);
   if (living.length === 0) return [];
   const max = living[0].balanceUsd;
   const herdTotal = living.reduce((sum, h) => sum + h.balanceUsd, 0);
@@ -275,16 +290,17 @@ function buildAliveCreatures(life: WalletLife, world: WorldData, nowTs: number):
     return {
       id: `alive-${holding.address || holding.symbol}`,
       name,
-      ts: nowTs - (32 + i * 24) * DAY_MS,
+      ts: nowTs - (32 + i * ALIVE_STEP_DAYS[frame]) * DAY_MS,
       eraId,
       scale: size * (SPECIES_BASE[name] ?? 1),
       dy: name === 'jellyfish' ? HERD_SWIM_DY : 0,
       flipX: i % 2 === 1,
       depthPlane: name === 'grazer' ? 'mid' : 'ground',
       label: `${formatTicker(holding.symbol)} · ${holding.name}`,
-      detail: `${fmtPriceUsd(holding.priceUsd)} each`,
-      // Short, so WorldScene's ticker pill reads "$SAMO · $9.3K"; the inspect card shows it too.
-      metric: fmtCompactUsd(holding.balanceUsd),
+      // Desktop pills read "$SAMO · $9.3K"; a phone pill is the ticker alone (the value would make it
+      // wider than the gap to its neighbour) and the inspect card carries the value instead.
+      detail: desktop ? `${fmtPriceUsd(holding.priceUsd)} each` : `${fmtPriceUsd(holding.priceUsd)} each · ${fmtCompactUsd(holding.balanceUsd)}`,
+      metric: desktop ? fmtCompactUsd(holding.balanceUsd) : undefined,
     };
   });
 }
@@ -317,8 +333,23 @@ export function buildIncubatingStop(world: WorldData): WalletStop {
   };
 }
 
+/**
+ * Stop 07's comparison: the wallet's bought tokens still trading against Solana's day-30 launch survival.
+ * Null when the server could not measure it.
+ */
+export function survivalBadge(life: WalletLife): { line: string; footnote: string } | null {
+  const b = life.survivalBenchmark;
+  if (!b || b.tokensBoughtCount <= 0) return null;
+  const cohort = b.benchmarkSource === 'launchpads' ? 'Solana 30-day launch avg' : 'Solana launch survival at day 30';
+  return {
+    line: `Your survival: ${Math.round(b.walletSurvivalPct)}% (${b.tokensStillAliveCount}/${b.tokensBoughtCount} bought tokens still trade) · ${cohort}: ${Math.round(b.solanaDay30AvgPct)}%`,
+    footnote: 'Your picks include established coins; the Solana average counts only brand-new launches.',
+  };
+}
+
 /** Stops 01–11, in story order, on a timeline that never moves backwards. */
-export function buildWalletStops(life: WalletLife, world: WorldData): WalletStop[] {
+export function buildWalletStops(life: WalletLife, world: WorldData, opts: { desktop?: boolean } = {}): WalletStop[] {
+  const desktop = opts.desktop ?? true;
   const now = latestTs(world);
   const hatchTs = Math.min(parseDay(life.hatchDate) ?? now, now);
   const clamp = (ts: number | null): number | null => (ts === null ? null : clampTs(ts, hatchTs, now));
@@ -442,8 +473,8 @@ export function buildWalletStops(life: WalletLife, world: WorldData): WalletStop
         : undefined,
       focusTs: tFirst,
       geckoPose: 'walk',
-      // The creature stands a few steps ahead of the gecko, never on top of it.
-      creatures: buildFirstCreature(life, world, Math.min(now, tFirst + 40 * DAY_MS)),
+      // The creature stands just clear of the gecko's snout, inside the stop's own chapter.
+      creatures: buildFirstCreature(life, Math.min(now, tFirst + FIRST_CREATURE_LEAD_DAYS[desktop ? 'desktop' : 'phone'] * DAY_MS), eraAt(tFirst, world.eras)?.id),
     }),
     stop({
       id: '03',
@@ -547,7 +578,7 @@ export function buildWalletStops(life: WalletLife, world: WorldData): WalletStop
       focusTs: tAlive,
       spanDays: 260,
       geckoPose: 'walk',
-      creatures: buildAliveCreatures(life, world, tAlive),
+      creatures: buildAliveCreatures(life, world, tAlive, desktop),
     }),
     stop({
       id: '11',

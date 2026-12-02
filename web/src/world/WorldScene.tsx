@@ -16,21 +16,29 @@
 import { useEffect, useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { ART, ArtSharedDefs, ArtSprite, type CreatureKey, type FloraKey } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, RiggedGecko, type ParticleMode } from '../anim/index.ts';
+import { HatchShells } from '../anim/RiggedGecko.tsx';
 import { INK, PALETTES, lerpPalette, type EraPalette } from './palettes.ts';
 import {
   DEF_HOT,
+  DEF_LAVA_MOON,
   DEF_METEOR_TRAIL,
   DEF_SEAM,
   DEF_SOFT,
   DEF_SUN,
   DEF_VIGNETTE,
+  citySkyline,
   createRng,
   fogEdge,
+  glacier,
+  lavaMoon,
   lightShafts,
   meteor,
   plume,
-  skyline,
+  reefMound,
+  ridgeCrater,
+  treeline,
   wisp,
+  type Tower,
 } from './atmosphere.ts';
 import {
   BANDS,
@@ -136,22 +144,27 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const seg = (p: number, a: number, b: number) => clamp01((p - a) / (b - a));
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const easeIn = (t: number) => t * t;
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 /** Damped spring settle 0 → 1 with a little overshoot (pop-ins). */
 const spring = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(9 * t));
 const f1 = (n: number) => n.toFixed(1);
+
+/** Asteroid choreography (fractions of the set piece): streak → flash → shockwave + shake → crater. */
+const IMPACT = { streakEnd: 0.32, flashIn: 0.3, flashPeak: 0.34, flashOut: 0.46, shock: 0.34, shockEnd: 0.72, crater: 0.42 } as const;
+/** The meteor lands this far ahead of the gecko (scene px × sc), never on its head. */
+const IMPACT_LEAD_PX = 190;
+/** The summit crane: the ground eases down this far (scene px × sc) so the camera rises. */
+const SUMMIT_CRANE_PX = 95;
+/** Resting hatch shells fade out over this many days of camera travel away from the hatch. */
+const SHELL_FADE_DAYS = 26;
 
 /** The palette at a focus instant, crossfading ~20 days across each era boundary. */
 function resolvePalette(focusTs: number, eras: DetectedEra[], override?: EraPalette): EraPalette {
   if (override) return override;
   if (eras.length === 0) return PALETTES.hadean;
-  let i = eras.findIndex((e) => focusTs >= e.startTs && focusTs <= e.endTs);
-  if (i < 0) {
-    // Between an era's last day and the next era's first, or outside the data.
-    i = focusTs < eras[0].startTs ? 0 : eras.length - 1;
-    for (let k = 0; k < eras.length - 1; k++) {
-      if (focusTs > eras[k].endTs && focusTs < eras[k + 1].startTs) i = k;
-    }
-  }
+  // Era i owns [startTs, next.startTs), the same half-open bounds eraAt uses: no gaps, no flashes.
+  let i = 0;
+  for (let k = 0; k < eras.length; k++) if (focusTs >= eras[k].startTs) i = k;
   const base = PALETTES[eras[i].id];
   const next = eras[i + 1];
   if (next) {
@@ -233,7 +246,25 @@ function creatureExtent(name: CreatureKey): { top: number; bottom: number } {
 }
 
 const SHAFT_HTML_CACHE = new Map<string, string>();
-const SKYLINE_HTML_CACHE = new Map<string, string>();
+const SKYLINE_TILE_CACHE = new Map<string, string>();
+
+/** The Hadean meteor shower: start (fractions of W / yTop), streak size, and an intermittent cycle. */
+const METEOR_SHOWER = [
+  { x: 0.98, y: 0.05, len: 170, w: 6, dur: 5.2, delay: -0.4 },
+  { x: 0.78, y: 0.0, len: 120, w: 4.5, dur: 6.8, delay: -2.9 },
+  { x: 1.1, y: 0.22, len: 210, w: 7, dur: 7.6, delay: -5.1 },
+  { x: 0.6, y: 0.04, len: 100, w: 4, dur: 5.9, delay: -1.7 },
+  { x: 0.9, y: 0.3, len: 140, w: 5, dur: 8.4, delay: -6.6 },
+] as const;
+
+interface PillRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const overlaps = (a: PillRect, b: PillRect, pad: number) =>
+  a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
 
 // ---------------------------------------------------------------------------
 // WorldScene
@@ -294,22 +325,62 @@ export function WorldScene(props: WorldSceneProps) {
   const refPxPerDay = W / 300;
   const camDays = focusTs / DAY_MS;
 
-  // ---- camera shake: a one-shot when an impact lands (scrubbing past it forwards) --------------
+  // ---- living hold: a slow GPU-composited push-in (scale 1 → 1.045 over 12s) whenever the camera
+  // settles, eased back to 1 the moment it moves again. WAAPI on the cam div: zero React renders.
+  const drift = useRef<{ anim: Animation | null; state: 'idle' | 'drifting' | 'relaxing' }>({ anim: null, state: 'idle' });
+  useEffect(() => {
+    const el = camRef.current;
+    const d = drift.current;
+    if (!el || typeof el.animate !== 'function') return;
+    if (reducedMotion) {
+      d.anim?.cancel();
+      d.anim = null;
+      d.state = 'idle';
+      return;
+    }
+    const scaleNow = () => {
+      const m = getComputedStyle(el).transform;
+      const v = m && m !== 'none' ? Number(m.slice(m.indexOf('(') + 1).split(',')[0]) : 1;
+      return Number.isFinite(v) && v > 0 ? v : 1;
+    };
+    const to = (from: number, target: number, duration: number, easing: string) => {
+      d.anim?.cancel();
+      d.anim = el.animate([{ transform: `scale(${from.toFixed(4)})` }, { transform: `scale(${target})` }], {
+        duration,
+        easing,
+        fill: 'forwards',
+      });
+    };
+    // The focus moved: if a hold was drifting, relax back to 1 (once, not every glide frame).
+    if (d.state === 'drifting') {
+      to(scaleNow(), 1, 700, 'cubic-bezier(.4,0,.2,1)');
+      d.state = 'relaxing';
+    }
+    // Settled (no focus change for 160ms): start the push-in from wherever the scale is now.
+    const id = window.setTimeout(() => {
+      to(d.state === 'idle' ? 1 : scaleNow(), 1.045, 12000, 'cubic-bezier(.25,.1,.35,1)');
+      d.state = 'drifting';
+    }, 160);
+    return () => window.clearTimeout(id);
+  }, [focusTs, spanDays, reducedMotion]);
+  useEffect(() => () => drift.current.anim?.cancel(), []);
+
+  // ---- camera shake: a one-shot when an impact's shockwave lands, added on top of the drift ----
   const lastImpact = useRef(0);
   useEffect(() => {
     const p = momentEffect?.kind === 'impact' ? momentEffect.progress : 0;
-    const crossed = lastImpact.current < 0.45 && p >= 0.45;
+    const crossed = lastImpact.current < IMPACT.shock && p >= IMPACT.shock;
     lastImpact.current = p;
     if (!crossed || reducedMotion) return;
-    const amp = 14;
+    const amp = 16;
     const frames: Keyframe[] = [];
-    for (let i = 0; i <= 12; i++) {
-      const d = amp * Math.exp(-i / 4);
-      const x = i === 12 ? 0 : (i % 2 ? -1 : 1) * d * (0.6 + 0.4 * Math.sin(i * 2.1));
-      const y = i === 12 ? 0 : (i % 3 === 0 ? -1 : 1) * d * 0.6;
+    for (let i = 0; i <= 14; i++) {
+      const d = amp * Math.exp(-i / 4.5);
+      const x = i === 14 ? 0 : (i % 2 ? -1 : 1) * d * (0.6 + 0.4 * Math.sin(i * 2.1));
+      const y = i === 14 ? 0 : (i % 3 === 0 ? -1 : 1) * d * 0.6;
       frames.push({ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` });
     }
-    camRef.current?.animate(frames, { duration: 620, easing: 'linear' });
+    camRef.current?.animate(frames, { duration: 700, easing: 'linear', composite: 'add' });
   }, [momentEffect, reducedMotion]);
 
   // ---- clouds: 0.05× parallax plus a slow CSS drift; the pattern repeats every 6 cells ---------
@@ -336,21 +407,37 @@ export function WorldScene(props: WorldSceneProps) {
     return html;
   }, [palette.cloud, CLOUD_CELL, sc, yTop]);
 
-  // ---- far-layer furniture (skyline, smoke): periodic tiles at the far parallax -----------------
+  // ---- chapter landmarks: one signature Kurzgesagt set per chapter, on its own depth plane ------
+  const landmark = paletteOverride ? paletteOverride.id : (activeEra?.id ?? palette.id);
   const farOffset = -camDays * refPxPerDay * PARALLAX.far;
+  const wantSkyline = palette.skyline || landmark === 'first-cities';
   const skylineHtml = useMemo(() => {
-    if (!palette.skyline) return '';
+    if (!wantSkyline) return '';
     const key = `${W}:${yTop}:${sc}`;
-    let html = SKYLINE_HTML_CACHE.get(key);
+    let html = SKYLINE_TILE_CACHE.get(key);
     if (!html) {
-      html = skyline(createRng(0x40), 26, 0, W, yTop, sc);
-      SKYLINE_HTML_CACHE.set(key, html);
+      // One W-wide tile of contiguous towers, standing in front of the far ridge; the mid ridge hides
+      // their feet, so the lit tops read as a city on the horizon.
+      const rng = createRng(0x40);
+      const towers: Tower[] = [];
+      let x = 0;
+      let k = 0;
+      while (x < W) {
+        const w = (22 + rng() * 32) * sc;
+        const tall = rng();
+        const h = (tall > 0.8 ? 190 + rng() * 70 : 80 + rng() * 110) * sc;
+        towers.push({ x, baseY: yTop - 10 * sc, w, h, seed: k++ });
+        x += w + (rng() < 0.3 ? 6 + rng() * 14 : 1) * sc;
+      }
+      html = citySkyline(towers, sc);
+      SKYLINE_TILE_CACHE.set(key, html);
     }
     return html;
-  }, [palette.skyline, W, yTop, sc]);
+  }, [wantSkyline, W, yTop, sc]);
 
+  const wantShafts = palette.shafts || landmark === 'first-life' || landmark === 'cambrian';
   const shaftsHtml = useMemo(() => {
-    if (!palette.shafts) return '';
+    if (!wantShafts) return '';
     const key = `${W}:${H}:${sc}`;
     let html = SHAFT_HTML_CACHE.get(key);
     if (!html) {
@@ -358,7 +445,70 @@ export function WorldScene(props: WorldSceneProps) {
       SHAFT_HTML_CACHE.set(key, html);
     }
     return html;
-  }, [palette.shafts, W, H, sc]);
+  }, [wantShafts, W, H, sc]);
+
+  // Mid-plane landmarks, anchored to world time on the mid ridge (0.35×), so they glide with it.
+  const midY = (x: number) => parallaxRidgeY(vp, x, BANDS.mid);
+  const midCells = (cellDays: number, salt: number, density: number) => {
+    const out: Array<{ i: number; x: number; h: number }> = [];
+    for (const i of visibleCells(vp, PARALLAX.mid, cellDays, 260)) {
+      if (cellHash(i, salt) > density) continue;
+      const x = layerXAtTs(vp, (i + 0.2 + 0.6 * cellHash(i, salt + 1)) * cellDays * DAY_MS, PARALLAX.mid);
+      if (x < -260 * sc || x > W + 260 * sc) continue;
+      out.push({ i, x, h: cellHash(i, salt + 2) });
+    }
+    return out;
+  };
+  let backLandmark = ''; // before the mid ridge (its base is hidden by the ridge)
+  let midLandmark = ''; // on the mid ridge
+  const midSmoke: ReactNode[] = [];
+  const herd: ReactNode[] = [];
+  if (landmark === 'first-life' || landmark === 'cambrian') {
+    for (const c of midCells(80, 0x81, 0.7)) midLandmark += reefMound(c.x, midY(c.x) + 14 * sc, (130 + 110 * c.h) * sc, sc, c.i);
+  } else if (landmark === 'asteroid') {
+    for (const c of midCells(120, 0x84, 0.6)) {
+      const y = midY(c.x) + 8 * sc;
+      const w = (42 + 34 * c.h) * sc;
+      midLandmark += ridgeCrater(c.x, y, w, sc);
+      midSmoke.push(
+        <g key={`cs-${c.i}`} transform={`translate(${f1(c.x)} ${f1(y - w * 0.3)})`}>
+          <g className={reducedMotion ? undefined : 'ws-curl'} style={reducedMotion ? undefined : { animationDelay: `${(-c.h * 6).toFixed(2)}s` }}>
+            <Raw html={plume(0, 0, 0.42 * sc, palette.smoke ?? '#8a3a5a')} />
+          </g>
+        </g>,
+      );
+    }
+  } else if (landmark === 'mammals') {
+    const pts: Array<[number, number, number]> = [];
+    const back: Array<[number, number, number]> = [];
+    for (const i of visibleCells(vp, PARALLAX.mid, 9, 120)) {
+      const x = layerXAtTs(vp, (i + cellHash(i, 0x87)) * 9 * DAY_MS, PARALLAX.mid);
+      if (x < -60 || x > W + 60) continue;
+      const h = (26 + 38 * cellHash(i, 0x88)) * sc;
+      (cellHash(i, 0x89) < 0.4 ? back : pts).push([x, midY(x) + 8 * sc, h]);
+    }
+    midLandmark += treeline(back, '#8d9157') + treeline(pts, '#66713f');
+  } else if (landmark === 'ice-age') {
+    for (const c of midCells(95, 0x8a, 0.7)) {
+      backLandmark += glacier(c.x, midY(c.x) + 20 * sc, (150 + 120 * c.h) * sc, (120 + 110 * cellHash(c.i, 0x8d)) * sc, sc);
+    }
+  } else if (landmark === 'giants') {
+    for (const c of midCells(110, 0x8e, 0.65)) {
+      herd.push(
+        <AnimatedCreature
+          key={`herd-${c.i}`}
+          name="grazer"
+          x={c.x}
+          y={midY(c.x) + 7 * sc}
+          scale={(0.3 + 0.08 * c.h) * sc}
+          flipX={cellHash(c.i, 0x91) < 0.5}
+          depthPlane="far"
+          phaseSeed={`herd-${c.i}`}
+          reducedMotion={reducedMotion}
+        />,
+      );
+    }
+  }
 
   // ---- the ground's world-pinned decor ----------------------------------------------------------
   const pebbles: ReactNode[] = [];
@@ -410,8 +560,11 @@ export function WorldScene(props: WorldSceneProps) {
   }
 
   // ---- foreground flora at 1.35×, anchored to world time, lushness from 24h volume --------------
+  // Species come strictly from the active chapter's palette (never from a tile's own date), so no
+  // reef grows in the Hadean and no Mammal-age tree stands in the First Cities.
+  const floraKeys = paletteOverride?.flora ?? (activeEra ? PALETTES[activeEra.id].flora : palette.flora);
   const flora: ReactNode[] = [];
-  {
+  if (floraKeys.length > 0) {
     const FLORA_CELL_DAYS = 150;
     const lush = 0.8 + 0.45 * clamp01(volumeNorm);
     const target = (H - yBot) * 1.3 * lush;
@@ -419,13 +572,18 @@ export function WorldScene(props: WorldSceneProps) {
       const ts = (i + 0.15 + 0.7 * cellHash(i, 0x71)) * FLORA_CELL_DAYS * DAY_MS;
       const x = layerXAtTs(vp, ts, PARALLAX.fore);
       if (x < -420 * sc || x > W + 420 * sc) continue;
-      const cellEra = eraAt(ts, eras);
-      const keys = (paletteOverride ?? (cellEra ? PALETTES[cellEra.id] : palette)).flora;
-      if (keys.length === 0) continue;
-      const key = keys[Math.floor(cellHash(i, 0x72) * keys.length) % keys.length];
+      const key = floraKeys[Math.floor(cellHash(i, 0x72) * floraKeys.length) % floraKeys.length];
       const s = Math.max(0.6, Math.min(2.2, target / assetHeight(key)));
+      const sway = 4.5 + 2.5 * cellHash(i, 0x74);
       flora.push(
-        <ArtSprite key={i} name={key} x={x} y={H + 6} scale={s} flipX={cellHash(i, 0x73) < 0.5} />,
+        <g key={i} transform={`translate(${f1(x)} ${H + 6})`}>
+          <g
+            className={reducedMotion ? undefined : 'ws-sway-flora'}
+            style={reducedMotion ? undefined : { animationDuration: `${sway.toFixed(2)}s`, animationDelay: `${(-cellHash(i, 0x75) * sway).toFixed(2)}s` }}
+          >
+            <ArtSprite name={key} scale={s} flipX={cellHash(i, 0x73) < 0.5} />
+          </g>
+        </g>,
       );
     }
   }
@@ -496,6 +654,10 @@ export function WorldScene(props: WorldSceneProps) {
   const impactP = effect?.kind === 'impact' ? effect.progress : -1;
   const summitP = effect?.kind === 'summit' ? effect.progress : -1;
 
+  // The meteor lands ahead of the gecko on the ground, never on its head. Held in world time (days at
+  // the current zoom), so a cooled crater stays put when the walk comes back.
+  const impactLeadMs = (IMPACT_LEAD_PX * sc) / vp.pxPerMs;
+
   // Craters stay (cooled) once an impact has landed; flags stay once planted. This chapter only.
   const craters: ReactNode[] = [];
   const flags: ReactNode[] = [];
@@ -503,10 +665,13 @@ export function WorldScene(props: WorldSceneProps) {
     const x = xAtTs(m.ts);
     if (x < -300 || x > W + 300) continue;
     const live = effect && effect.ts === m.ts;
-    if (m.kind === 'impact' && (live ? impactP >= 0.5 : focusTs > m.ts)) {
-      const bloom = live ? easeOut(seg(impactP, 0.5, 1)) : 1;
-      const heat = live ? 1 - 0.55 * seg(impactP, 0.65, 1) : 0.45;
-      craters.push(<Crater key={`cr-${m.ts}`} x={x} y={yAtTs(m.ts)} sc={sc} bloom={bloom} heat={heat} />);
+    if (m.kind === 'impact' && (live ? impactP >= IMPACT.crater : focusTs > m.ts)) {
+      const cts = m.ts + impactLeadMs;
+      const bloom = live ? easeOut(seg(impactP, IMPACT.crater, 0.8)) : 1;
+      const heat = live ? 1 - 0.5 * seg(impactP, 0.7, 1) : 0.45;
+      craters.push(
+        <Crater key={`cr-${m.ts}`} x={xAtTs(cts)} y={yAtTs(cts)} sc={sc} bloom={bloom} heat={heat} smolder={!reducedMotion} />,
+      );
     }
     if (m.kind === 'summit' && (live ? summitP >= 0.25 : focusTs >= m.ts)) {
       const fx = x + 86 * sc;
@@ -515,54 +680,121 @@ export function WorldScene(props: WorldSceneProps) {
       flags.push(
         <g key={`fl-${m.ts}`} transform={`translate(${f1(fx)} ${f1(fy)})`}>
           <g transform={`translate(0 ${f1((1 - Math.min(1, pop)) * -70 * sc)}) scale(${(Math.max(0.001, pop) * (desktop ? 1.1 : 1.3)).toFixed(3)})`}>
-            <ArtSprite name="flag" shadow={34} />
+            {/* The cloth waves on a skewY about the pole, so the pole itself never moves. */}
+            <g className={reducedMotion ? undefined : 'ac-flag-wave'}>
+              <ArtSprite name="flag" shadow={34} />
+            </g>
           </g>
         </g>,
       );
     }
   }
 
-  // Impact: meteor streak → flash → crater bloom (shake is the one-shot above).
+  // Impact: meteor streak from the upper right → blinding white-orange flash → shockwave ring, dust
+  // and camera shake → a smoldering crater (the shake is the one-shot above).
   let meteorEl: ReactNode = null;
   let flashEl: ReactNode = null;
+  let shockEl: ReactNode = null;
   if (impactP >= 0) {
-    const ix = xAtTs(effect!.ts);
-    const iy = yAtTs(effect!.ts);
-    if (impactP < 0.47) {
-      const e = easeIn(seg(impactP, 0, 0.45));
-      const D = 1150 * sc * (1 - e);
+    const its = effect!.ts + impactLeadMs;
+    const ix = xAtTs(its);
+    const iy = yAtTs(its);
+    if (impactP < IMPACT.streakEnd + 0.02) {
+      const e = easeIn(seg(impactP, 0, IMPACT.streakEnd));
+      const D = 1250 * sc * (1 - e);
       const hx = ix + 0.53 * D;
       const hy = iy - 0.85 * D;
       meteorEl = (
-        <g>
+        <g pointerEvents="none">
           <circle cx={hx} cy={hy} r={(70 + 120 * e) * sc} fill="url(#origins-hot)" opacity={0.35 + 0.5 * e} />
-          <Raw html={meteor(hx, hy, (380 + 260 * e) * sc, 122, (18 + 14 * e) * sc)} />
+          <Raw html={meteor(hx, hy, (420 + 300 * e) * sc, 122, (18 + 16 * e) * sc)} />
         </g>
       );
     }
-    const fl = impactP < 0.42 || impactP > 0.62 ? 0 : impactP < 0.47 ? seg(impactP, 0.42, 0.47) : 1 - seg(impactP, 0.47, 0.62);
+    const fl =
+      impactP < IMPACT.flashIn || impactP > IMPACT.flashOut
+        ? 0
+        : impactP < IMPACT.flashPeak
+          ? seg(impactP, IMPACT.flashIn, IMPACT.flashPeak)
+          : 1 - seg(impactP, IMPACT.flashPeak, IMPACT.flashOut);
     if (fl > 0) {
       flashEl = (
         <g pointerEvents="none">
           <circle cx={ix} cy={iy} r={W * 0.9} fill="url(#origins-hot)" opacity={fl} />
-          <rect width={W} height={H} fill="#fff6e0" opacity={0.85 * fl * fl} />
+          <rect width={W} height={H} fill="#fff6e0" opacity={0.88 * fl * fl} />
+        </g>
+      );
+    }
+    if (impactP >= IMPACT.shock) {
+      const k = seg(impactP, IMPACT.shock, IMPACT.shockEnd);
+      const ring = easeOut(k);
+      const dust = easeOut(seg(impactP, IMPACT.shock, 1));
+      const dustCol = palette.smoke ?? '#8a3a5a';
+      const dustFade = 1 - seg(impactP, 0.6, 1);
+      shockEl = (
+        <g pointerEvents="none">
+          {k < 1 && (
+            <>
+              <ellipse cx={ix} cy={iy} rx={(30 + 520 * ring) * sc} ry={(10 + 120 * ring) * sc} fill="none" stroke="#fff1b0" strokeWidth={(14 * (1 - ring) + 2) * sc} opacity={0.9 * (1 - k)} />
+              <ellipse cx={ix} cy={iy} rx={(20 + 340 * ring) * sc} ry={(8 + 80 * ring) * sc} fill="none" stroke="#ffb347" strokeWidth={6 * sc} opacity={0.7 * (1 - k)} />
+            </>
+          )}
+          {dustFade > 0 &&
+            [-1.1, -0.55, 0, 0.55, 1.1].map((a, j) => (
+              <circle
+                key={j}
+                cx={ix + a * 150 * sc * dust}
+                cy={iy - (30 + 70 * Math.cos(a)) * sc * dust}
+                r={(34 + 50 * dust) * sc * (1 - 0.25 * Math.abs(a))}
+                fill={dustCol}
+                opacity={0.55 * dustFade}
+              />
+            ))}
         </g>
       );
     }
   }
 
-  // Summit: a warm golden flare over the gecko, and the camera cranes up a touch.
-  const summitGlow = summitP >= 0 ? Math.sin(Math.PI * Math.min(1, summitP * 1.4)) * 0.6 + 0.35 * seg(summitP, 0.3, 1) : 0;
-  const crane = summitP >= 0 ? 30 * sc * Math.sin(Math.PI * clamp01(summitP)) : 0;
+  // Summit: a warm golden flare over the gecko, and the camera cranes smoothly up and holds there.
+  const summitGlow = summitP >= 0 ? Math.sin(Math.PI * Math.min(1, summitP * 1.4)) * 0.6 + 0.4 * seg(summitP, 0.3, 1) : 0;
+  const crane = summitP >= 0 ? SUMMIT_CRANE_PX * sc * easeInOutCubic(seg(summitP, 0, 0.7)) : 0;
 
   // ---- the gecko ---------------------------------------------------------------------------------
-  const gx = xAtTs(focusTs);
+  // Startled by the impact, it hops back a step away from the strike.
+  const hopBack = impactP >= IMPACT.shock ? -26 * sc * geckoFacing * easeOut(seg(impactP, IMPACT.shock, 0.5)) : 0;
+  const gx = xAtTs(focusTs) + hopBack;
   const gy = yAtTs(focusTs);
   const slope = slopeAngleDeg(focusTs, yAtTs, xAtTs);
   const pose = geckoPose;
   const hatchP = effect?.kind === 'hatch' ? effect.progress : (hatchProgress ?? 1);
   const gScale = geckoScale ?? (desktop ? 1.3 : 1.75);
   const walked = distanceWalked ?? (focusTs / DAY_MS) * refPxPerDay;
+
+  // The hatch's cracked shells stay resting where the egg fell, fading only as the camera leaves.
+  const hatchDone = useRef<{ ts: number; facing: 1 | -1 } | null>(null);
+  if (effect?.kind === 'hatch') {
+    hatchDone.current = effect.progress >= 1 ? { ts: effect.ts, facing: geckoFacing } : null;
+  }
+  let shellsEl: ReactNode = null;
+  if (hatchDone.current && pose !== 'hatch') {
+    const { ts: hts, facing: hf } = hatchDone.current;
+    const away = Math.abs(focusTs - hts) / DAY_MS;
+    const op = clamp01(1 - away / SHELL_FADE_DAYS);
+    if (op > 0) shellsEl = <HatchShells x={xAtTs(hts)} y={yAtTs(hts)} scale={gScale} facing={hf} opacity={op} />;
+  }
+
+  // Summit sparkles: a few twinkling stars around the cheering gecko keep the ATH hold alive.
+  const summitSparkles: ReactNode[] = [];
+  if (summitP >= 0.5 && !reducedMotion) {
+    const pts: Array<[number, number, number]> = [[-70, -150, 1], [64, -170, 0.8], [118, -110, 1.1], [-120, -90, 0.7], [20, -205, 0.9]];
+    pts.forEach(([dx, dy, k], j) =>
+      summitSparkles.push(
+        <g key={j} transform={`translate(${f1(gx + dx * sc)} ${f1(gy + dy * sc)}) scale(${(k * sc).toFixed(2)})`}>
+          <path className="ws-twinkle" style={{ animationDelay: `${(-j * 0.37).toFixed(2)}s` }} d="M0,-12 L3,-3 L12,0 L3,3 L0,12 L-3,3 L-12,0 L-3,-3Z" fill="#fff6c8" />
+        </g>,
+      ),
+    );
+  }
 
   // ---- SOL price ruler: faint log-price reference lines, ink tags at the right margin -------------
   const priceRuler: ReactNode[] = [];
@@ -595,6 +827,51 @@ export function WorldScene(props: WorldSceneProps) {
         </text>
       </g>,
     );
+  }
+
+  // The ruler recedes during holds and brightens gently while the camera glides.
+  const rulerOpacity = (0.55 + 0.45 * clamp01(Math.abs(scrollVelocity) / 900)).toFixed(2);
+
+  // ---- $TICKER pills: never on the gecko, never on another pill, never under the HUD copy --------
+  const pillFs = 14 * sc;
+  const pillH = 24 * sc;
+  const pillGap = 8 * sc;
+  const pillTop = desktop ? 84 * sc : H * 0.46;
+  const geckoBox: PillRect | null =
+    pose === 'none' ? null : { x: gx - 90 * sc, y: gy - 75 * sc, w: 180 * sc, h: 90 * sc };
+  const placedPills: Array<PillRect & { id: string; text: string; ground: boolean }> = [];
+  for (const t of tickerPills) {
+    const pw = pillWidth(t.text, pillFs, 10 * sc);
+    const clampX = (x: number) => Math.max(12 * sc, Math.min(W - 12 * sc - pw, x));
+    const cx = clampX(t.x - pw / 2);
+    const above = t.top - pillGap - pillH;
+    const below = t.bottom + pillGap;
+    const sideR = clampX(t.x + 24 * sc);
+    const sideL = clampX(t.x - pw - 24 * sc);
+    // Preferred spots in order: above the art, nudged sideways, stacked higher, then below.
+    const candidates: Array<[number, number]> = [
+      [cx, above],
+      [sideR, above],
+      [sideL, above],
+      [cx, above - pillH - pillGap],
+      [sideR, above - pillH - pillGap],
+      [sideL, above - pillH - pillGap],
+      [cx, above - 2 * (pillH + pillGap)],
+      [cx, below],
+      [sideR, below],
+      [sideL, below],
+    ];
+    let spot: PillRect | null = null;
+    for (const [x, y] of candidates) {
+      if (y < pillTop || y + pillH > H - 8 * sc) continue;
+      const r = { x, y, w: pw, h: pillH };
+      if (geckoBox && overlaps(r, geckoBox, 4 * sc)) continue;
+      if (placedPills.some((p) => overlaps(r, p, 6 * sc))) continue;
+      spot = r;
+      break;
+    }
+    // No clean spot (a crowded frame): the creature is still tappable, it just goes unlabelled.
+    if (spot) placedPills.push({ ...spot, id: t.id, text: t.text, ground: t.ground });
   }
 
   // ---- Show-the-rules overlays -------------------------------------------------------------------
@@ -672,7 +949,7 @@ export function WorldScene(props: WorldSceneProps) {
         {/* 3 · the world ------------------------------------------------------------------------- */}
         <svg className="origins-scene-layer" viewBox={viewBox} preserveAspectRatio="xMidYMax slice" aria-hidden={!onInspectCreature}>
           <ArtSharedDefs />
-          <defs dangerouslySetInnerHTML={{ __html: DEF_HOT + DEF_SUN + DEF_SOFT + DEF_METEOR_TRAIL + DEF_SEAM + DEF_VIGNETTE }} />
+          <defs dangerouslySetInnerHTML={{ __html: DEF_HOT + DEF_SUN + DEF_SOFT + DEF_METEOR_TRAIL + DEF_SEAM + DEF_VIGNETTE + DEF_LAVA_MOON }} />
           <defs>
             <linearGradient id={`origins-haze-${uid}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor={palette.sky[2]} stopOpacity="0" />
@@ -700,30 +977,59 @@ export function WorldScene(props: WorldSceneProps) {
           {/* underwater light shafts, swaying */}
           {shaftsHtml && <Raw html={shaftsHtml} className={reducedMotion ? undefined : 'ws-shafts'} />}
 
-          {/* far layer (0.15×): skyline, far ridge, smoke */}
+          {/* Hadean: a giant molten moon rising behind the horizon, and a diagonal meteor shower */}
+          {landmark === 'hadean' && (
+            <g pointerEvents="none">
+              <g className={reducedMotion ? undefined : 'ws-moon-rise'}>
+                <Raw html={lavaMoon(W * (desktop ? 0.7 : 0.62), yTop - (desktop ? 70 : 190) * sc, (desktop ? 175 : 150) * sc)} />
+              </g>
+              {!reducedMotion &&
+                METEOR_SHOWER.map((m, j) => (
+                  <g key={`ms-${j}`} transform={`translate(${f1(W * m.x)} ${f1(yTop * m.y)})`}>
+                    <g
+                      className="ws-shower"
+                      style={{ animationDuration: `${m.dur}s`, animationDelay: `${m.delay}s`, '--ws-mx': `${f1(-0.53 * 900 * sc)}px`, '--ws-my': `${f1(0.85 * 900 * sc)}px` } as CSSProperties}
+                    >
+                      <Raw html={meteor(0, 0, m.len * sc, 122, m.w * sc)} />
+                    </g>
+                  </g>
+                ))}
+            </g>
+          )}
+
+          {/* far layer (0.15×): far ridge, then the First Cities skyline in front of it, smoke */}
+          <path d={parallaxMountainPath(vp, BANDS.far)} fill={palette.far} />
+          <rect x="0" y={yTop - 260 * sc} width={W} height={300 * sc} fill={`url(#origins-haze-${uid})`} opacity=".55" pointerEvents="none" />
           {skylineHtml &&
             tileOffsets(farOffset, W, W).map((x) => (
-              <g key={`sk-${x.toFixed(0)}`} transform={`translate(${f1(x)} 0)`}>
+              <g key={`sk-${x.toFixed(0)}`} transform={`translate(${f1(x)} 0)`} pointerEvents="none">
                 <Raw html={skylineHtml} />
               </g>
             ))}
-          <path d={parallaxMountainPath(vp, BANDS.far)} fill={palette.far} />
-          <rect x="0" y={yTop - 260 * sc} width={W} height={300 * sc} fill={`url(#origins-haze-${uid})`} opacity=".55" pointerEvents="none" />
           {palette.smoke &&
             tileOffsets(farOffset, W * 0.9, W).map((x, i) => (
               <g key={`sm-${i}`} transform={`translate(${f1(x + W * 0.2)} ${f1(yTop + 10 * sc)})`}>
                 <g className={reducedMotion ? undefined : 'ws-smoke'} style={{ animationDelay: `${-i * 2.3}s` }}>
-                  <Raw html={plume(0, 0, sc, palette.smoke!)} />
+                  <Raw html={plume(0, 0, (landmark === 'hadean' ? 1.45 : 1) * sc, palette.smoke!)} />
                 </g>
               </g>
             ))}
 
-          {/* mid layer (0.35×): mid ridge, then giants in the hazy middle distance */}
+          {/* mid layer (0.35×): glacial peaks behind it, the mid ridge, its landmark, then giants */}
+          {backLandmark && (
+            <g pointerEvents="none">
+              <Raw html={backLandmark} />
+              {!reducedMotion && <ellipse className="ws-shimmer" cx={W / 2} cy={yTop - 90 * sc} rx={W * 0.62} ry={110 * sc} fill="url(#origins-soft)" />}
+            </g>
+          )}
           <path d={parallaxMountainPath(vp, BANDS.mid)} fill={palette.mid} />
+          {midLandmark && <Raw html={midLandmark} />}
+          {midSmoke.length > 0 && <g pointerEvents="none">{midSmoke}</g>}
+          {herd.length > 0 && <g pointerEvents="none">{herd}</g>}
           {midCast}
           <rect x="0" y={yTop - 120 * sc} width={W} height={170 * sc} fill={`url(#origins-haze-${uid})`} opacity=".35" pointerEvents="none" />
 
-          <g transform={crane ? `translate(0 ${f1(crane)})` : undefined}>
+          <g className={reducedMotion ? undefined : 'ws-crane'} style={{ transform: `translateY(${f1(crane)}px)` }}>
             {backProps}
 
             {/* the real ground: 5 strata from real log-scale prices */}
@@ -735,7 +1041,11 @@ export function WorldScene(props: WorldSceneProps) {
             {fossilEls}
             {craters}
 
-            {priceRuler.length > 0 && <g pointerEvents="none">{priceRuler}</g>}
+            {priceRuler.length > 0 && (
+              <g pointerEvents="none" className="ws-ruler" style={{ opacity: rulerOpacity }}>
+                {priceRuler}
+              </g>
+            )}
 
             {/* Show-the-rules thresholds */}
             {athPath && <path d={athPath} fill="none" stroke="#fff" strokeOpacity=".9" strokeWidth={2.5} strokeDasharray="9 5" />}
@@ -747,8 +1057,10 @@ export function WorldScene(props: WorldSceneProps) {
             {showWalkTrail && <WalkTrail vp={vp} trail={showWalkTrail} />}
 
             {frontProps}
+            {shellsEl}
             {flags}
             {meteorEl}
+            {shockEl}
             {groundCast}
 
             {/* Today's fog is atmosphere, never a tap target: creatures behind it stay tappable. */}
@@ -762,7 +1074,10 @@ export function WorldScene(props: WorldSceneProps) {
               <circle cx={gx} cy={gy - 60 * sc} r={340 * sc} fill="url(#origins-sun)" opacity={summitGlow} pointerEvents="none" />
             )}
 
+            {summitSparkles}
+
             {pose !== 'none' && (
+              <g className={pose === 'cheer' && !reducedMotion ? 'ws-cheer-bob' : undefined}>
               <RiggedGecko
                 x={gx}
                 y={gy}
@@ -774,6 +1089,7 @@ export function WorldScene(props: WorldSceneProps) {
                 hatchProgress={hatchP}
                 reducedMotion={reducedMotion}
               />
+              </g>
             )}
 
             {flora}
@@ -781,47 +1097,48 @@ export function WorldScene(props: WorldSceneProps) {
 
           {/* $TICKER pills: the creature IS the token. Above its art (below it when the top would clip
               into the HUD), and never a tap target, so a tap still lands on the creature. */}
-          {tickerPills.length > 0 && (
+          {placedPills.length > 0 && (
             <g pointerEvents="none">
-              {tickerPills.map((t) => {
-                const fs = 14 * sc;
-                const ph = 24 * sc;
-                const pw = pillWidth(t.text, fs, 10 * sc);
-                const gap = 8 * sc;
-                const lift = t.ground ? crane : 0;
-                const above = t.top + lift - gap - ph;
-                const py = above >= 84 * sc ? above : t.bottom + lift + gap;
-                const px = Math.max(12 * sc, Math.min(W - 12 * sc - pw, t.x - pw / 2));
-                return (
-                  <g key={`pill-${t.id}`}>
-                    <rect
-                      x={f1(px)}
-                      y={f1(py)}
-                      width={f1(pw)}
-                      height={f1(ph)}
-                      rx={f1(ph / 2)}
-                      fill={INK_PILL}
-                      fillOpacity="0.78"
-                      stroke="#fff"
-                      strokeOpacity="0.22"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={f1(px + pw / 2)}
-                      y={f1(py + ph / 2)}
-                      dy="0.35em"
-                      textAnchor="middle"
-                      fill="#fff"
-                      fontFamily={PILL_FONT}
-                      fontWeight={700}
-                      fontSize={f1(fs)}
-                      style={{ fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {t.text}
-                    </text>
-                  </g>
-                );
-              })}
+              {[true, false].map((ground) => (
+                // Ground pills ride the summit crane with the ground they label.
+                <g
+                  key={ground ? 'g' : 'm'}
+                  className={ground && !reducedMotion ? 'ws-crane' : undefined}
+                  style={ground ? { transform: `translateY(${f1(crane)}px)` } : undefined}
+                >
+                  {placedPills
+                    .filter((t) => t.ground === ground)
+                    .map((t) => (
+                      <g key={`pill-${t.id}`}>
+                        <rect
+                          x={f1(t.x)}
+                          y={f1(t.y)}
+                          width={f1(t.w)}
+                          height={f1(t.h)}
+                          rx={f1(t.h / 2)}
+                          fill={INK_PILL}
+                          fillOpacity="0.78"
+                          stroke="#fff"
+                          strokeOpacity="0.22"
+                          strokeWidth={1}
+                        />
+                        <text
+                          x={f1(t.x + t.w / 2)}
+                          y={f1(t.y + t.h / 2)}
+                          dy="0.35em"
+                          textAnchor="middle"
+                          fill="#fff"
+                          fontFamily={PILL_FONT}
+                          fontWeight={700}
+                          fontSize={f1(pillFs)}
+                          style={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {t.text}
+                        </text>
+                      </g>
+                    ))}
+                </g>
+              ))}
             </g>
           )}
 
@@ -842,14 +1159,21 @@ export function WorldScene(props: WorldSceneProps) {
   );
 }
 
-function Crater({ x, y, sc, bloom, heat }: { x: number; y: number; sc: number; bloom: number; heat: number }) {
+function Crater({ x, y, sc, bloom, heat, smolder }: { x: number; y: number; sc: number; bloom: number; heat: number; smolder: boolean }) {
   const r = 120 * sc * (0.3 + 0.7 * bloom);
   return (
     <g pointerEvents="none">
-      <circle cx={x} cy={y} r={r * 2.2} fill="url(#origins-hot)" opacity={0.85 * heat} />
+      <circle cx={x} cy={y} r={r * 2.2} fill="url(#origins-hot)" opacity={0.85 * heat} className={smolder ? 'ws-crack' : undefined} />
       <ellipse cx={x} cy={y + 6 * sc} rx={r} ry={r * 0.22} fill={INK} opacity={0.55} />
       <ellipse cx={x} cy={y + 4 * sc} rx={r * 0.86} ry={r * 0.16} fill="none" stroke="#ffb347" strokeWidth={4 * sc} opacity={0.4 + 0.6 * heat} />
       <ellipse cx={x} cy={y + 6 * sc} rx={r * 0.5} ry={r * 0.08} fill="#fff1b0" opacity={0.7 * heat} />
+      {smolder && (
+        <g transform={`translate(${f1(x)} ${f1(y)})`}>
+          <g className="ws-curl">
+            <Raw html={plume(0, 0, 0.5 * sc * (0.4 + 0.6 * bloom), '#5a2a4a')} />
+          </g>
+        </g>
+      )}
     </g>
   );
 }

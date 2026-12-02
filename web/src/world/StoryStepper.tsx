@@ -78,8 +78,11 @@ function Chevron({ dir }: { dir: 1 | -1 }) {
   );
 }
 
-/** Set-piece lengths (ms). The hatch is the longest: fall, squash, wobble, crack, step out. */
-const MOMENT_MS: Record<WorldMomentEffect['kind'], number> = { hatch: 2800, impact: 1700, summit: 1900 };
+/**
+ * Set-piece lengths (ms). The impact is the longest beat (streak, flash, shockwave, smoldering crater);
+ * the hatch falls, squashes, wobbles, cracks and steps out; the summit plants the flag and cranes up.
+ */
+const MOMENT_MS: Record<WorldMomentEffect['kind'], number> = { hatch: 3600, impact: 3800, summit: 3200 };
 /** Where in the hatch the shell cracks (RiggedGecko's HatchSet). */
 const HATCH_CRACK_AT = 0.45;
 

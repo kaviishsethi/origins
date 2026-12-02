@@ -408,6 +408,24 @@ export interface WalletLife {
     windowsScanned: number;
     oldestActivityDate: string;
   };
+  /** How the wallet's picks survived, against Solana's own launch survival rate. */
+  survivalBenchmark?: WalletSurvivalBenchmark;
+}
+
+/** The wallet's token survival rate set against Solana's day-30 launch survival. */
+export interface WalletSurvivalBenchmark {
+  /** Non-stable, non-SOL tokens the wallet bought whose alive/dead state could be measured. */
+  tokensBoughtCount: number;
+  /** Of those, the ones alive today by the fossil rule. */
+  tokensStillAliveCount: number;
+  walletSurvivalPct: number;
+  /** Pooled day-30 survival of the benchmark cohort (alive at day 30 / pools sampled). */
+  solanaDay30AvgPct: number;
+  /** walletSurvivalPct − solanaDay30AvgPct, in percentage points. */
+  deltaPts: number;
+  /** 'launchpads': the Extinction Lab's five-DEX cohort; 'survival-study': the world's single cohort. */
+  benchmarkSource: 'launchpads' | 'survival-study';
+  summary: string;
 }
 
 // --- The Extinction Lab (survival by launchpad / DEX) ---
@@ -458,6 +476,27 @@ export interface DexSurvivalReport {
   aliveExamples: DexPoolSample[];
   /** Up to 5 pools dead today, newest launch first. */
   fossilExamples: DexPoolSample[];
+  /** Live 24 h activity across the DEX's top pools (absent when CoinGecko could not be reached). */
+  usage24h?: DexUsage24h;
+}
+
+/**
+ * 24 h activity summed across a DEX's top pools (CoinGecko `/dexes/{dex}/pools`, page 1). Every count is
+ * pool-level: a wallet trading in two pools counts in both, so `uniqueTraders24h` is pool-level trader
+ * activity, not distinct wallets.
+ */
+export interface DexUsage24h {
+  sampledTopPools: number;
+  /** Sum of each pool's 24 h unique traders (pool-level trader activity). */
+  uniqueTraders24h: number;
+  /** buys24h + sells24h. */
+  swaps24h: number;
+  buys24h: number;
+  sells24h: number;
+  /** buys / swaps × 100. */
+  buySharePct: number;
+  volume24hUsd: number;
+  tvlUsd: number;
 }
 
 /** One weekly snapshot of every DEX's survival rates, keyed by the week's Monday (UTC). */
@@ -502,6 +541,8 @@ export interface SectorPulse {
   volume24hUsd: number;
   /** This sector's share of the tracked sectors' combined market cap. */
   shareOfTrackedPct: number;
+  /** Set when the 24 h change is too large to be an organic move (usually CoinGecko re-classifying constituents). */
+  outlierNote?: string;
 }
 
 /** The deterministic weekly note: every sentence is assembled from computed CoinGecko facts. */
@@ -519,4 +560,89 @@ export interface FieldDispatchData {
   sectorPulse: SectorPulse[];
   /** Four posts, each at most 280 characters, the last carrying CoinGecko attribution. */
   xThread: string[];
+}
+
+// --- First Cities: RWAs vs. TradFi ---
+
+/** One asset class: its tokenized market cap on CoinGecko against a cited TradFi benchmark. */
+export interface TradFiScaleItem {
+  id: 'gold' | 'equities' | 'money';
+  /** e.g. 'Tokenized gold'. */
+  label: string;
+  coingeckoCategoryId: string;
+  tokenizedUsd: number;
+  /** e.g. 'Global above-ground gold'. */
+  tradfiLabel: string;
+  tradfiUsd: number;
+  /** tokenizedUsd / tradfiUsd × 100, three significant figures. */
+  sharePct: number;
+  /** tradfiUsd / tokenizedUsd: how many times the tokenized market could still grow. */
+  headroomMultiple: number;
+  /** e.g. 'World Gold Council, above-ground stocks'. */
+  sourceCitation: string;
+}
+
+/** One hourly price sample of a tokenized stock, tagged with whether the NYSE was open. */
+export interface OffHoursPoint {
+  ts: number;
+  price: number;
+  nyseOpen: boolean;
+}
+
+/** While Wall Street sleeps: how much of a tokenized stock's 7-day movement came with the NYSE closed. */
+export interface OffHoursAsset {
+  coinId: string;
+  /** e.g. 'NVDAx'. */
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  marketCapUsd: number;
+  /** Share of the summed |hourly return| that fell while the NYSE was closed. */
+  offHoursMoveSharePct: number;
+  /** Share of the hourly intervals that fell while the NYSE was closed (the no-signal baseline). */
+  offHoursTimeSharePct: number;
+  offHoursAvgAbsMovePct: number;
+  nyseOpenAvgAbsMovePct: number;
+  /** Largest single hourly return with the NYSE closed, signed. */
+  biggestOffHoursMovePct: number;
+  /** ISO 8601 end of that hour. */
+  biggestOffHoursMoveAt: string;
+  hourlyPoints: OffHoursPoint[];
+}
+
+/** A tokenized asset on Solana: who holds it and how much it trades onchain. */
+export interface SolanaRwaAsset {
+  coinId: string;
+  symbol: string;
+  name: string;
+  /** SPL mint address. */
+  mint: string;
+  kind: 'xstock' | 'rwa';
+  marketCapUsd: number;
+  /** Holder stats are null when CoinGecko has not indexed them. */
+  holdersCount: number | null;
+  top10Pct: number | null;
+  restPct: number | null;
+  /** Sum across the token's top Solana pools (pool-level, like DexUsage24h). */
+  uniqueTraders24h: number;
+  swaps24h: number;
+  dexVolume24hUsd: number;
+  dexLiquidityUsd: number;
+  /** CoinGecko DEX id of the pool with the most 24 h volume, e.g. 'raydium-clmm'. */
+  topDex: string | null;
+  poolsSampled: number;
+}
+
+/** The First Cities biome: tokenized real-world assets against TradFi, and their life on Solana. */
+export interface RwaBiomeData {
+  generatedAt: string;
+  method: string;
+  headlineFinding: string;
+  tradfiScale: TradFiScaleItem[];
+  offHours: OffHoursAsset[];
+  solanaAssets: SolanaRwaAsset[];
+  /** Daily tokenized-gold market cap (CoinGecko /rwas/gold), oldest first. */
+  goldHistory90d: { date: string; marketCapUsd: number }[];
+  totalTrackedIssuers: number;
+  featuredIssuers: string[];
 }

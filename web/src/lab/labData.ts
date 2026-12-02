@@ -1,6 +1,7 @@
-// Small read-only helpers over the Extinction Lab payload, shared by the Lab, its embeds and its PNG.
+// Small read-only helpers over the Extinction Lab and First Cities payloads, shared by the Lab, its
+// embeds and its PNG cards, so every surface prints the same number the same way.
 
-import type { DexId, DexSurvivalReport, ExtinctionLabData, SurvivalCohort } from '../../../shared/types.ts';
+import type { DexId, DexSurvivalReport, ExtinctionLabData, OffHoursAsset, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
 import { fmtDateStr } from '../world/terrain.ts';
 
 export const DEX_IDS: readonly DexId[] = ['meteora', 'orca', 'pump-fun', 'raydium', 'pumpswap'];
@@ -28,3 +29,78 @@ export const pct0 = (n: number): string => (Number.isFinite(n) ? `${Math.round(n
 
 /** '±12.2' margin in points. */
 export const margin = (n: number): string => (Number.isFinite(n) ? `±${n.toFixed(1)}` : '');
+
+/** Counts in trader shorthand: 950, 18.7K, 2.1M. */
+export function fmtCount(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+  if (abs >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return Math.round(n).toLocaleString('en-US');
+}
+
+/** A tokenized share of a TradFi market: 1.30%, 0.02%, 0.0047% (two significant figures below 0.01%). */
+export function fmtShare(pct: number): string {
+  if (!Number.isFinite(pct)) return '—';
+  if (pct > 0 && pct < 0.01) return `${Number(pct.toPrecision(2))}%`;
+  return `${pct.toFixed(2)}%`;
+}
+
+/** A label mid-sentence: 'Global above-ground gold' → 'global above-ground gold', but 'US M2' stays. */
+export const inSentence = (label: string): string => (/^[A-Z][A-Z0-9]/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1));
+
+/** How many times larger the TradFi market is: ×77, ×4,996. */
+export const fmtMultiple = (n: number): string => (Number.isFinite(n) ? `×${Math.round(n).toLocaleString('en-US')}` : '—');
+
+/** An hourly move rate: 0.92%/hr. */
+export const fmtRate = (pct: number): string => (Number.isFinite(pct) ? `${pct.toFixed(2)}%/hr` : '—');
+
+/** A signed move with a true minus: +2.1%, −0.54%. */
+export function fmtSignedPct(pct: number, digits = 2): string {
+  if (!Number.isFinite(pct)) return '—';
+  const v = Math.abs(pct).toFixed(digits);
+  return pct < 0 ? `−${v}%` : `+${v}%`;
+}
+
+/** 'Tue 1 Dec, 10:00–11:00 UTC' for an hour that ends at `iso`. */
+export function fmtHourUtc(iso: string): string {
+  const end = Date.parse(iso);
+  if (!Number.isFinite(end)) return '';
+  const start = new Date(end - 3_600_000);
+  const day = start.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const hh = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:00`;
+  return `${day}, ${hh(start)}–${hh(new Date(end))} UTC`;
+}
+
+/** The tokenized stock's 24 h change, read off its own hourly series (null when it is too short). */
+export function change24hPct(a: OffHoursAsset): number | null {
+  const pts = a.hourlyPoints;
+  if (pts.length < 2) return null;
+  const last = pts[pts.length - 1];
+  const target = last.ts - 24 * 3_600_000;
+  let prev = pts[0];
+  for (const p of pts) if (p.ts <= target) prev = p;
+  if (prev.ts > target + 2 * 3_600_000 || prev.price <= 0) return null;
+  return ((last.price - prev.price) / prev.price) * 100;
+}
+
+/**
+ * Holder concentration in three honest bands: the top 10 wallets, ranks 11–50 (CoinGecko's 11–30 and
+ * 31–50 buckets, which the server folds together) and everyone else. Null when CoinGecko has no split.
+ */
+export function holderBands(a: SolanaRwaAsset): { top10: number; next: number; rest: number } | null {
+  if (a.top10Pct === null || a.restPct === null) return null;
+  const top10 = Math.max(0, Math.min(100, a.top10Pct));
+  const rest = Math.max(0, Math.min(100 - top10, a.restPct));
+  return { top10, next: Math.max(0, 100 - top10 - rest), rest };
+}
+
+/** 'raydium-clmm' → 'Raydium CLMM'. */
+export function dexLabel(id: string | null): string {
+  if (!id) return '—';
+  return id
+    .split('-')
+    .map((w) => (/^(clmm|amm|cpmm|dlmm|v\d)$/i.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
+}

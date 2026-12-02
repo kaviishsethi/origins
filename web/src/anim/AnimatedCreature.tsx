@@ -76,6 +76,8 @@ const DEPTH: Record<DepthPlane, { opacity: number; slow: number }> = {
 };
 
 const SHADOW_OPACITY = 0.22;
+/** Hit-target padding around the art, in the asset's own units. */
+const HIT_PAD = 10;
 
 /** FNV-1a → [0, 1). */
 function hash01(seed: string): number {
@@ -106,7 +108,7 @@ export function AnimatedCreature({
   const shadowRef = useRef<SVGEllipseElement>(null);
 
   const rx = SHADOW_RX[name];
-  const height = Number(ART[name].viewBox.split(/\s+/)[3]);
+  const [vbX, vbY, vbW, height] = ART[name].viewBox.split(/\s+/).map(Number);
   const depth = DEPTH[depthPlane];
   const idleClass = IDLE_CLASS[name];
   const r = hash01(String(phaseSeed ?? autoId) + name);
@@ -165,6 +167,20 @@ export function AnimatedCreature({
       aria-label={interactive ? (label ?? name) : undefined}
       style={interactive ? { cursor: 'pointer' } : undefined}
     >
+      {interactive && (
+        // A generous invisible hit target over the whole art, so a tap between a jellyfish's tentacles
+        // or on a thin tail always lands. Painted (opacity 0), so it hit-tests in every browser.
+        <rect
+          x={vbX - HIT_PAD}
+          y={vbY - HIT_PAD}
+          width={vbW + 2 * HIT_PAD}
+          height={height + 2 * HIT_PAD}
+          rx={HIT_PAD}
+          fill={INK}
+          fillOpacity={0}
+          pointerEvents="all"
+        />
+      )}
       {rx !== null && (
         <ellipse
           ref={shadowRef}

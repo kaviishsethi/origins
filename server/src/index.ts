@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { configFromEnv } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { getSolLivePrice, getWorldData } from './world.ts';
-import { getWalletLife, InvalidWalletAddressError, isValidSolanaAddress, WalletNotFoundError } from './wallet.ts';
+import { formatWalletCsv, getWalletLife, InvalidWalletAddressError, isValidSolanaAddress, WalletNotFoundError } from './wallet.ts';
 import { SAMPLE_WALLETS } from './samples.ts';
 import { formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
 import { getFieldDispatch } from './dispatch.ts';
+import { formatRwaCsv, getRwaData } from './rwa.ts';
 import type { SampleWalletMeta } from '../../shared/types.ts';
 
 export function createApp(cfg: CoinGeckoConfig): express.Express {
@@ -44,6 +45,26 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
   app.get('/api/extinction-lab', async (_req, res) => {
     try {
       res.json(await getExtinctionLab(cfg));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // First Cities: tokenized real-world assets against TradFi, and their life on Solana.
+  app.get('/api/rwa', async (_req, res) => {
+    try {
+      res.json(await getRwaData(cfg));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/rwa.csv', async (_req, res) => {
+    try {
+      const csv = formatRwaCsv(await getRwaData(cfg));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="origins-solana-rwa-vs-tradfi.csv"');
+      res.send(csv);
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }
@@ -91,6 +112,24 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
       blurb: wallet.tagline,
     }));
     res.json(samples);
+  });
+
+  // Your wallet's life as CSV. Registered before the JSON route, which would otherwise take 'X.csv' as an address.
+  app.get('/api/wallet/:address.csv', async (req, res) => {
+    const address = req.params.address;
+    if (!isValidSolanaAddress(address)) {
+      res.status(400).json({ error: new InvalidWalletAddressError(address).message });
+      return;
+    }
+    try {
+      const world = await getWorldData(cfg);
+      const csv = formatWalletCsv(await getWalletLife(cfg, address, world));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="origins-wallet-${address.slice(0, 8)}.csv"`);
+      res.send(csv);
+    } catch (err) {
+      res.status(errorStatus(err)).json({ error: (err as Error).message });
+    }
   });
 
   // Your wallet's life, as one JSON object.
@@ -175,7 +214,7 @@ function errorStatus(err: unknown): number {
 const PREWARM_EVERY_MS = 14 * 60_000;
 
 /**
- * Warm the world and the three sample wallets, then the Extinction Lab and the dispatch, in the
+ * Warm the world and the three sample wallets, then the Extinction Lab, First Cities and the dispatch, in the
  * background, so the first visitor (a judge) gets cache hits instead of cold multi-second scans.
  * Failures only log: a cold path still works on demand.
  */
@@ -191,8 +230,14 @@ async function prewarm(cfg: CoinGeckoConfig): Promise<void> {
     return;
   }
   const labStarted = Date.now();
+  // First Cities runs alongside the lab; the dispatch then reads both from cache.
+  const rwaWarm = getRwaData(cfg).then(
+    (rwa) => console.log(`Pre-warmed First Cities (${rwa.offHours.length} xStocks, ${rwa.solanaAssets.length} Solana RWAs) in ${Date.now() - labStarted} ms`),
+    (err: Error) => console.warn(`First Cities pre-warm failed: ${err.message}`),
+  );
   try {
     const [world, lab] = await Promise.all([getWorldData(cfg), getExtinctionLab(cfg)]);
+    await rwaWarm;
     await getFieldDispatch(cfg, world, lab);
     console.log(`Pre-warmed the Extinction Lab (${lab.totalSampledPools} pools) and the dispatch in ${Date.now() - labStarted} ms`);
   } catch (err) {

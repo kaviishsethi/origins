@@ -1,44 +1,62 @@
-// Origins ExtinctionLab — Solana's sectors as terrain in the same Kurzgesagt world.
+// Origins ExtinctionLab: two deep Solana biomes drawn as terrain in the same Kurzgesagt world.
 //
-// Five biomes, one per real Solana sector. Launchpads (the default) is the live survival study by
-// DEX: the same launch cohort per venue measured at Day 1, 7, 30 and Today on an absolute 0–100%
-// scale with 95% margins, real surviving and dead pools per habitat, a PNG, an embed, raw CSV/JSON and
-// the Weekly Field Dispatch. The other four show CoinGecko's category pulse and the Solana tokens
-// Origins tracks in that sector.
+//   Token Launchpads · Volcanic Hatchery (the default): the live survival study by DEX. The same launch
+//     cohort per venue measured at Day 1, 7, 30 and Today on an absolute 0–100% scale with 95% margins,
+//     each DEX's live 24 h onchain usage, real surviving and dead pools per habitat, a PNG, an embed,
+//     raw CSV/JSON and the Weekly Field Dispatch.
+//   RWAs vs. TradFi · First Cities: tokenized assets against Wall Street (RwaBiome.tsx).
+//
+// `?biome=rwa` opens the city directly (the /embed/rwa card links here).
 
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
-import type { DexId, DexSurvivalReport, EcosystemCreature, ExtinctionLabData, SectorPulse, WorldData } from '../../../shared/types.ts';
+import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, WorldData } from '../../../shared/types.ts';
 import { sound } from '../anim/index.ts';
 import { useViewport } from '../hooks/useViewport.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { formatTicker } from '../world/cryptoMeta.ts';
-import { fmtCompactUsd, fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
+import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { exportExtinctionLabPng } from '../export/mediaCards.ts';
-import { BIOMES, CONSTITUENT_JUMP_PCT, biomeById, type Biome, type BiomeId } from './biomes.ts';
+import { BIOMES, biomeById, isBiomeId, type BiomeId } from './biomes.ts';
 import { BiomeBackdrop } from './BiomeBackdrop.tsx';
 import { DispatchPanel } from './DispatchPanel.tsx';
-import { checkpoint, cohortWindow, margin, pct0, rankDexes } from './labData.ts';
+import { ICONS, LabIcon } from './LabIcon.tsx';
+import { checkpoint, cohortWindow, fmtCount, margin, pct0, rankDexes } from './labData.ts';
+import { RwaBiome } from './RwaBiome.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
 import { useExtinctionLab, type Resource } from './useExtinctionLab.ts';
 import '../styles/lab.css';
 
 export interface ExtinctionLabProps {
+  /** Solana's world (the Lab's two biomes read their own feeds; kept for the shared app shell). */
   world: WorldData;
   /** Visiting /dispatch: open on the Launchpads biome and bring the dispatch into view. */
   focusDispatch?: boolean;
   onNavigate: (mode: AppMode) => void;
 }
 
-export function ExtinctionLab({ world, focusDispatch = false, onNavigate }: ExtinctionLabProps) {
+/** The biome named in `?biome=`, unless /dispatch asked for the launchpads. */
+function initialBiome(focusDispatch: boolean): BiomeId {
+  const q = new URLSearchParams(window.location.search).get('biome');
+  return !focusDispatch && isBiomeId(q) ? q : 'launchpads';
+}
+
+export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionLabProps) {
   const { desktop, reducedMotion } = useViewport();
-  const { lab, dispatch } = useExtinctionLab();
-  const [biomeId, setBiomeId] = useState<BiomeId>('launchpads');
+  const { lab, dispatch, rwa } = useExtinctionLab();
+  const [biomeId, setBiomeId] = useState<BiomeId>(() => initialBiome(focusDispatch));
   const biome = biomeById(biomeId);
   const [muted, setMuted] = useState(sound.isMuted());
   useEffect(() => sound.onMuteChange(setMuted), []);
-  useEffect(() => sound.setChapter(biome.id === 'defi' ? 'cambrian' : biome.id === 'rwa' ? 'first-cities' : 'asteroid'), [biome.id]);
+  useEffect(() => sound.setChapter(biome.chapter), [biome.chapter]);
+  // Keep the open biome in the address bar so a copied link reopens it (replaceState: no history spam).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (biomeId === 'rwa') url.searchParams.set('biome', 'rwa');
+    else url.searchParams.delete('biome');
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [biomeId]);
 
   const dispatchRef = useRef<HTMLElement>(null);
   const focused = useRef(false);
@@ -100,7 +118,7 @@ export function ExtinctionLab({ world, focusDispatch = false, onNavigate }: Exti
             {biome.id === 'launchpads' ? (
               <LaunchpadsPanel lab={lab} onDispatch={scrollToDispatch} reducedMotion={reducedMotion} />
             ) : (
-              <SectorPanel biome={biome} world={world} dispatch={dispatch} />
+              <RwaBiome rwa={rwa} />
             )}
           </div>
 
@@ -116,7 +134,7 @@ export function ExtinctionLab({ world, focusDispatch = false, onNavigate }: Exti
 
 function BiomeSwitcher({ active, onPick }: { active: BiomeId; onPick: (id: BiomeId) => void }) {
   return (
-    <div className="lab-biomes" role="tablist" aria-label="Solana sector biomes">
+    <div className="lab-biomes" role="tablist" aria-label="Extinction Lab biomes">
       {BIOMES.map((b) => {
         const on = b.id === active;
         return (
@@ -136,7 +154,9 @@ function BiomeSwitcher({ active, onPick }: { active: BiomeId; onPick: (id: Biome
             </span>
             <span className="lab-biome-text">
               <span className="lab-biome-label">{b.label}</span>
-              <span className="lab-biome-terrain">{b.terrain}</span>
+              <span className="lab-biome-terrain">
+                {b.tab} · {b.terrain}
+              </span>
             </span>
           </button>
         );
@@ -189,23 +209,23 @@ function LaunchpadsPanel({ lab, onDispatch, reducedMotion }: { lab: Resource<Ext
         <h2 className="lab-finding-text">{data.headlineFinding}</h2>
         <div className="lab-actions" role="group" aria-label="Share and download">
           <button type="button" className="origins-pill lab-action" onClick={() => save.run(() => exportExtinctionLabPng(data))} disabled={save.state === 'busy'}>
-            <Icon d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+            <LabIcon d={ICONS.save} />
             {saveLabel(save.state)}
           </button>
           <button type="button" className="origins-pill lab-action" onClick={() => copyEmbed('embed', '/embed/extinction-lab', 'Solana Extinction Lab · Origins')}>
-            <Icon d="M8 7l-5 5 5 5M16 7l5 5-5 5" />
+            <LabIcon d={ICONS.embed} />
             {copyLabel('embed', 'Copy embed')}
           </button>
           <a className="origins-pill lab-action" href="/api/survival.csv" download>
-            <Icon d="M6 3h9l4 4v14H6zM9 13h7M9 17h7" />
+            <LabIcon d={ICONS.csv} />
             Download CSV
           </a>
           <a className="origins-pill lab-action" href="/api/world.json" download>
-            <Icon d="M8 4c-2 0-2 2-2 4s-1 4-3 4c2 0 3 2 3 4s0 4 2 4M16 4c2 0 2 2 2 4s1 4 3 4c-2 0-3 2-3 4s0 4-2 4" />
+            <LabIcon d={ICONS.json} />
             Download JSON
           </a>
           <button type="button" className="origins-pill lab-action lab-action-accent" onClick={onDispatch}>
-            <Icon d="M4 5h16v14H4zM4 9h16M8 13h8M8 16h5" />
+            <LabIcon d={ICONS.dispatch} />
             Weekly Dispatch
           </button>
         </div>
@@ -296,6 +316,7 @@ function DexCard({ d, rank, selected, onSelect }: { d: DexSurvivalReport; rank: 
       </span>
       <span className="lab-dex-sub">still trading at day 30</span>
       <SurvivalBars d={d} />
+      {d.usage24h && <UsageRow u={d.usage24h} />}
       <span className="lab-dex-foot">
         <span>
           <strong>{pct0(d.todayRatePct)}</strong> alive today
@@ -303,6 +324,38 @@ function DexCard({ d, rank, selected, onSelect }: { d: DexSurvivalReport; rank: 
         <span className="lab-dex-open">{selected ? 'Close pools' : 'Inspect pools →'}</span>
       </span>
     </button>
+  );
+}
+
+/** The DEX's live 24 h activity across its top pools: swaps, traders*, volume and the buy/sell split. */
+function UsageRow({ u }: { u: DexUsage24h }) {
+  const buy = Math.max(0, Math.min(100, u.buySharePct));
+  return (
+    <span className="lab-usage" aria-label={`Last 24 hours across ${u.sampledTopPools} top pools: ${fmtCount(u.swaps24h)} swaps, ${fmtCount(u.uniqueTraders24h)} pool-level traders, ${fmtCompactUsd(u.volume24hUsd)} volume, ${Math.round(buy)}% buys`}>
+      <span className="lab-usage-kicker" aria-hidden>
+        Live 24h · top {u.sampledTopPools} pools
+      </span>
+      <span className="lab-usage-stats" aria-hidden>
+        <span>
+          <strong>{fmtCount(u.swaps24h)}</strong> swaps
+        </span>
+        <span>
+          <strong>{fmtCount(u.uniqueTraders24h)}</strong> traders*
+        </span>
+        <span>
+          <strong>{fmtCompactUsd(u.volume24hUsd)}</strong> vol
+        </span>
+      </span>
+      <span className="lab-usage-split" aria-hidden>
+        <span className="lab-usage-bar">
+          <i style={{ width: `${buy}%` }} />
+        </span>
+        <span className="lab-usage-split-label">
+          <b className="is-buy">{Math.round(buy)}% buys</b>
+          <b className="is-sell">{Math.round(100 - buy)}% sells</b>
+        </span>
+      </span>
+    </span>
   );
 }
 
@@ -394,150 +447,5 @@ function Methodology({ lab }: { lab: ExtinctionLabData }) {
         weekly snapshot{lab.weeklyHistory.length === 1 ? '' : 's'} so far · <Attribution variant="footer" />
       </p>
     </footer>
-  );
-}
-
-// --- Sector biomes ---------------------------------------------------------------------------
-
-function SectorPanel({ biome, world, dispatch }: { biome: Biome; world: WorldData; dispatch: Resource<{ sectorPulse: SectorPulse[] }> }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const pulses = biome.sectors.map((id) => dispatch.data?.sectorPulse.find((s) => s.id === id)).filter((s): s is SectorPulse => !!s);
-  const tokens = useMemo(
-    () => (biome.tokens ? world.creatures.filter((c) => !c.isFossil && biome.tokens!(c)).sort((a, b) => b.marketCapUsd - a.marketCapUsd) : []),
-    [biome, world.creatures],
-  );
-
-  return (
-    <>
-      <section className={`lab-pulses${pulses.length > 1 ? ' is-pair' : ''}`} aria-label="CoinGecko category pulse">
-        {pulses.length === 0 ? (
-          <div className="lab-card lab-state" role={dispatch.loading ? 'status' : 'alert'}>
-            {dispatch.loading ? (
-              <p>Reading CoinGecko categories…</p>
-            ) : (
-              <>
-                <p>{dispatch.error ?? 'No category data yet.'}</p>
-                <button type="button" className="origins-pill origins-pill-sm" onClick={dispatch.retry}>
-                  Try again
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          pulses.map((s) => <PulseCard key={s.id} s={s} />)
-        )}
-      </section>
-
-      <section className="lab-card lab-tokens" aria-label={`Solana ${biome.label} tokens`}>
-        <div className="lab-tokens-head">
-          <h2>Solana tokens alive in the {biome.terrain}</h2>
-          <p className="lab-muted">{tokens.length} tracked by Origins · by market cap · tap a row to inspect</p>
-        </div>
-        {tokens.length === 0 ? (
-          <p className="lab-muted">None of the Solana tokens Origins tracks sit in this sector yet.</p>
-        ) : (
-          <ul className="lab-token-list">
-            {tokens.map((c) => (
-              <TokenRow key={c.id} c={c} open={openId === c.id} onToggle={() => setOpenId((o) => (o === c.id ? null : c.id))} />
-            ))}
-          </ul>
-        )}
-        <p className="lab-footnote">
-          Prices and market caps from CoinGecko’s Solana ecosystem list. <Attribution variant="footer" />
-        </p>
-      </section>
-    </>
-  );
-}
-
-function PulseCard({ s }: { s: SectorPulse }) {
-  const jump = Math.abs(s.change24hPct) > CONSTITUENT_JUMP_PCT;
-  const solanaOnly = s.id.startsWith('solana-');
-  return (
-    <article className="lab-card lab-pulse">
-      <p className="lab-kicker">
-        {s.habitatName} · {solanaOnly ? 'Solana only' : 'all chains'}
-      </p>
-      <h2>{s.name}</h2>
-      <dl className="lab-pulse-stats">
-        <div>
-          <dt>Market cap</dt>
-          <dd>{fmtCompactUsd(s.marketCapUsd)}</dd>
-        </div>
-        <div>
-          <dt>24h change</dt>
-          <dd className={s.change24hPct < 0 ? 'is-down' : 'is-up'}>{fmtPct(s.change24hPct)}</dd>
-        </div>
-        <div>
-          <dt>24h volume</dt>
-          <dd>{fmtCompactUsd(s.volume24hUsd)}</dd>
-        </div>
-        <div>
-          <dt>Share of tracked</dt>
-          <dd>{s.shareOfTrackedPct.toFixed(1)}%</dd>
-        </div>
-      </dl>
-      <div className="lab-share-bar" aria-hidden>
-        <span style={{ width: `${Math.max(1, Math.min(100, s.shareOfTrackedPct))}%` }} />
-      </div>
-      {jump && (
-        <p className="lab-honesty">
-          Includes CoinGecko category constituent update: a 24 h move this size usually means tokens joined the category, not that prices moved.
-        </p>
-      )}
-    </article>
-  );
-}
-
-function TokenRow({ c, open, onToggle }: { c: EcosystemCreature; open: boolean; onToggle: () => void }) {
-  return (
-    <li className={`lab-token${open ? ' is-open' : ''}`}>
-      <button type="button" className="lab-token-row" aria-expanded={open} onClick={onToggle}>
-        <span className="lab-ticker">{formatTicker(c.symbol.toUpperCase())}</span>
-        <span className="lab-token-name">{c.name}</span>
-        <span className="lab-token-num">{fmtPrice(c.priceUsd)}</span>
-        <span className="lab-token-num lab-token-mc">{fmtCompactUsd(c.marketCapUsd)}</span>
-        <span className={`lab-token-num ${c.priceChange24hPct < 0 ? 'is-down' : 'is-up'}`}>{fmtPct(c.priceChange24hPct)}</span>
-      </button>
-      {open && (
-        <dl className="lab-token-detail">
-          <div>
-            <dt>24h volume</dt>
-            <dd>{fmtCompactUsd(c.volume24hUsd)}</dd>
-          </div>
-          <div>
-            <dt>All-time high</dt>
-            <dd>
-              {fmtPrice(c.athUsd)} · {fmtDateStr(c.athDate.slice(0, 10))}
-            </dd>
-          </div>
-          <div>
-            <dt>From ATH</dt>
-            <dd className="is-down">{fmtPct(c.athChangePct)}</dd>
-          </div>
-          {c.bornDate && (
-            <div>
-              <dt>First priced</dt>
-              <dd>{fmtDateStr(c.bornDate)}</dd>
-            </div>
-          )}
-        </dl>
-      )}
-    </li>
-  );
-}
-
-/** Token prices: cents for coins above $1, three significant digits below (BONK is $0.0000102, not $0.0000). */
-function fmtPrice(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return '—';
-  if (n >= 1) return fmtUsd(n);
-  return `$${n.toPrecision(3).replace(/0+$/, '').replace(/\.$/, '')}`;
-}
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
   );
 }

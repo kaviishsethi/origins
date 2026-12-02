@@ -184,9 +184,9 @@ test('CSV export is RFC 4180: header, CRLF rows, quoting and escaping', () => {
   assert.ok(csv.endsWith('\r\n'));
   const rows = csv.trimEnd().split('\r\n');
   assert.equal(rows[0], CSV_HEADER.join(','));
-  assert.equal(rows[0], 'dex_id,dex_name,cohort_from,cohort_to,sample_size,checkpoint,alive_pools,fossil_pools,survival_rate_pct,margin_of_error_95_pct,median_liquidity_usd,median_volume_24h_usd,generated_at');
+  assert.equal(rows[0], 'dex_id,dex_name,cohort_from,cohort_to,sample_size,checkpoint,alive_pools,fossil_pools,survival_rate_pct,margin_of_error_95_pct,median_liquidity_usd,median_volume_24h_usd,generated_at,swaps_24h,unique_traders_24h,dex_volume_24h_usd,dex_tvl_usd');
   assert.equal(rows.length, 1 + 5 * 4);
-  assert.equal(rows[3], 'pump-fun,Pump.fun,2026-10-18,2026-11-01,60,Day 30,2,58,3.3,4.5,2525,0,2026-12-02T12:00:00.000Z');
+  assert.equal(rows[3], 'pump-fun,Pump.fun,2026-10-18,2026-11-01,60,Day 30,2,58,3.3,4.5,2525,0,2026-12-02T12:00:00.000Z,,,,');
   assert.equal(csvField('plain'), 'plain');
   assert.equal(csvField('a,b'), '"a,b"');
   assert.equal(csvField('say "hi"'), '"say ""hi"""');

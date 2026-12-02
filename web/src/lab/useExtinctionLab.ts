@@ -1,11 +1,11 @@
-// Fetches the Extinction Lab (/api/extinction-lab) and the Weekly Field Dispatch (/api/dispatch).
+// Fetches the Extinction Lab's three feeds: the launchpad survival study (/api/extinction-lab), the
+// Weekly Field Dispatch (/api/dispatch) and the First Cities RWA biome (/api/rwa).
 //
-// The two load independently: the lab is the page, the dispatch is one section of it, so a slow or
-// failed dispatch never blanks the survival study. `refreshMs` re-polls quietly for embeds; a failed
+// Each loads independently, so a slow or failed feed only blanks its own section, never the others. `refreshMs` re-polls quietly for embeds; a failed
 // background refresh keeps the last good data on screen instead of flashing an error.
 
 import { useCallback, useEffect, useState } from 'react';
-import type { ExtinctionLabData, FieldDispatchData } from '../../../shared/types.ts';
+import type { ExtinctionLabData, FieldDispatchData, RwaBiomeData } from '../../../shared/types.ts';
 
 export interface Resource<T> {
   data: T | null;
@@ -57,11 +57,18 @@ export function useApi<T>(path: string, refreshMs = 0): Resource<T> {
   return { data, loading, error, retry };
 }
 
+/** The First Cities biome: tokenized RWAs against TradFi, and their life on Solana. */
+export function useRwaData(refreshMs = 0): Resource<RwaBiomeData> {
+  return useApi<RwaBiomeData>('/api/rwa', refreshMs);
+}
+
 export function useExtinctionLab(refreshMs = 0): {
   lab: Resource<ExtinctionLabData>;
   dispatch: Resource<FieldDispatchData>;
+  rwa: Resource<RwaBiomeData>;
 } {
   const lab = useApi<ExtinctionLabData>('/api/extinction-lab', refreshMs);
   const dispatch = useApi<FieldDispatchData>('/api/dispatch', refreshMs);
-  return { lab, dispatch };
+  const rwa = useRwaData(refreshMs);
+  return { lab, dispatch, rwa };
 }

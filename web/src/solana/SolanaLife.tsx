@@ -9,7 +9,7 @@
 // HUD: top-left brand + Solana's life | Extinction Lab | Your wallet switch + sound; top-right the corner label; upper-left
 // the story card for the stop; bottom-left the stepper; bottom-right the three tool pills.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   WorldScene,
   type WorldCreaturePlacement,
@@ -42,6 +42,7 @@ import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
+import { PALETTES } from '../world/palettes.ts';
 
 export interface SolanaLifeProps {
   world: WorldData;
@@ -63,14 +64,34 @@ const SCALE_RANGE: Record<CreatureKind, [number, number]> = {
   trilobite: [0.55, 0.85],
   shrew: [0.55, 0.95],
 };
-const CAST_PER_CHAPTER = 5; // 1 hero + 4 accents
-const MIN_GAP_DAYS = 36;
+const CAST_PER_CHAPTER = 4; // 1 hero + 3 accents
+/** Least spacing between two creatures of one chapter. */
+const MIN_GAP_DAYS = 30;
+/** No creature stands this close to a stop's focus, so none ever hides behind the gecko. */
+const GECKO_CLEAR_DAYS = 22;
+/** The frame around a stop (days): ~60% of it behind the gecko, ~40% ahead. */
+const FRAME_DAYS: [number, number] = [-150, 105];
+/** Where a creature stands relative to a chapter's stop when its birth date is out of frame: ahead first. */
+const SLOT_OFFSETS_DAYS = [48, 88, -62, -108, 30, -140, 70];
+/** The hero (the chapter's biggest living token) reads a size up from the accents. */
+const HERO_BOOST = 1.18;
 
-/** The species a token is drawn as: its birth chapter decides (sauropods only in the Age of giants). */
-function speciesFor(c: EcosystemCreature, eraId: string | undefined): CreatureKind {
-  if (eraId === 'giants') return 'grazer';
-  if (c.creatureKind === 'grazer') return 'shrew';
-  return c.creatureKind;
+/** The species a token is drawn as in a chapter: matched to the chapter, never a sauropod outside the Age of giants. */
+function speciesFor(c: EcosystemCreature, eraId: string, seed: number): CreatureKind {
+  switch (eraId) {
+    case 'first-life':
+    case 'cambrian':
+      if (c.creatureKind === 'jellyfish' || c.creatureKind === 'trilobite') return c.creatureKind;
+      return seed < 0.5 ? 'jellyfish' : 'trilobite';
+    case 'giants':
+      return 'grazer';
+    case 'mammals':
+    case 'first-cities':
+    case 'ice-age':
+      return 'shrew';
+    default:
+      return c.creatureKind === 'grazer' || c.creatureKind === 'jellyfish' ? 'shrew' : c.creatureKind;
+  }
 }
 
 /** Spread `items` over their real dates: biggest first, never closer than `gapDays`, at most `max`. */
@@ -88,40 +109,84 @@ function chapterBounds(era: DetectedEra, eras: DetectedEra[]): [number, number] 
   return [era.startTs, eras[i + 1]?.startTs ?? era.endTs];
 }
 
-function buildCast(world: WorldData, eras: DetectedEra[]): WorldCreaturePlacement[] {
-  const alive = world.creatures.filter((c) => !c.isFossil && c.bornDate && c.marketCapUsd > 0);
-  const maxMc = Math.max(1, ...alive.map((c) => c.marketCapUsd));
-  const byEra = new Map<DetectedEra, Array<{ c: EcosystemCreature; ts: number; weight: number }>>();
-  for (const c of alive) {
-    const ts = tsOf(c.bornDate!);
-    const era = eraAt(ts, eras);
-    if (!era) continue;
-    const list = byEra.get(era) ?? [];
-    list.push({ c, ts, weight: c.marketCapUsd });
-    byEra.set(era, list);
-  }
+/** Placement ids are per chapter (one token can live through several); this recovers the coin id. */
+const coinIdOf = (placementId: string) => placementId.slice(placementId.indexOf(':') + 1);
+
+/**
+ * Each chapter's census: the living tokens present during it (born before its end). Tokens born inside
+ * the chapter come first, then the biggest earlier tokens still alive in that era. At most 1 hero + 3
+ * accents, at least 22 days from every stop's focus (so none hides behind the gecko), in frame of the
+ * chapter's stops, with species matched to the chapter.
+ */
+function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[], latestTs: number): WorldCreaturePlacement[] {
+  const alive = world.creatures
+    .filter((c) => !c.isFossil && c.bornDate && c.marketCapUsd > 0)
+    .map((c) => ({ c, born: tsOf(c.bornDate!) }))
+    .sort((x, y) => y.c.marketCapUsd - x.c.marketCapUsd);
+  const maxMc = Math.max(1, ...alive.map((x) => x.c.marketCapUsd));
+  const stopTs = keyMoments.filter((m) => STOP_MOMENTS.has(m.kind)).map((m) => m.ts);
+  stopTs.push(latestTs);
+  const clearDays = GECKO_CLEAR_DAYS * DAY_MS;
+
   const out: WorldCreaturePlacement[] = [];
-  for (const [era, list] of byEra) {
+  for (const era of eras) {
+    if (era.id === 'hadean') continue;
     const [a, b] = chapterBounds(era, eras);
-    for (const { c, ts } of pickSpread(list, CAST_PER_CHAPTER, MIN_GAP_DAYS)) {
-      const kind = speciesFor(c, era.id);
-      const [lo, hi] = SCALE_RANGE[kind];
-      const scale = lo + (hi - lo) * Math.sqrt(c.marketCapUsd / maxMc);
+    const lo = a + 2 * DAY_MS;
+    const hi = b - 2 * DAY_MS;
+    if (hi <= lo) continue;
+    const anchors = stopTs.filter((t) => t >= a && t < b);
+    if (anchors.length === 0) anchors.push((a + b) / 2); // the era's own rest stop centres on its cast
+    const inFrame = (ts: number) => anchors.some((t) => ts - t >= FRAME_DAYS[0] * DAY_MS && ts - t <= FRAME_DAYS[1] * DAY_MS);
+    const slots = anchors.flatMap((t) => SLOT_OFFSETS_DAYS.map((d) => t + d * DAY_MS)).filter((t) => t >= lo && t <= hi);
+
+    const picked: Array<{ c: EcosystemCreature; ts: number; born: number }> = [];
+    const free = (ts: number) =>
+      ts >= lo &&
+      ts <= hi &&
+      stopTs.every((t) => Math.abs(t - ts) >= clearDays) &&
+      picked.every((p) => Math.abs(p.ts - ts) >= MIN_GAP_DAYS * DAY_MS);
+    const place = (born: number | null): number | null => {
+      const tries: number[] = [];
+      if (born !== null && inFrame(born)) {
+        tries.push(born);
+        // Born right where the gecko stands: step it just clear of the stop, ahead first.
+        const near = stopTs.find((t) => Math.abs(t - born) < clearDays);
+        if (near !== undefined) tries.push(near + clearDays * 1.15, near - clearDays * 1.15);
+      }
+      tries.push(...slots);
+      return tries.find(free) ?? null;
+    };
+
+    const natives = alive.filter((x) => x.born >= a && x.born < b);
+    const elders = alive.filter((x) => x.born < a);
+    for (const { c, born } of [...natives, ...elders]) {
+      if (picked.length >= CAST_PER_CHAPTER) break;
+      const ts = place(born >= a ? born : null);
+      if (ts !== null) picked.push({ c, ts, born });
+    }
+
+    picked.forEach(({ c, ts, born }, k) => {
       const h = cellHash(ts / DAY_MS, c.id.length * 131);
+      const kind = speciesFor(c, era.id, h);
+      const [slo, shi] = SCALE_RANGE[kind];
+      const base = slo + (shi - slo) * Math.sqrt(c.marketCapUsd / maxMc);
+      const scale = k === 0 ? shi * HERO_BOOST : base;
+      const bornEra = eraAt(born, eras);
       out.push({
-        id: c.id,
+        id: `${era.id}:${c.id}`,
         name: kind,
-        ts: clamp(ts, a + 2 * DAY_MS, b - 2 * DAY_MS),
+        ts,
         eraId: era.id,
         scale,
         dy: kind === 'jellyfish' ? 120 + 90 * h : 0,
         depthPlane: kind === 'grazer' ? 'mid' : 'ground',
         flipX: h > 0.5,
         label: `${c.symbol.toUpperCase()} · ${c.name}`,
-        detail: `Born ${fmtDateStr(c.bornDate!)} · ${era.earthEra}`,
+        detail: `Born ${fmtDateStr(c.bornDate!)}${bornEra ? ` · ${bornEra.earthEra}` : ''}`,
         metric: `${fmtCompactUsd(c.marketCapUsd)} market cap`,
       });
-    }
+    });
   }
   return out;
 }
@@ -175,6 +240,8 @@ interface Milestone {
   body: string;
   setPiece: SetPiece | null;
   today: boolean;
+  /** The stop's own price (e.g. the official ATH), shown in the corner HUD while holding on it. */
+  hudPrice?: number;
 }
 
 /** What the art shows in each era, said once in plain words. */
@@ -189,7 +256,7 @@ const ERA_SCENE: Partial<Record<EraId, string>> = {
 const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth'];
 const STOP_MOMENTS = new Set<KeyMoment['kind']>(['first-price', 'atl', 'impact', 'summit']);
 /** The camera pushes in a little on a set piece. */
-const SET_PIECE_SPAN: Record<SetPiece, number> = { hatch: 220, impact: 260, summit: 240 };
+const SET_PIECE_SPAN: Record<SetPiece, number> = { hatch: 140, impact: 260, summit: 150 };
 
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -218,7 +285,7 @@ function eraRestTs(t0: number, t1: number, cast: WorldCreaturePlacement[], spanD
     const f = lo + ((hi - lo) * k) / 40;
     let score = 0;
     for (const c of inEra) {
-      if (Math.abs(c.ts - f) < 14 * DAY_MS) score -= 2;
+      if (Math.abs(c.ts - f) < GECKO_CLEAR_DAYS * DAY_MS) score -= 2;
       else if (c.ts > f - 0.55 * span && c.ts < f + 0.36 * span) score += 1;
     }
     score -= Math.abs(f - mid) / (t1 - t0); // ties go to the middle of the era
@@ -240,6 +307,8 @@ function buildMilestones(
 ): Milestone[] {
   const out: Milestone[] = [];
   const atl = world.atl.price;
+  // Counted across every chapter, so a Rules re-cut never produces two "First impact" stops.
+  let impacts = 0;
 
   eras.forEach((era, i) => {
     const end = eras[i + 1]?.startTs ?? era.endTs;
@@ -270,10 +339,9 @@ function buildMilestones(
       return;
     }
 
-    let impacts = 0;
     for (const m of moments) {
       const date = fmtDateStr(m.date);
-      const base = { key: `${m.kind}-${m.date}`, ts: m.ts, era, when: date, today: false, spanDays: o.baseSpanDays, setPiece: null };
+      const base = { key: `${m.kind}-${m.date}`, ts: m.ts, era, when: date, today: false, spanDays: o.baseSpanDays, setPiece: null, hudPrice: m.price };
       if (m.kind === 'first-price') {
         out.push({
           ...base,
@@ -460,7 +528,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     rulesOn && overlays ? { enabled: true, overlays, thresholds } : undefined;
 
   const baseSpanDays = desktop ? 300 : 260;
-  const cast = useMemo(() => buildCast(world, eras), [world, eras]);
+  const cast = useMemo(() => buildCast(world, eras, keyMoments, latestTs), [world, eras, keyMoments, latestTs]);
   const fossilBeds = useMemo(() => buildFossilBeds(world, eras), [world, eras]);
   const creatureById = useMemo(() => new Map(world.creatures.map((c) => [c.id, c])), [world.creatures]);
 
@@ -537,6 +605,26 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     if (era) sound.setChapter(era.id);
   }, [era?.id, era]);
   useEffect(() => setInspecting(null), [stop.key]);
+
+  // ---- chapter wipe: moving to a stop in a different chapter sweeps a soft gradient band --------
+  const [wipe, setWipe] = useState<{ n: number; a: string; b: string } | null>(null);
+  const prevChapter = useRef(stop.era.id);
+  useEffect(() => {
+    const prev = prevChapter.current;
+    prevChapter.current = stop.era.id;
+    if (prev === stop.era.id || reducedMotion) return;
+    const sky = PALETTES[stop.era.id].sky;
+    setWipe((w) => ({ n: (w?.n ?? 0) + 1, a: sky[1], b: sky[2] }));
+  }, [stop.era.id, reducedMotion]);
+  const wipeEl = wipe && (
+    <div
+      key={wipe.n}
+      className="origins-chapter-wipe"
+      style={{ '--wipe-a': wipe.a, '--wipe-b': wipe.b } as CSSProperties}
+      onAnimationEnd={() => setWipe(null)}
+      aria-hidden
+    />
+  );
   useEffect(() => {
     sound.setScrollSpeed(Math.min(1, Math.abs(cam.v) / 2400));
   }, [cam.v]);
@@ -546,7 +634,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   let geckoPose: NonNullable<WorldSceneProps['geckoPose']> = 'walk';
   if (momentEffect?.kind === 'hatch' && mp < 1) geckoPose = 'hatch';
   else if (era?.id === 'hadean' || cam.focusTs < firstDailyTs) geckoPose = 'none';
-  else if (momentEffect?.kind === 'impact' && mp >= 0.45 && mp < 1) geckoPose = 'startled';
+  else if (momentEffect?.kind === 'impact' && mp >= 0.34 && mp < 1) geckoPose = 'startled';
   else if (momentEffect?.kind === 'summit' && mp >= 0.45) geckoPose = 'cheer';
 
   // ---- data-driven weather at the focus day ----------------------------------------------------
@@ -596,11 +684,12 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   };
 
   const day = dayNumber(cam.focusTs, genesisTs);
-  const solPrice = priceAt(cam.focusTs);
+  // Holding on a stop, the HUD shows that stop's own price (one ATH everywhere: $293.31, not the close).
+  const solPrice = arrived && stop.hudPrice !== undefined ? stop.hudPrice : priceAt(cam.focusTs);
   const eraIdx = era ? eras.indexOf(era) : -1;
   const eraEnd = era ? (eras[eraIdx + 1]?.startTs ?? era.endTs) : 0;
   const eraProgress = era && eraEnd > era.startTs ? (cam.focusTs - era.startTs) / (eraEnd - era.startTs) : 0;
-  const inspected = inspecting ? creatureById.get(inspecting.c.id) : undefined;
+  const inspected = inspecting ? creatureById.get(coinIdOf(inspecting.c.id)) : undefined;
   const names = milestones.map((m) => m.name);
 
   const overlaysUi = (
@@ -648,6 +737,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             }}
           >
             <WorldScene {...sceneProps} />
+            {wipeEl}
             <TopBar muted={muted} onToggleSound={toggleSound} onNavigate={onNavigate} />
             <CornerHud era={era} progress={eraProgress} day={day} date={fmtDate(cam.focusTs)} price={solPrice} />
             <StoryCard
@@ -677,6 +767,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
         >
           <div className="origins-mobile-world">
             <WorldScene {...sceneProps} />
+            {wipeEl}
           </div>
           <MobileHud
             stop={stop}

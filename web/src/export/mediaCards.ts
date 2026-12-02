@@ -1,19 +1,19 @@
 // Publication-ready 1200×675 PNG cards for the analytical views: the Extinction Lab's 5-DEX survival
-// card and any era's Field Notes card.
+// card, the First Cities RWA card and any era's Field Notes card.
 //
 // Same pipeline as the wallet share card (wallet/exportCard.ts): a standalone SVG with the Outfit
 // WOFF2 inlined and the master art inlined from the registry, rasterised on a canvas. Nothing
 // external is referenced, so the PNG never taints and always carries the CoinGecko credit line.
 
 import { ART, SHARED_DEFS } from '../art/registry.ts';
-import { INK, PALETTES } from '../world/palettes.ts';
+import { FIRST_CITIES_PALETTE, INK, PALETTES } from '../world/palettes.ts';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
-import { fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
+import { fmtCompactUsd, fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
 import { embeddedOutfitCss } from '../wallet/exportCard.ts';
 import { downloadBlob } from '../lab/share.ts';
-import { cohortWindow, margin, pct0, rankDexes } from '../lab/labData.ts';
-import type { DetectedEra, ExtinctionLabData, WorldData } from '../../../shared/types.ts';
+import { cohortWindow, fmtCount, fmtRate, fmtShare, inSentence, margin, pct0, rankDexes } from '../lab/labData.ts';
+import type { DetectedEra, ExtinctionLabData, OffHoursAsset, RwaBiomeData, WorldData } from '../../../shared/types.ts';
 
 export const MEDIA_CARD_WIDTH = 1200;
 export const MEDIA_CARD_HEIGHT = 675;
@@ -151,15 +151,22 @@ export function buildExtinctionLabSvg(lab: ExtinctionLabData, fontCss = ''): str
       `<line x1="${r1(X(rate + m))}" x2="${r1(X(rate + m))}" y1="${y - 5}" y2="${y + 11}" stroke="#fff" stroke-opacity=".8" stroke-width="2"/>` +
       `<text x="${trackX + trackW + 22}" y="${y + 11}" fill="#fff" font-size="27" font-weight="700">${pct0(rate)}</text>` +
       `<text x="${trackX + trackW + 88}" y="${y + 10}" fill="${MUTE}" font-size="17" font-weight="500">${margin(m)}</text>` +
-      `<text x="${W - 78}" y="${y + 11}" text-anchor="end" fill="#ffd27a" font-size="27" font-weight="700">${pct0(d.todayRatePct)}</text>`;
+      `<text x="${W - 78}" y="${y + 11}" text-anchor="end" fill="#ffd27a" font-size="27" font-weight="700">${pct0(d.todayRatePct)}</text>` +
+      // Live 24 h usage sits under the track, in the gap before the next row.
+      (d.usage24h
+        ? `<text x="${trackX}" y="${y + 36}" fill="${MUTE}" font-size="14" font-weight="500">${esc(
+            `24h · ${fmtCount(d.usage24h.swaps24h)} swaps · ${fmtCompactUsd(d.usage24h.volume24hUsd)} volume · ${Math.round(d.usage24h.buySharePct)}% buys`,
+          )}</text>`
+        : '');
   });
 
   const axisY = rowY0 + dexes.length * rowH - 22;
+  const hasUsage = dexes.some((d) => d.usage24h);
   const ticks = [0, 50, 100]
     .map(
       (t) =>
         `<line x1="${r1(X(t))}" x2="${r1(X(t))}" y1="${rowY0 - 34}" y2="${axisY - 8}" stroke="#fff" stroke-opacity=".12" stroke-dasharray="3 6"/>` +
-        `<text x="${r1(X(t))}" y="${axisY + 10}" text-anchor="middle" fill="${MUTE}" font-size="15" font-weight="500">${t}%</text>`,
+        `<text x="${r1(X(t))}" y="${axisY + (hasUsage ? 22 : 10)}" text-anchor="middle" fill="${MUTE}" font-size="15" font-weight="500">${t}%</text>`,
     )
     .join('');
 
@@ -175,6 +182,119 @@ export function buildExtinctionLabSvg(lab: ExtinctionLabData, fontCss = ''): str
     ${rows}
     ${footer('Origins: Solana, A Natural History')}`;
   return frame(body, fontCss, '#15122a');
+}
+
+// ---------------------------------------------------------------------------------------------
+// First Cities: tokenized assets against TradFi, and the stock market that never closes
+// ---------------------------------------------------------------------------------------------
+
+/** One tokenized stock's 7 days as golden NYSE-open bands under a Solana-gradient price line. */
+function dayNightSvg(a: OffHoursAsset, x: number, y: number, w: number, h: number): string {
+  const pts = a.hourlyPoints;
+  if (pts.length < 2) return '';
+  const t0 = pts[0].ts;
+  const t1 = pts[pts.length - 1].ts;
+  const prices = pts.map((p) => p.price);
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  const pad = Math.max((hi - lo) * 0.12, hi * 0.002);
+  const X = (ts: number) => x + ((ts - t0) / Math.max(1, t1 - t0)) * w;
+  const Y = (p: number) => y + h - ((p - (lo - pad)) / (hi - lo + 2 * pad)) * h;
+  let bands = '';
+  let runStart = -1;
+  for (let i = 1; i <= pts.length; i++) {
+    const open = i < pts.length && pts[i].nyseOpen;
+    if (open && runStart < 0) runStart = i - 1;
+    if (!open && runStart >= 0) {
+      const x0 = X(pts[runStart].ts);
+      const bw = Math.max(1, X(pts[i - 1].ts) - x0);
+      bands +=
+        `<rect x="${r1(x0)}" y="${y}" width="${r1(bw)}" height="${h}" fill="#ffd27a" opacity=".3"/>` +
+        `<rect x="${r1(x0)}" y="${y}" width="${r1(bw)}" height="3" fill="#ffd27a"/>`;
+      runStart = -1;
+    }
+  }
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${r1(X(p.ts))},${r1(Y(p.price))}`).join(' ');
+  return (
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#0a1040"/>` +
+    bands +
+    `<path d="${line}" fill="none" stroke="url(#mc-solana-h)" stroke-width="8" stroke-opacity=".22" stroke-linejoin="round"/>` +
+    `<path d="${line}" fill="none" stroke="url(#mc-solana-h)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="none" stroke="#fff" stroke-opacity=".16"/>`
+  );
+}
+
+const RULER_LABELS = ['$1B', '$10B', '$100B', '$1T', '$10T', '$100T'];
+
+export function buildRwaSvg(rwa: RwaBiomeData, fontCss = ''): string {
+  // 25 px fits the server's two-clause headline (~150 characters) on two lines without an ellipsis.
+  const head = wrap(rwa.headlineFinding, 25, 1044, 2);
+  const date = new Date(rwa.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+  // Left: three scale rows on one $1B–$100T log ruler (mint = onchain, gold = the TradFi market).
+  const lx = 78;
+  const lw = 470;
+  const RX = (usd: number) => lx + ((Math.log10(Math.max(usd, 1e9)) - 9) / 5) * lw;
+  const scaleY0 = 266;
+  const rows = rwa.tradfiScale.slice(0, 3);
+  let scale = '';
+  rows.forEach((s, i) => {
+    const y = scaleY0 + i * 90;
+    const a = RX(s.tokenizedUsd);
+    const b = RX(s.tradfiUsd);
+    scale +=
+      `<text x="${lx}" y="${y}" fill="#fff" font-size="22" font-weight="700">${esc(s.label)}</text>` +
+      `<text x="${lx + lw}" y="${y}" text-anchor="end" fill="${MINT}" font-size="26" font-weight="700">${esc(fmtShare(s.sharePct))}</text>` +
+      `<text x="${lx}" y="${y + 24}" fill="${MUTE}" font-size="15" font-weight="500">${esc(`${fmtCompactUsd(s.tokenizedUsd)} onchain vs ${fmtCompactUsd(s.tradfiUsd)} ${inSentence(s.tradfiLabel)}`)}</text>` +
+      `<rect x="${lx}" y="${y + 38}" width="${lw}" height="10" rx="5" fill="#fff" opacity=".1"/>` +
+      `<rect x="${r1(a)}" y="${y + 38}" width="${r1(Math.max(2, b - a))}" height="10" rx="5" fill="#7a92ff" opacity=".55"/>` +
+      `<circle cx="${r1(a)}" cy="${y + 43}" r="8" fill="${MINT}"/>` +
+      `<circle cx="${r1(b)}" cy="${y + 43}" r="8" fill="#ffd27a"/>`;
+  });
+  const ticks = rows.length
+    ? RULER_LABELS.map(
+        (label, i) =>
+          `<text x="${r1(RX(10 ** (9 + i)))}" y="${scaleY0 + (rows.length - 1) * 90 + 72}" text-anchor="middle" fill="${MUTE}" font-size="13" font-weight="500">${label}</text>`,
+      ).join('')
+    : '';
+
+  // Right: the lead xStock's 7 days, day/night, with its off-hours share beside the clock's.
+  const rx = 620;
+  const rw = 502;
+  const lead = rwa.offHours[0];
+  const right = lead
+    ? `<text x="${rx}" y="232" fill="${MUTE}" font-size="15" font-weight="600" letter-spacing="1.5">${esc(`WHILE WALL STREET SLEEPS · $${lead.symbol} · 7 DAYS`)}</text>` +
+      dayNightSvg(lead, rx, 250, rw, 168) +
+      `<text x="${rx}" y="474" fill="#fff" font-size="42" font-weight="700">${Math.round(lead.offHoursMoveSharePct)}%</text>` +
+      `<text x="${rx + 96}" y="460" fill="#fff" font-size="17" font-weight="600">of the price movement came off-hours,</text>` +
+      `<text x="${rx + 96}" y="482" fill="${MUTE}" font-size="16" font-weight="500">${esc(`during the ${Math.round(lead.offHoursTimeSharePct)}% of hours the NYSE was closed`)}</text>` +
+      `<text x="${rx}" y="520" fill="${MUTE}" font-size="16" font-weight="500">${esc(`Avg hourly move: ${fmtRate(lead.nyseOpenAvgAbsMovePct)} NYSE open · ${fmtRate(lead.offHoursAvgAbsMovePct)} off-hours`)}</text>`
+    : '';
+
+  // Foot line: who lives in the city.
+  const holders = [...rwa.solanaAssets]
+    .filter((a) => a.holdersCount !== null)
+    .sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))
+    .slice(0, 3)
+    .map((a) => `$${a.symbol} ${fmtCount(a.holdersCount ?? 0)}`)
+    .join('  ·  ');
+
+  const body = `
+    <defs>
+      <linearGradient id="mc-solana-h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="${MINT}"/></linearGradient>
+    </defs>
+    <circle cx="1060" cy="40" r="300" fill="url(#mc-soft)" opacity=".07"/>
+    ${strataBand(FIRST_CITIES_PALETTE.ground, 29)}
+    ${brand('Origins · RWAs vs. TradFi')}
+    <text x="${W - 78}" y="74" text-anchor="end" fill="${MUTE}" font-size="18" font-weight="500">First Cities · ${esc(date)}</text>
+    ${textLines(head, 78, 140, 36, `fill="#fff" font-size="25" font-weight="700"`)}
+    <text x="${lx}" y="232" fill="${MUTE}" font-size="15" font-weight="600" letter-spacing="1.5">ONCHAIN VS. TRADFI · LOG SCALE</text>
+    ${scale}
+    ${ticks}
+    ${right}
+    ${holders ? `<text x="${rx}" y="566" fill="#fff" font-size="17" font-weight="600">${esc(`Solana holders · ${holders}`)}</text>` : ''}
+    ${footer('Origins: Solana, A Natural History')}`;
+  return frame(body, fontCss, '#101642');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -301,6 +421,10 @@ export async function renderExtinctionLabPng(lab: ExtinctionLabData): Promise<Bl
   return svgToPng(buildExtinctionLabSvg(lab, await embeddedOutfitCss()));
 }
 
+export async function renderRwaPng(rwa: RwaBiomeData): Promise<Blob> {
+  return svgToPng(buildRwaSvg(rwa, await embeddedOutfitCss()));
+}
+
 export async function renderEraFieldNotesPng(era: DetectedEra, world: WorldData): Promise<Blob> {
   return svgToPng(buildEraFieldNotesSvg(era, world, await embeddedOutfitCss()));
 }
@@ -308,6 +432,11 @@ export async function renderEraFieldNotesPng(era: DetectedEra, world: WorldData)
 /** Download `origins-extinction-lab-<cohort end>.png`. */
 export async function exportExtinctionLabPng(lab: ExtinctionLabData): Promise<void> {
   downloadBlob(await renderExtinctionLabPng(lab), `origins-extinction-lab-${lab.cohortLaunchedTo}.png`);
+}
+
+/** Download `origins-rwa-vs-tradfi-<date>.png`. */
+export async function exportRwaPng(rwa: RwaBiomeData): Promise<void> {
+  downloadBlob(await renderRwaPng(rwa), `origins-rwa-vs-tradfi-${rwa.generatedAt.slice(0, 10)}.png`);
 }
 
 /** Download `origins-era-<id>.png`. */

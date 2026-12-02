@@ -16,6 +16,7 @@ import type {
   DexId,
   DexPoolSample,
   DexSurvivalReport,
+  DexUsage24h,
   ExtinctionHistoryPoint,
   ExtinctionLabData,
   SurvivalCohort,
@@ -49,6 +50,7 @@ const DAY_MS = 86_400_000;
 const LAB_TTL_MS = 6 * 60 * 60_000;
 const POOL_TTL_MS = 6 * 60 * 60_000;
 const LAB_KEY = 'origins:extinction-lab:v1';
+const USAGE_TTL_MS = 15 * 60_000;
 const HISTORY_WEEKS = 52;
 const EXAMPLES = 5;
 /** 45-day-old pools need 46 daily candles to see their day 1; 50 leaves headroom. */
@@ -76,6 +78,16 @@ export interface RawLabPool {
     volume_usd?: { h24?: string };
     base_token_price_usd?: string;
   };
+}
+
+/** A pool from `/dexes/{dex}/pools` or `/tokens/{mint}/pools`, reduced to what usage needs. */
+export interface RawUsagePool {
+  attributes?: {
+    reserve_in_usd?: string | null;
+    volume_usd?: { h24?: string | null };
+    transactions?: { h24?: { buys?: number; sells?: number; unique_traders?: number } };
+  };
+  relationships?: { dex?: { data?: { id?: string } } };
 }
 
 interface RawOhlcv {
@@ -291,6 +303,45 @@ export function toMeasuredPool(raw: RawLabPool, candles: Array<[number, number]>
   };
 }
 
+/** Sum 24 h activity across pools. Counts are pool-level: a wallet in two pools counts twice. */
+export function aggregateDexUsage(pools: RawUsagePool[]): DexUsage24h {
+  let buys = 0;
+  let sells = 0;
+  let traders = 0;
+  let volume = 0;
+  let tvl = 0;
+  for (const p of pools) {
+    const a = p.attributes;
+    const h24 = a?.transactions?.h24;
+    buys += Number(h24?.buys) || 0;
+    sells += Number(h24?.sells) || 0;
+    traders += Number(h24?.unique_traders) || 0;
+    volume += Number(a?.volume_usd?.h24) || 0;
+    tvl += Number(a?.reserve_in_usd) || 0;
+  }
+  const swaps = buys + sells;
+  return {
+    sampledTopPools: pools.length,
+    uniqueTraders24h: traders,
+    swaps24h: swaps,
+    buys24h: buys,
+    sells24h: sells,
+    buySharePct: swaps > 0 ? round1((buys / swaps) * 100) : 0,
+    volume24hUsd: Math.round(volume),
+    tvlUsd: Math.round(tvl),
+  };
+}
+
+export const USAGE_METHOD =
+  ' Live 24 h usage sums the top 20 pools CoinGecko lists for each DEX; trader counts are pool-level trader activity (a wallet in two pools counts in both), not distinct wallets.';
+
+/** Attach live usage to a (cached) lab. DEXes without usage keep none; the method says how it is counted. */
+export function withUsage(lab: ExtinctionLabData, usage: Partial<Record<DexId, DexUsage24h>>): ExtinctionLabData {
+  const dexes = lab.dexes.map((d) => (usage[d.dexId] ? { ...d, usage24h: usage[d.dexId] } : d));
+  const any = dexes.some((d) => d.usage24h);
+  return { ...lab, dexes, method: any && !lab.method.includes(USAGE_METHOD) ? lab.method + USAGE_METHOD : lab.method };
+}
+
 // --- Weekly history (a tiny JSON file in gitignored server/data) ---
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -411,6 +462,10 @@ export const CSV_HEADER = [
   'median_liquidity_usd',
   'median_volume_24h_usd',
   'generated_at',
+  'swaps_24h',
+  'unique_traders_24h',
+  'dex_volume_24h_usd',
+  'dex_tvl_usd',
 ] as const;
 
 export function csvField(value: string | number): string {
@@ -436,6 +491,11 @@ export function formatSurvivalCsv(lab: ExtinctionLabData): string {
         c.medianLiquidityUsd,
         c.medianVolume24hUsd,
         lab.generatedAt,
+        // DEX-level and live: the same on every checkpoint row of a DEX, blank when unmeasured.
+        dex.usage24h?.swaps24h ?? '',
+        dex.usage24h?.uniqueTraders24h ?? '',
+        dex.usage24h?.volume24hUsd ?? '',
+        dex.usage24h?.tvlUsd ?? '',
       ]);
     }
   }
@@ -509,8 +569,41 @@ async function measureDex(cfg: CoinGeckoConfig, meta: DexMeta): Promise<DexSurvi
   return buildDexReport(meta, measured.filter((p): p is MeasuredPool => p !== null));
 }
 
-/** The whole lab, cached 6 h; each fresh run upserts this week's point in the history file. */
+/** One DEX's live 24 h usage, cached 15 min; null when CoinGecko cannot answer. */
+async function dexUsage(cfg: CoinGeckoConfig, dex: DexId): Promise<DexUsage24h | null> {
+  try {
+    return await extinctionCache().getOrFetch(
+      `usage:v1:${dex}`,
+      USAGE_TTL_MS,
+      async () => {
+        const body = await cgGetUncached<{ data?: RawUsagePool[] }>(cfg, `/onchain/networks/solana/dexes/${dex}/pools`, { page: 1 });
+        return aggregateDexUsage(body.data ?? []);
+      },
+      { allowStaleOnError: true },
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** The last computed lab, fresh or stale, without fetching; null if none has been built yet. */
+export function peekExtinctionLab(): ExtinctionLabData | null {
+  return extinctionCache().get<ExtinctionLabData>(LAB_KEY)?.value ?? null;
+}
+
+/** The lab (survival cached 6 h) with live per-DEX usage (cached 15 min) attached. */
 export async function getExtinctionLab(cfg: CoinGeckoConfig): Promise<ExtinctionLabData> {
+  const [lab, usages] = await Promise.all([computeLab(cfg), Promise.all(DEXES.map((d) => dexUsage(cfg, d.id)))]);
+  const usage: Partial<Record<DexId, DexUsage24h>> = {};
+  DEXES.forEach((d, i) => {
+    const u = usages[i];
+    if (u && u.sampledTopPools > 0) usage[d.id] = u;
+  });
+  return withUsage(lab, usage);
+}
+
+/** The survival lab, cached 6 h; each fresh run upserts this week's point in the history file. */
+async function computeLab(cfg: CoinGeckoConfig): Promise<ExtinctionLabData> {
   return extinctionCache().getOrFetch(
     LAB_KEY,
     LAB_TTL_MS,

@@ -16,16 +16,21 @@
 .ac-idle--ancient-one { animation-name: ac-glide; }
 .ac-idle--perk { animation-name: ac-perk; }
 
+/* Jellyfish: a visible bell pulse (squash on the push, stretch on the glide) with a slow sway. */
 @keyframes ac-jelly {
-  0%, 100% { transform: translate(0, 0) scale(1, 1); }
-  25% { transform: translate(0, -4px) scale(1.06, 0.94); }
-  50% { transform: translate(0, -8px) scale(0.97, 1.04); }
-  75% { transform: translate(0, -4px) scale(1, 1); }
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1, 1); }
+  14% { transform: translate(1px, 2px) rotate(-2deg) scale(1.12, 0.86); }
+  34% { transform: translate(3px, -14px) rotate(-3.5deg) scale(0.93, 1.09); }
+  56% { transform: translate(1px, -18px) rotate(1deg) scale(1.02, 0.99); }
+  78% { transform: translate(-3px, -8px) rotate(3.5deg) scale(1, 1.02); }
 }
 
+/* Sauropod: a slow weight-shifting sway with a visible breath. */
 @keyframes ac-graze {
   0%, 100% { transform: rotate(0deg) scale(1, 1); }
-  50% { transform: rotate(0.6deg) scale(1.01, 1.018); }
+  30% { transform: rotate(-0.9deg) scale(1.008, 1.03); }
+  60% { transform: rotate(1.1deg) scale(1.012, 1.012); }
+  80% { transform: rotate(0.3deg) scale(1.004, 1.028); }
 }
 
 @keyframes ac-scuttle {
@@ -36,12 +41,19 @@
   80% { transform: translate(-1px, 0); }
 }
 
+/* Shrew: a bobbing scamper rhythm with quick nose twitches. */
 @keyframes ac-sniff {
-  0%, 70%, 100% { transform: rotate(0deg) translate(0, 0); }
-  76% { transform: rotate(-3deg) translate(0, -1px); }
-  80% { transform: rotate(-1.5deg) translate(0, 0); }
-  84% { transform: rotate(-3deg) translate(0, -1px); }
-  90% { transform: rotate(0deg) translate(0, 0); }
+  0%, 100% { transform: rotate(0deg) translate(0, 0) scale(1, 1); }
+  10% { transform: rotate(0deg) translate(0, -3px) scale(0.98, 1.04); }
+  20% { transform: rotate(0deg) translate(0, 0) scale(1.03, 0.97); }
+  30% { transform: rotate(0deg) translate(0, -3px) scale(0.98, 1.04); }
+  40% { transform: rotate(0deg) translate(0, 0) scale(1, 1); }
+  62% { transform: rotate(-4deg) translate(0, -1px); }
+  66% { transform: rotate(-1.5deg) translate(0, 0); }
+  70% { transform: rotate(-4deg) translate(0, -1px); }
+  74% { transform: rotate(-1deg) translate(0, 0); }
+  78% { transform: rotate(-3.5deg) translate(0, -1px); }
+  86% { transform: rotate(0deg) translate(0, 0); }
 }
 
 @keyframes ac-hover {
@@ -63,4 +75,35 @@
   62% { transform: translate(0, 0) rotate(0deg) scale(1, 1); }
   70% { transform: translate(0, -2px) rotate(-1.5deg) scale(1, 1); }
   78% { transform: translate(0, 0) rotate(0deg) scale(1, 1); }
+}
+
+/* The summit flag's cloth waves in the breeze: skewY about the pole (x = 0) so the pole never moves. */
+.ac-flag-wave {
+  transform-origin: 0 0;
+  animation: ac-flag-wave 2.4s ease-in-out infinite;
+}
+@keyframes ac-flag-wave {
+  0%, 100% { transform: skewY(-3.5deg) scale(1, 1); }
+  25% { transform: skewY(1deg) scale(0.97, 1.01); }
+  50% { transform: skewY(3deg) scale(1, 1); }
+  75% { transform: skewY(-0.5deg) scale(0.975, 0.995); }
+}
+
+/* Tappable creatures: no browser focus rectangle; a soft luminous halo for keyboard focus instead. */
+[data-creature][role='button']:focus {
+  outline: none;
+}
+[data-creature][role='button']:focus-visible {
+  outline: none;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 12px rgba(109, 240, 255, 0.75));
+}
+[data-creature][role='button']:hover {
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.45));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-idle,
+  .ac-flag-wave {
+    animation: none;
+  }
 }
