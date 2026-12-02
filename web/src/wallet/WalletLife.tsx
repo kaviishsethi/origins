@@ -26,7 +26,8 @@ import { ERA_COLORS, HABITAT_COLORS, buildIncubatingStop, buildWalletStops, habi
 import { useWalletLife } from './useWalletLife.ts';
 import { WalletPicker } from './WalletPicker.tsx';
 import { WalletLedgerDrawer } from './WalletLedgerDrawer.tsx';
-import { ArrowIcon, ShortcutOverlay, isTypingTarget } from '../solana/ShortcutOverlay.tsx';
+import { ShortcutOverlay, isTypingTarget } from '../solana/ShortcutOverlay.tsx';
+import { ArrowIcon } from '../ui/icons.tsx';
 import '../styles/wallet.css';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';

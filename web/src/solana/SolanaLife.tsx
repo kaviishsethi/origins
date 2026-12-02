@@ -27,7 +27,8 @@ import { useViewport } from '../hooks/useViewport.ts';
 import { FieldNotesDrawer } from './FieldNotesDrawer.tsx';
 import { ShowRulesPanel } from './ShowRulesPanel.tsx';
 import { IntroSequence } from './IntroSequence.tsx';
-import { ArrowIcon, ShortcutOverlay, isTypingTarget } from './ShortcutOverlay.tsx';
+import { ShortcutOverlay, isTypingTarget } from './ShortcutOverlay.tsx';
+import { ArrowIcon } from '../ui/icons.tsx';
 import {
   DAY_MS,
   FOCUS_FRAC,

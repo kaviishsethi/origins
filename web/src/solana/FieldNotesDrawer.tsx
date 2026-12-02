@@ -10,7 +10,7 @@ import { fmtCompactUsd, fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
 import { Attribution } from '../components/Attribution.tsx';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
 import { exportEraFieldNotesPng } from '../export/mediaCards.ts';
-import { CloseIcon } from './ShortcutOverlay.tsx';
+import { CloseIcon } from '../ui/icons.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from '../lab/share.ts';
 
 export interface FieldNotesDrawerProps {

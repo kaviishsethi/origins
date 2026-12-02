@@ -2530,9 +2530,10 @@ textarea {
 }
 .wallet-share-card-slot {
   position: absolute;
-  top: 112px;
+  /* Clears the corner HUD (ends at 126px) by 20px; the height budget keeps the old 104px bottom clearance. */
+  top: 146px;
   right: max(8vw, 72px);
-  width: min(33vw, 480px, calc((100dvh - 216px) / 1.42));
+  width: min(33vw, 480px, calc((100dvh - 250px) / 1.42));
 }
 
 /* Error ----------------------------------------------------------------------- */
@@ -3130,8 +3131,10 @@ textarea {
   gap: 6px;
 }
 .shortcut-row {
+  /* One fixed key column for every row in every group (sized to the widest, "← → or A D"), so each
+     action label starts on the same line. */
   display: grid;
-  grid-template-columns: minmax(132px, auto) 1fr;
+  grid-template-columns: 164px 1fr;
   align-items: center;
   gap: 14px;
 }
@@ -3181,7 +3184,14 @@ textarea {
     padding: 20px 18px 22px;
   }
   .shortcut-row {
-    grid-template-columns: minmax(112px, auto) 1fr;
+    grid-template-columns: 136px 1fr;
     gap: 10px;
+  }
+  .shortcut-row dt {
+    gap: 4px;
+  }
+  .shortcut-key {
+    min-width: 26px;
+    padding: 0 6px;
   }
 }

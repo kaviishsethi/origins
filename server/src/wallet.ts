@@ -15,6 +15,7 @@ import { scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
 import { getTokenLookup, isSolWrapperSymbol, isStablecoinSymbol } from './world.ts';
 import { csvField, peekExtinctionLab } from './extinction.ts';
+import { SAMPLE_WALLETS } from './samples.ts';
 import type { TokenLookup, TokenMeta } from './world.ts';
 import type {
   KeyMoment,
@@ -1506,13 +1507,24 @@ export async function getWalletLife(
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });
-    return hit.value;
+    return withSampleLabel(hit.value);
   }
 
-  return cache.getOrFetch(
-    key,
-    WALLET_TTL_MS,
-    async () => await buildWalletLife(cfg, address, world, onProgress ?? (() => {})),
-    { allowStaleOnError: true },
+  return withSampleLabel(
+    await cache.getOrFetch(
+      key,
+      WALLET_TTL_MS,
+      async () => await buildWalletLife(cfg, address, world, onProgress ?? (() => {})),
+      { allowStaleOnError: true },
+    ),
   );
+}
+
+/**
+ * A curated sample wallet carries its picker name on the life itself, so the Ledger title never waits
+ * on a second /api/samples request. Applied on the way out, so lives cached before this still get it.
+ */
+export function withSampleLabel(life: WalletLife): WalletLife {
+  const label = SAMPLE_WALLETS.find((sample) => sample.address === life.address)?.label;
+  return label && life.label !== label ? { ...life, label } : life;
 }

@@ -378,7 +378,7 @@ export function buildEraFieldNotesSvg(era: DetectedEra, world: WorldData, fontCs
     ${metric('Duration', `${f.days} days`, rx, 516)}
     ${metric('30-day volatility', premarket ? '—' : vol, rx + 250, 516)}
     <line x1="48" x2="${W - 48}" y1="602" y2="602" stroke="#fff" stroke-opacity=".1"/>
-    ${footer(premarket ? 'Origins: Solana, A Natural History' : `SOL ${fmtUsd(f.startPrice)} → ${fmtUsd(f.endPrice)}`)}`;
+    ${footer(premarket ? 'Origins: Solana, A Natural History' : `SOL ${fmtUsd(f.startPrice)} to ${fmtUsd(f.endPrice)}`)}`;
   return frame(body, fontCss, '#15122a');
 }
 

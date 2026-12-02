@@ -178,6 +178,21 @@ const f1 = (n: number) => n.toFixed(1);
 
 /** Asteroid choreography (fractions of the set piece): glint → streak → flash → shockwave + shake → crater. */
 const IMPACT = { streakEnd: 0.32, flashIn: 0.3, flashPeak: 0.34, flashOut: 0.46, shock: 0.34, shockEnd: 0.72, crater: 0.42 } as const;
+/**
+ * The impact's billowing dust: flat overlapping puffs (no outlines) in three tone layers that merge into
+ * one silhouette per layer. Each is [outward dx, rise, final radius (14–48), layer, start delay]; puffs
+ * near the core start first and roll farthest up, the low skirts roll out along the ground.
+ */
+const DUST_PUFFS: ReadonlyArray<readonly [dx: number, rise: number, r: number, layer: 0 | 1 | 2, delay: number]> = [
+  [-196, 18, 30, 0, 0.12], [-150, 64, 40, 0, 0.06], [-88, 118, 46, 0, 0.02], [-24, 150, 48, 0, 0], [52, 132, 44, 0, 0.03],
+  [118, 82, 42, 0, 0.05], [182, 30, 34, 0, 0.1], [232, 10, 22, 0, 0.16], [-246, 6, 20, 0, 0.18],
+  [-170, 30, 28, 1, 0.1], [-112, 76, 36, 1, 0.05], [-50, 120, 38, 1, 0.02], [18, 104, 40, 1, 0.03], [86, 58, 34, 1, 0.06],
+  [150, 22, 26, 1, 0.12], [-210, 0, 16, 1, 0.2], [206, 0, 18, 1, 0.2],
+  [-128, 34, 22, 2, 0.08], [-64, 74, 26, 2, 0.04], [-6, 92, 24, 2, 0.05], [54, 64, 20, 2, 0.07], [108, 26, 16, 2, 0.11], [-178, 2, 14, 2, 0.15],
+];
+/** Dust tone layers, back to front: the palette's smoke shadow, dusty mauve, ember ochre (sun-lit tops). */
+const DUST_MAUVE = '#a8687c';
+const DUST_OCHRE = '#d9955a';
 /** The impact set piece's length (StoryStepper MOMENT_MS.impact), to time the 150ms entry glint. */
 const IMPACT_MS = 3800;
 const IMPACT_GLINT = 150 / IMPACT_MS;
@@ -364,6 +379,100 @@ interface PillRect {
 }
 const overlaps = (a: PillRect, b: PillRect, pad: number) =>
   a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+
+// ---------------------------------------------------------------------------
+// Age of giants: cropped foreground fern framing
+// ---------------------------------------------------------------------------
+
+/** One frond spec: base offset, heading (deg, screen space: -90 is straight up), arch (deg over its length), length. */
+type FrondSpec = readonly [bx: number, by: number, heading: number, arch: number, len: number];
+interface FernSet {
+  back: string;
+  front: string;
+  /** The drawing's bounds in local units (base near 0,0; fronds rise into -y). */
+  box: PillRect;
+}
+
+/**
+ * A flat fern frond: a tapered rachis plus pointed leaflets on both sides, longest a third of the way up,
+ * shrinking to the tip and arching over. One filled path, no strokes. Also grows `box` by its points.
+ */
+function frondPath([bx, by, heading, arch, len]: FrondSpec, box: { x0: number; y0: number; x1: number; y1: number }): string {
+  const N = 16;
+  const step = len / N;
+  const pts: Array<[number, number, number]> = [];
+  let x = bx;
+  let y = by;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const phi = ((heading + arch * t * t) * Math.PI) / 180;
+    pts.push([x, y, phi]);
+    x += Math.cos(phi) * step;
+    y += Math.sin(phi) * step;
+  }
+  const grow = (px: number, py: number) => {
+    box.x0 = Math.min(box.x0, px);
+    box.y0 = Math.min(box.y0, py);
+    box.x1 = Math.max(box.x1, px);
+    box.y1 = Math.max(box.y1, py);
+  };
+  const n = (v: number) => v.toFixed(2);
+  // Rachis: a tapered sliver from the base to the tip.
+  const left: string[] = [];
+  const right: string[] = [];
+  for (let i = 0; i <= N; i++) {
+    const [px, py, phi] = pts[i];
+    const w = 0.022 * len * (1 - 0.9 * (i / N));
+    left.push(`${n(px - Math.sin(phi) * w)},${n(py + Math.cos(phi) * w)}`);
+    right.unshift(`${n(px + Math.sin(phi) * w)},${n(py - Math.cos(phi) * w)}`);
+    grow(px, py);
+  }
+  let d = `M${left.join('L')}L${right.join('L')}Z`;
+  // Leaflets, swept toward the tip.
+  for (let i = 1; i < N; i++) {
+    const t = i / N;
+    const [px, py, phi] = pts[i];
+    const l = len * 0.34 * (1 - t) ** 0.85 * (0.45 + 0.55 * Math.min(1, t / 0.28));
+    for (const side of [-1, 1]) {
+      const a = phi + side * (Math.PI / 180) * (58 - 18 * t);
+      const tx = px + Math.cos(a) * l;
+      const ty = py + Math.sin(a) * l;
+      const mx = (px + tx) / 2;
+      const my = (py + ty) / 2;
+      const wx = -Math.sin(a) * l * 0.2;
+      const wy = Math.cos(a) * l * 0.2;
+      d += `M${n(px)},${n(py)}Q${n(mx + wx)},${n(my + wy)} ${n(tx)},${n(ty)}Q${n(mx - wx)},${n(my - wy)} ${n(px)},${n(py)}Z`;
+      grow(tx, ty);
+    }
+  }
+  return d;
+}
+
+/** A corner clump of fronds fanning up and inward (+x) from the corner; `mirror` flips it for the right corner. */
+function fernSet(back: FrondSpec[], front: FrondSpec[], mirror: boolean): FernSet {
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const flip = (f: FrondSpec): FrondSpec => (mirror ? [-f[0], f[1], -180 - f[2], -f[3], f[4]] : f);
+  const backD = back.map((f) => frondPath(flip(f), box)).join('');
+  const frontD = front.map((f) => frondPath(flip(f), box)).join('');
+  return { back: backD, front: frontD, box: { x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 } };
+}
+
+/** Bottom-left and bottom-right clumps (different fans, so the frame never reads as mirrored). Built once. */
+const FERNS = {
+  l: fernSet(
+    [[-10, 0, -96, 34, 100], [18, 6, -58, 46, 86]],
+    [[0, 4, -76, 40, 92], [30, 10, -38, 40, 64]],
+    false,
+  ),
+  r: fernSet(
+    [[-6, 2, -88, 30, 96], [22, 8, -48, 44, 74]],
+    [[6, 6, -68, 44, 88], [-18, 0, -104, 26, 70]],
+    true,
+  ),
+} as const;
+/** Dark-emerald foreground tones: the back fronds, then the nearer ones. */
+const FERN_BACK = '#0d3a2b';
+const FERN_FRONT = '#14513a';
 
 // ---------------------------------------------------------------------------
 // WorldScene
@@ -947,6 +1056,38 @@ export function WorldScene(props: WorldSceneProps) {
     }
   }
 
+  // ---- Age of giants: dark fern fronds cropped along the two bottom corners of the visible frame ---
+  // Each clump gets a budget: at most a fifth of the frame wide (the centre-bottom stays open) and a
+  // third of it tall, and never higher than the lowest HUD card, ruler tag, gecko or standing creature
+  // above its corner. A corner without room for a real frond is left bare rather than squeezed.
+  const fernEls: ReactNode[] = [];
+  if (landmark === 'giants') {
+    const visW = vis.r - vis.l;
+    const visH = vis.b - vis.t;
+    const maxW = (desktop ? 0.2 : 0.26) * visW;
+    const blockers: PillRect[] = [...obstacles, ...rulerBoxes, ...placedRects, ...(geckoBox ? [geckoBox] : []), ...(flagRect ? [flagRect] : [])];
+    for (const side of ['l', 'r'] as const) {
+      const set = FERNS[side];
+      const x0 = side === 'l' ? vis.l : vis.r - maxW;
+      let ceil = vis.b - (desktop ? 0.34 : 0.26) * visH;
+      for (const o of blockers) if (o.x < x0 + maxW && o.x + o.w > x0) ceil = Math.max(ceil, o.y + o.h + 14 * sc);
+      const maxH = vis.b - ceil;
+      if (maxH < 70 * sc) continue;
+      // The clump's base sits just past the corner, so the frame edge crops it cleanly.
+      const k = Math.min(maxW / (set.box.w * 0.92), maxH / (set.box.h * 0.92));
+      const tx = side === 'l' ? vis.l - (set.box.x + 0.08 * set.box.w) * k : vis.r - (set.box.x + 0.92 * set.box.w) * k;
+      const ty = vis.b - (set.box.y + 0.92 * set.box.h) * k;
+      fernEls.push(
+        <g key={side} transform={`translate(${f1(tx)} ${f1(ty)}) scale(${k.toFixed(4)})`}>
+          <g className={reducedMotion ? undefined : 'ws-sway-flora'} style={reducedMotion ? undefined : { animationDuration: side === 'l' ? '7.4s' : '8.1s' }}>
+            <path d={set.back} fill={FERN_BACK} />
+            <path d={set.front} fill={FERN_FRONT} />
+          </g>
+        </g>,
+      );
+    }
+  }
+
   const fossilEls: ReactNode[] = [];
   for (const f of fossils ?? []) {
     if (!inEra(f.eraId)) continue;
@@ -1104,15 +1245,17 @@ export function WorldScene(props: WorldSceneProps) {
             </>
           )}
           {dustFade > 0 &&
-            [-1.1, -0.55, 0, 0.55, 1.1].map((a, j) => (
-              <circle
-                key={j}
-                cx={ix + a * 150 * sc * dust}
-                cy={iy - (30 + 70 * Math.cos(a)) * sc * dust}
-                r={(34 + 50 * dust) * sc * (1 - 0.25 * Math.abs(a))}
-                fill={dustCol}
-                opacity={0.55 * dustFade}
-              />
+            ([dustCol, DUST_MAUVE, DUST_OCHRE] as const).map((fill, layer) => (
+              // One opacity per tone layer, so overlapping puffs read as a single flat billow.
+              <g key={layer} fill={fill} opacity={(layer === 0 ? 0.62 : layer === 1 ? 0.7 : 0.78) * dustFade}>
+                {DUST_PUFFS.filter((d) => d[3] === layer).map(([dx, rise, r0, , delay], j) => {
+                  const q = easeOut(clamp01((dust - delay) / (1 - delay)));
+                  if (q <= 0) return null;
+                  // Rolls outward and up, the higher puffs curling a little farther out as they climb.
+                  const roll = 1 + 0.18 * (rise / 150) * q;
+                  return <circle key={j} cx={f1(ix + dx * roll * q * sc)} cy={f1(iy - (8 + rise * q) * sc)} r={f1(r0 * (0.35 + 0.65 * q) * sc)} />;
+                })}
+              </g>
             ))}
         </g>
       );
@@ -1431,6 +1574,9 @@ export function WorldScene(props: WorldSceneProps) {
 
             {flora.length > 0 && <g filter={`url(#origins-fore-${uid})`}>{flora}</g>}
           </g>
+
+          {/* Age of giants: the corner fern framing, frame-fixed in front of everything but the labels. */}
+          {fernEls.length > 0 && <g pointerEvents="none">{fernEls}</g>}
 
           {/* $TICKER pills: the creature IS the token. Above its art (below it when the top would clip
               into the HUD), and never a tap target, so a tap still lands on the creature. */}

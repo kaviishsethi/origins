@@ -10,6 +10,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { OffHoursAsset, OffHoursPoint, RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
 import { Attribution } from '../components/Attribution.tsx';
+import { ExternalLinkIcon } from '../ui/icons.tsx';
 import { fmtCompactUsd, fmtDateStr, fmtUsd } from '../world/terrain.ts';
 import { createRng } from '../world/atmosphere.ts';
 import { change24hPct, dexLabel, fmtCount, fmtHourUtc, fmtMultiple, fmtRate, fmtShare, fmtSignedPct, holderBands, inSentence } from './labData.ts';
@@ -494,9 +495,7 @@ function AssetCard({ s, hours }: { s: SolanaRwaAsset; hours: OffHoursAsset | und
         {s.topDex && <span className="lab-rwa-dex">Top DEX · {dexLabel(s.topDex)}</span>}
         <a href={`https://www.geckoterminal.com/solana/tokens/${s.mint}`} target="_blank" rel="noopener noreferrer">
           GeckoTerminal
-          <svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M5 3h6v6M11 3L3.5 10.5" />
-          </svg>
+          <ExternalLinkIcon />
         </a>
       </div>
     </div>
@@ -512,7 +511,7 @@ export function MintPane({ data }: { data: RwaBiomeData }) {
       {h.length >= 2 ? (
         <>
           <h2 className="lab-insp-title">
-            Tokenized gold {fmtCompactUsd(h[0].marketCapUsd)} → {fmtCompactUsd(h[h.length - 1].marketCapUsd)}
+            Tokenized gold {fmtCompactUsd(h[0].marketCapUsd)} to {fmtCompactUsd(h[h.length - 1].marketCapUsd)}
           </h2>
           <p className="lab-muted">
             90-day market cap, {fmtDateStr(h[0].date)} – {fmtDateStr(h[h.length - 1].date)} ·{' '}

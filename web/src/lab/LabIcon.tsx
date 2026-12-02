@@ -1,3 +1,5 @@
+import { ArrowIcon } from '../ui/icons.tsx';
+
 /** A 16 px line icon for the Lab's action pills; `d` is one stroked path on a 24-unit grid. */
 export function LabIcon({ d }: { d: string }) {
   return (
@@ -13,7 +15,6 @@ export const ICONS = {
   csv: 'M6 3h9l4 4v14H6zM9 13h7M9 17h7',
   json: 'M8 4c-2 0-2 2-2 4s-1 4-3 4c2 0 3 2 3 4s0 4 2 4M16 4c2 0 2 2 2 4s1 4 3 4c-2 0-3 2-3 4s0 4-2 4',
   dispatch: 'M4 5h16v14H4zM4 9h16M8 13h8M8 16h5',
-  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 } as const;
 
 const SUN_RAYS = 'M8 1.4V3M8 13v1.6M1.4 8H3M13 8h1.6M3.33 3.33l1.13 1.13M11.54 11.54l1.13 1.13M3.33 12.67l1.13-1.13M11.54 4.46l1.13-1.13';
@@ -39,17 +40,6 @@ export function SkyIcon({ day, x, y }: { day: boolean; x?: number; y?: number })
   );
 }
 
-/**
- * Drawn arrows for nav pills, CTAs and steppers. The Unicode arrows (U+2190, U+2192) and guillemets are not in Outfit, so typing them
- * fell back to a system font with its own weight and baseline; these inherit `currentColor` and sit on the text's centre line.
- */
-function Arrow({ d }: { d: string }) {
-  return (
-    <svg className="lab-arrow" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
-  );
-}
-
-export const ArrowLeftIcon = () => <Arrow d="M13 8H3M7.5 3.5 3 8l4.5 4.5" />;
-export const ArrowRightIcon = () => <Arrow d="M3 8h10M8.5 3.5 13 8l-4.5 4.5" />;
+/** The Lab's nav-pill, CTA and stepper arrows: the shared ArrowIcon, laid out as a flex item. */
+export const ArrowLeftIcon = () => <ArrowIcon dir="left" className="lab-arrow" />;
+export const ArrowRightIcon = () => <ArrowIcon className="lab-arrow" />;

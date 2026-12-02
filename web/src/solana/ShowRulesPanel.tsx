@@ -9,7 +9,7 @@ import { useEffect } from 'react';
 import { ERA_SLIDERS } from '../../../shared/eras.ts';
 import type { EraThresholds } from '../../../shared/types.ts';
 import { RULE_COLORS } from '../world/WorldScene.tsx';
-import { CloseIcon } from './ShortcutOverlay.tsx';
+import { CloseIcon } from '../ui/icons.tsx';
 
 export interface ShowRulesPanelProps {
   open: boolean;

@@ -18,6 +18,7 @@ import { useViewport } from '../hooks/useViewport.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
+import { ShortcutOverlay, isTypingTarget } from '../solana/ShortcutOverlay.tsx';
 import { biomeById, isBiomeId, type BiomeId } from './biomes.ts';
 import { BiomeWorldMap, mapAnchors, type Territory } from './BiomeWorldMap.tsx';
 import { DispatchPanel } from './DispatchPanel.tsx';
@@ -131,7 +132,23 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
     [go, openDispatch],
   );
 
-  const keysEnabled = !dispatchOpen && !leaving;
+  // "?" opens the Field Guide controls, on every layer. It stands down while a text field has focus or any
+  // Lab drawer (the Dispatch here, or a world's own Compare drawer) owns the keyboard.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+  useEffect(() => {
+    if (shortcutsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || document.querySelector('.lab-drawer')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [shortcutsOpen]);
+
+  const keysEnabled = !dispatchOpen && !leaving && !shortcutsOpen;
   const split = !desktop;
   const toMap = useCallback(() => go('map'), [go]);
   const motionStyle = (m: Motion | null): CSSProperties | undefined =>
@@ -190,6 +207,8 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
           </svg>
         </button>
       </header>
+
+      <ShortcutOverlay open={shortcutsOpen} onClose={closeShortcuts} />
 
       {dispatchOpen && (
         <LabDrawer title="Weekly Field Dispatch" onClose={closeDispatch}>

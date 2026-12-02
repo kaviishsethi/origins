@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import type { SampleWalletMeta, WalletLife } from '../../../shared/types.ts';
 import { ART, ArtSprite, type CreatureKey } from '../art/registry.ts';
 import { Attribution } from '../components/Attribution.tsx';
+import { ArrowIcon, CloseIcon, ExternalLinkIcon } from '../ui/icons.tsx';
 import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { formatBestTradeBig, formatWorstTradeBig, isCrater } from './stops.ts';
 
@@ -45,23 +46,6 @@ const ticker = (s: string) => `$${s.toUpperCase()}`;
 const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (n: number) => `${n < 0 ? '−' : '+'}${Math.abs(n) >= 10 ? Math.round(Math.abs(n)).toLocaleString('en-US') : Math.abs(n).toFixed(1)}%`;
 const signedUsd = (n: number) => (n >= 0 ? `+${fmtCompactUsd(n)}` : fmtCompactUsd(n));
-/** Inline 14px icons: Outfit has no close or arrow glyphs, and a system-font fallback forces a layout pass on first open. */
-const ICON = { width: 14, height: 14, viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
-const CloseIcon = () => (
-  <svg {...ICON}>
-    <path d="M3 3l8 8M11 3l-8 8" />
-  </svg>
-);
-const ExternalIcon = () => (
-  <svg {...ICON} className="ledger-icon-inline">
-    <path d="M5 3h6v6M11 3L3.5 10.5" />
-  </svg>
-);
-const ArrowIcon = () => (
-  <svg {...ICON} className="ledger-icon-inline">
-    <path d="M2.5 7h9M8 3.5L11.5 7 8 10.5" />
-  </svg>
-);
 const geckoTerminalUrl = (mint: string) => `https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(mint)}`;
 
 /**
@@ -208,7 +192,7 @@ function CompareCard({ a, b, aName, bName, onWalk }: { a: WalletLife; b: WalletL
       ))}
       <div className="ledger-compare-foot">
         <button type="button" className="origins-pill origins-pill-sm ledger-walk" onClick={onWalk}>
-          Walk this wallet <ArrowIcon />
+          Walk this wallet <ArrowIcon className="ledger-icon-inline" />
         </button>
       </div>
     </div>
@@ -400,7 +384,7 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
                           <>
                             {' · '}
                             <a href={geckoTerminalUrl(r.mint)} target="_blank" rel="noopener noreferrer">
-                              GeckoTerminal <ExternalIcon />
+                              GeckoTerminal <ExternalLinkIcon className="ledger-icon-inline" />
                             </a>
                           </>
                         )}

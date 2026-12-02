@@ -7,26 +7,7 @@
 
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-
-const STROKE = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
-
-/** A crisp 14px close X. */
-export function CloseIcon() {
-  return (
-    <svg {...STROKE} width="14" height="14" viewBox="0 0 14 14" strokeWidth="1.8">
-      <path d="M3 3l8 8M11 3l-8 8" />
-    </svg>
-  );
-}
-
-/** A crisp 13px arrow, pointing right by default. */
-export function ArrowIcon({ dir = 'right', className }: { dir?: 'left' | 'right'; className?: string }) {
-  return (
-    <svg {...STROKE} width="13" height="13" viewBox="0 0 13 13" strokeWidth="1.8" className={className ? `origins-arrow ${className}` : 'origins-arrow'}>
-      <path d={dir === 'right' ? 'M2 6.5h9M7.5 3l3.5 3.5L7.5 10' : 'M11 6.5H2M5.5 3L2 6.5 5.5 10'} />
-    </svg>
-  );
-}
+import { ArrowIcon, CloseIcon } from '../ui/icons.tsx';
 
 /** True when a key press belongs to a text field, not a page shortcut. */
 export function isTypingTarget(t: EventTarget | null): boolean {
@@ -70,11 +51,21 @@ const GROUPS: Array<{ title: string; rows: Row[] }> = [
         <>
           <LeftRight />
           <span className="shortcut-or">or</span>
-          <Key label="1 to 5">1–5</Key>
+          <Key>A</Key>
+          <Key>D</Key>
         </>,
         'Walk the gecko',
       ],
-      [<Key key="k">Esc</Key>, 'World map'],
+      [
+        <>
+          <Key label="1 to 5 in the Hatchery">1–5</Key>
+          <span className="shortcut-or">or</span>
+          <Key label="1 to 4 in First Cities">1–4</Key>
+        </>,
+        'Jump to a habitat or district',
+      ],
+      [<Key key="k">Esc</Key>, 'World Map, or close the drawer'],
+      [<Key key="k">?</Key>, 'These shortcuts'],
     ],
   },
   {

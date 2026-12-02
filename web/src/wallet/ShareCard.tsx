@@ -204,7 +204,7 @@ export function ShareCard({ life, world, compact = false }: ShareCardProps) {
         </div>
       </dl>
 
-      <p className="share-card-date">{fmtDateStr(life.hatchDate)} → today · <Attribution variant="footer" /></p>
+      <p className="share-card-date">{fmtDateStr(life.hatchDate)} to today · <Attribution variant="footer" /></p>
 
       <div className="share-card-actions">
         <button type="button" className="share-action share-action-x" onClick={shareOnX}>

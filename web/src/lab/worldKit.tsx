@@ -5,6 +5,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
 import { delay, type Tower } from './BiomeBackdrop.tsx';
+import { CloseIcon } from '../ui/icons.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -319,9 +320,7 @@ export function LabDrawer({ title, onClose, children }: { title: string; onClose
         <div className="lab-drawer-head">
           <p className="lab-kicker">{title}</p>
           <button type="button" className="origins-icon-btn" onClick={onClose} aria-label={`Close ${title}`}>
-            <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" />
-            </svg>
+            <CloseIcon />
           </button>
         </div>
         <div className="lab-drawer-body">{children}</div>

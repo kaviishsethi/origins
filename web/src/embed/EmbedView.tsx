@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import type { DexSurvivalReport, ExtinctionLabData, RwaBiomeData, WorldData } from '../../../shared/types.ts';
 import type { EraId } from '../../../shared/eras.ts';
 import { Attribution } from '../components/Attribution.tsx';
+import { ExternalLinkIcon } from '../ui/icons.tsx';
 import markUrl from '../art/gecko/mark.svg';
 import { useApi } from '../lab/useExtinctionLab.ts';
 import { SurvivalBars } from '../lab/HatcheryWorld.tsx';
@@ -36,7 +37,7 @@ export function EmbedView() {
   if (path === '/embed/rwa') return <RwaEmbed />;
   if (era) return <EraEmbed id={era} />;
   return (
-    <EmbedFrame open={{ href: '/', label: 'Open Origins ↗' }}>
+    <EmbedFrame open={{ href: '/', label: 'Open Origins' }}>
       <p className="embed-state">This embed does not exist. Try /embed/extinction-lab, /embed/rwa or /embed/era/asteroid.</p>
     </EmbedFrame>
   );
@@ -54,6 +55,7 @@ function EmbedFrame({ children, open, accent, className }: { children: ReactNode
         <Attribution variant="footer" />
         <a className="embed-open" href={open.href} target="_blank" rel="noopener noreferrer">
           {open.label}
+          <ExternalLinkIcon className="lab-arrow" />
         </a>
       </footer>
     </div>
@@ -79,7 +81,7 @@ function Loading({ text, error, retry }: { text: string; error: string | null; r
 
 function LabEmbed({ dex }: { dex: DexSurvivalReport['dexId'] | null }) {
   const { data, error, retry } = useApi<ExtinctionLabData>('/api/extinction-lab', REFRESH_MS);
-  const open = { href: '/lab', label: 'Open full Extinction Lab ↗' };
+  const open = { href: '/lab', label: 'Open full Extinction Lab' };
   if (!data) {
     return (
       <EmbedFrame open={open}>
@@ -191,7 +193,7 @@ function DexDetail({ lab, d }: { lab: ExtinctionLabData; d: DexSurvivalReport })
 
 function RwaEmbed() {
   const { data, error, retry } = useApi<RwaBiomeData>('/api/rwa', REFRESH_MS);
-  const open = { href: '/lab?biome=rwa', label: 'Open RWA Biome ↗' };
+  const open = { href: '/lab?biome=rwa', label: 'Open RWA Biome' };
   if (!data) {
     return (
       <EmbedFrame open={open} accent="#7a92ff">
@@ -245,7 +247,7 @@ function RwaEmbed() {
 
 function EraEmbed({ id }: { id: string }) {
   const { data, error, retry } = useApi<WorldData>('/api/world', REFRESH_MS);
-  const open = { href: '/', label: 'Explore on Origins ↗' };
+  const open = { href: '/', label: 'Explore on Origins' };
   if (!data) {
     return (
       <EmbedFrame open={open}>

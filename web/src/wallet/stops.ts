@@ -490,7 +490,7 @@ export function buildWalletStops(life: WalletLife, world: WorldData, opts: { des
   const cycleSpan = firstEra
     ? firstEra === lastEra
       ? ERA_CRYPTO_META[firstEra.eraId].shortLabel
-      : `${ERA_CRYPTO_META[firstEra.eraId].shortLabel} → ${ERA_CRYPTO_META[lastEra.eraId].shortLabel}`
+      : `${ERA_CRYPTO_META[firstEra.eraId].shortLabel} to ${ERA_CRYPTO_META[lastEra.eraId].shortLabel}`
     : '';
   const sectorPct = Math.round(primaryHabitat.sharePct);
   const personaDef = PERSONAS.find((p) => p.id === life.persona.primary.id);

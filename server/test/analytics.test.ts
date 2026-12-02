@@ -18,7 +18,9 @@ import {
 import type { DailyPoint, DetectedEra, EraThresholds } from '../../shared/types.ts';
 import { PERSONA_THRESHOLDS, scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
-import { pickBestWorst, tradeStory } from '../src/wallet.ts';
+import { pickBestWorst, tradeStory, withSampleLabel } from '../src/wallet.ts';
+import { SAMPLE_WALLETS } from '../src/samples.ts';
+import type { WalletLife } from '../../shared/types.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -483,4 +485,13 @@ test('ERA_THRESHOLDS: the shipped asteroid threshold matches the real SOL drawdo
   assert.equal(FOSSIL.belowHigh, 0.95);
   assert.equal(FOSSIL.minLiquidityUsd, 1_000);
   assert.equal(FOSSIL.minVolume24hUsd, 1_000);
+});
+
+test('withSampleLabel: a curated sample wallet carries its picker name; any other wallet stays unnamed', () => {
+  for (const sample of SAMPLE_WALLETS) {
+    assert.equal(withSampleLabel({ address: sample.address } as WalletLife).label, sample.label);
+  }
+  const stranger = { address: '11111111111111111111111111111111' } as WalletLife;
+  assert.equal(withSampleLabel(stranger), stranger);
+  assert.equal(withSampleLabel(stranger).label, undefined);
 });

@@ -144,7 +144,7 @@ export function buildShareCardSvg(life: WalletLife, world: WorldData, shareLine:
   ${stat('Fossils', String(life.graveyard.totalBuried), 310, 1066)}
   ${stat('Best', best, 770, 1066)}
 
-  <text x="540" y="1230" text-anchor="middle" fill="#a9a6c0" font-size="22" font-weight="500">${esc(fmtDateStr(life.hatchDate))} → today</text>
+  <text x="540" y="1230" text-anchor="middle" fill="#a9a6c0" font-size="22" font-weight="500">${esc(fmtDateStr(life.hatchDate))} to today</text>
   <text x="540" y="1268" text-anchor="middle" fill="#a9a6c0" font-size="22" font-weight="500">${esc(COINGECKO_FOOTER)}</text>
   <text x="540" y="1306" text-anchor="middle" fill="#f2f0fa" font-size="20" font-weight="500" opacity=".82">Origins: Solana, A Natural History</text>
 </svg>`;

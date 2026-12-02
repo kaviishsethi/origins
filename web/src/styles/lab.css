@@ -2591,6 +2591,9 @@
 }
 .embed-open {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--embed-accent);
   font-weight: 700;
   text-decoration: none;
