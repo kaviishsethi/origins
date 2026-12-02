@@ -182,6 +182,8 @@ const FLINCH_RADIUS_PX = 560;
 const IMPACT_LEAD_PX = 300;
 /** The ATH flag stands this far ahead of the gecko (scene px × sc), so the pole clears its head. */
 const FLAG_LEAD_PX = 158;
+/** The ATH flag's art bounds (pole at x=0, foot at y=0), from art/props/flag.svg's viewBox. */
+const FLAG_BOUNDS = { left: -8, right: 120, top: -190, bottom: 4 } as const;
 /** The rigged gecko's bounds in rig units (tail → snout, crest → toes) when facing right. */
 const GECKO_BOUNDS = { left: -118, right: 88, top: -122, bottom: 8 } as const;
 /** The living push-in's peak scale and its transform-origin (origins.css .origins-scene-cam). */
@@ -565,7 +567,13 @@ export function WorldScene(props: WorldSceneProps) {
     return best?.ts ?? null;
   }, [eras]);
   const flagX = (ts: number) => xAtTs(ts) + FLAG_LEAD_PX * sc;
-  const flagBox = (ts: number): PillRect => ({ x: flagX(ts) - 30 * sc, y: yAtTs(tsAtX(flagX(ts))) - 190 * sc, w: 110 * sc, h: 190 * sc });
+  // The planted flag's real bounds (pole + cloth, from flag.svg's viewBox) × the scale it is drawn at.
+  const flagScale = desktop ? 1.1 : 1.3;
+  const flagBox = (ts: number): PillRect => {
+    const fx = flagX(ts);
+    const fy = yAtTs(tsAtX(fx));
+    return { x: fx + FLAG_BOUNDS.left * flagScale, y: fy + FLAG_BOUNDS.top * flagScale, w: (FLAG_BOUNDS.right - FLAG_BOUNDS.left) * flagScale, h: (FLAG_BOUNDS.bottom - FLAG_BOUNDS.top) * flagScale };
+  };
 
   // ---- clouds: 0.05× parallax plus a slow CSS drift; the pattern repeats every 6 cells ---------
   const CLOUD_CELL = 520 * sc;
@@ -812,6 +820,8 @@ export function WorldScene(props: WorldSceneProps) {
     const pw = pillWidth(label, fs, fs * (8 / 12));
     // Inside the visible frame (a phone's cropped sides, the push-in), never clipped at the edge.
     const px = safeR - pw;
+    // A tag that would sit on the gecko is dropped: the hero is never labelled over.
+    if (geckoBox !== null && overlaps({ x: px, y: y - ph / 2, w: pw, h: ph }, geckoBox, 4 * sc)) continue;
     rulerBoxes.push({ x: px, y: y - ph / 2, w: pw, h: ph });
     rulerLines.push(
       <line key={p} x1={0} x2={f1(px - 8 * sc)} y1={f1(y)} y2={f1(y)} stroke="#fff" opacity="0.11" strokeWidth={1.5 * sc} strokeDasharray="4 8" />,
@@ -837,6 +847,8 @@ export function WorldScene(props: WorldSceneProps) {
     );
   }
   const hitsRuler = (r: PillRect, pad: number) => rulerBoxes.some((o) => overlaps(r, o, pad));
+  // The planted ATH flag (pole + cloth): a hard obstacle for the cast and their pills alike.
+  const flagRect = flagTs !== null ? flagBox(flagTs) : null;
 
   // Craters (live or cooled) of this chapter: no ground creature stands in one.
   const craterZones: Array<[number, number]> = [];
@@ -877,7 +889,7 @@ export function WorldScene(props: WorldSceneProps) {
       hitsHud(r) ||
       hitsRuler(r, 6 * sc) ||
       (geckoBox !== null && overlaps(r, geckoBox, (mid ? 40 : 0) * sc)) ||
-      (mid && flagTs !== null && overlaps(r, flagBox(flagTs), 20 * sc)) ||
+      (flagRect !== null && overlaps(r, flagRect, (mid ? 20 : 6) * sc)) ||
       (!mid && craterZones.some(([l, rr]) => r.x < rr && r.x + r.w > l));
     let at = layout(x0);
     let hidden = blocked(at.r);
@@ -966,7 +978,7 @@ export function WorldScene(props: WorldSceneProps) {
       const pop = live ? spring(seg(summitP, 0.25, 0.62)) : 1;
       flags.push(
         <g key={`fl-${m.ts}`} transform={`translate(${f1(fx)} ${f1(fy)})`}>
-          <g transform={`translate(0 ${f1((1 - Math.min(1, pop)) * -70 * sc)}) scale(${(Math.max(0.001, pop) * (desktop ? 1.1 : 1.3)).toFixed(3)})`}>
+          <g transform={`translate(0 ${f1((1 - Math.min(1, pop)) * -70 * sc)}) scale(${(Math.max(0.001, pop) * flagScale).toFixed(3)})`}>
             {/* The cloth waves on a skewY about the pole, so the pole itself never moves. */}
             <g className={reducedMotion ? undefined : 'ac-flag-wave'}>
               <ArtSprite name="flag" shadow={34} />
@@ -1170,6 +1182,7 @@ export function WorldScene(props: WorldSceneProps) {
       const r = { x, y, w: pw, h: pillH };
       if (geckoBox && overlaps(r, geckoBox, 4 * sc)) continue;
       if (hitsHud(r) || hitsRuler(r, 6 * sc)) continue;
+      if (flagRect && overlaps(r, flagRect, 6 * sc)) continue;
       if (placedPills.some((p) => overlaps(r, p, 6 * sc))) continue;
       spot = r;
       break;
@@ -1383,9 +1396,6 @@ export function WorldScene(props: WorldSceneProps) {
               </g>
             )}
 
-            {/* The ruler's tags sit above the fog at full strength, so they stay legible on white. */}
-            {rulerTags.length > 0 && <g pointerEvents="none">{rulerTags}</g>}
-
             {summitGlow > 0 && (
               <circle cx={gx} cy={gy - 60 * sc} r={340 * sc} fill="url(#origins-sun)" opacity={summitGlow} pointerEvents="none" />
             )}
@@ -1459,6 +1469,14 @@ export function WorldScene(props: WorldSceneProps) {
           )}
 
           <rect width={W} height={H} fill="url(#origins-vig)" pointerEvents="none" />
+
+          {/* The ruler's tags sit above the fog, the foreground props and the vignette at full
+              strength (riding the summit crane with the ground), so they stay legible on white. */}
+          {rulerTags.length > 0 && (
+            <g pointerEvents="none" className={reducedMotion ? undefined : 'ws-crane'} style={{ transform: `translateY(${f1(crane)}px)` }}>
+              {rulerTags}
+            </g>
+          )}
           {flashEl}
         </svg>
 

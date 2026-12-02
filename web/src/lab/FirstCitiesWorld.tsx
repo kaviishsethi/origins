@@ -19,7 +19,7 @@ import { ATMOSPHERE_DEFS, createRng, filmFinish } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE } from '../world/palettes.ts';
 import { fmtCompactUsd } from '../world/terrain.ts';
 import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { ICONS, LabIcon } from './LabIcon.tsx';
+import { ICONS, LabIcon, SkyIcon } from './LabIcon.tsx';
 import { fmtCount, fmtShare, rwaHeadline } from './labData.ts';
 import { ClockPane, MintPane, PlazaPane, SCALE_NAME, VaultPane } from './RwaBiome.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
@@ -181,7 +181,8 @@ export function FirstCitiesWorld({
               {district.id === 'clock' && (
                 <>
                   <button type="button" className={`lab-sky-btn${day ? ' is-day' : ''}`} aria-pressed={day} onClick={() => { setHour(null); setManualDay((v) => !v); }}>
-                    {day ? '☀ NYSE open · Wall Street daytime' : '☾ NYSE closed · Solana still trading'}
+                    <SkyIcon day={day} />
+                    {day ? 'NYSE open · Wall Street daytime' : 'NYSE closed · Solana still trading'}
                   </button>
                   <ClockPane assets={data.offHours} tickerId={ticker} onTicker={setTickerId} onHour={setHour} />
                 </>
@@ -482,8 +483,9 @@ function ClockTower({ x, y, k, day, ts, onSky, compact }: { x: number; y: number
     const a = ((deg - 90) * Math.PI) / 180;
     return `M${f1(x)},${f1(fy)} L${f1(x + Math.cos(a) * len)},${f1(fy + Math.sin(a) * len)}`;
   };
-  const label = day ? '☀ NYSE open' : '☾ NYSE closed';
-  const bw = 112;
+  const label = day ? 'NYSE open' : 'NYSE closed';
+  // Icon and label sit left-aligned behind a fixed 12 px inset; the pill hugs each label's width.
+  const bw = day ? 104 : 116;
   return (
     <g>
       <path d={`M${f1(x - tw * 0.38)},${f1(top)} L${f1(x)},${f1(top - 54 * k)} L${f1(x + tw * 0.38)},${f1(top)}Z`} fill="#3a4cb4" />
@@ -510,7 +512,8 @@ function ClockTower({ x, y, k, day, ts, onSky, compact }: { x: number; y: number
         transform={compact ? `translate(${f1(x + tw / 2 + bw / 2 + 8)} ${f1(fy)})` : `translate(${f1(x)} ${f1(fy + r + 22)})`}
       >
         <rect x={-bw / 2} y={-14} width={bw} height={28} rx={14} />
-        <text x={0} y={4.5} textAnchor="middle">
+        <SkyIcon day={day} x={-bw / 2 + 12} y={-7} />
+        <text x={-bw / 2 + 32} y={4.5}>
           {label}
         </text>
       </g>

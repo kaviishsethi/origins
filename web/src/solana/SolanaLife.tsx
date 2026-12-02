@@ -346,7 +346,7 @@ function impactShot(n: number, desktop: boolean): Shot {
  * copy; if the stop also plants the ATH flag, the gecko stays nearer centre so the flag keeps in frame.
  * A tablet keeps the default framing (its horizon already clears the copy).
  */
-const GIANTS_SHOT = { desktopFrac: 0.5, phoneFrac: 0.68, phoneFlagFrac: 0.5, phoneBoost: 0.9, phoneHorizon: 90 } as const;
+const GIANTS_SHOT = { desktopFrac: 0.5, phoneFrac: 0.59, phoneFlagFrac: 0.5, phoneBoost: 0.9, phoneHorizon: 90 } as const;
 /** Phone framing: ~13% tighter, except the hatch close-up, which is already as tight as it goes. */
 const spanFor = (days: number, desktop: boolean) => (desktop || days <= SET_PIECE_SPAN.hatch ? days : Math.round(days * 0.87));
 
@@ -1330,23 +1330,24 @@ const nb = (s: string) => s.replace(/ /g, '\u00A0').replace(/-/g, '\u2011').repl
 const DOT = ' ·\u00A0';
 
 /**
- * "03 / 11 · Asteroid · 2022 Crash · 7 Nov 2022" as two semantic spans, the chapter and its date, so a
- * phone sets the date on its own clean second line (its leading dot hidden in CSS) instead of
- * stranding "· 7 NOV 2021" at the start of a wrap. The year is dropped when the market name says it.
+ * The stop kicker as two deliberate lines at every width: the chapter ("05 / 11 · Age of giants") and
+ * its market and date ("2021 Cycle peak ($259) · 7 Nov 2021"). Line 2's groups are unbreakable flex
+ * items, each dot bound to the end of the group before it, so a narrow wrap never opens with "·".
+ * The year is dropped when the market name says it.
  */
 function stopKicker(m: Milestone, index: number, count: number): ReactNode {
   const market = ERA_CRYPTO_META[m.era.id].marketName;
   const years = m.when.match(/\d{4}/g) ?? [];
   const redundant = /^\d{4}(–\d{4})?$/.test(m.when) && years.every((y) => market.includes(y));
+  const sub = redundant ? [market] : [market, m.when];
   return (
     <>
-      <span className="kicker-chapter">{[`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}`, nb(m.era.earthEra), nb(market)].join(DOT)}</span>
-      {!redundant && (
-        <span className="kicker-date">
-          <span className="kicker-dot">{DOT}</span>
-          {nb(m.when)}
-        </span>
-      )}
+      <span className="kicker-top">{`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}${DOT}${nb(m.era.earthEra)}`}</span>
+      <span className="kicker-sub">
+        {sub.map((g, i) => (
+          <span key={i}>{i < sub.length - 1 ? `${nb(g)}\u00A0·` : nb(g)}</span>
+        ))}
+      </span>
     </>
   );
 }
