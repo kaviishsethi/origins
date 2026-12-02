@@ -1171,31 +1171,59 @@ textarea {
 }
 .origins-switch {
   display: inline-flex;
-  padding: 3px;
+}
+/* The "← All Worlds · <world>" portal pill (components/ModeSwitch.tsx). */
+.origins-switch .origins-worlds-back {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px 0 13px;
   border-radius: 999px;
-  background: var(--glass-bg);
   border: 1px solid var(--glass-brd);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(var(--glass-blur));
   backdrop-filter: blur(var(--glass-blur));
-}
-.origins-switch button {
-  appearance: none;
-  border: 0;
-  cursor: pointer;
-  font: 600 13px/1 var(--font);
   color: var(--paper);
-  background: transparent;
-  border-radius: 999px;
-  padding: 9px 14px;
-  min-height: 34px;
+  font: 700 13px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
-.origins-switch button:hover {
-  background: rgba(255, 255, 255, 0.08);
+.origins-worlds-back svg {
+  flex: none;
+  transition: transform 0.2s ease;
 }
-.origins-switch .origins-switch-on {
-  background: var(--ivory);
-  color: var(--ink);
-  cursor: default;
+.origins-worlds-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(244, 241, 234, 0.28);
+}
+.origins-worlds-here {
+  font-weight: 500;
+  color: rgba(244, 241, 234, 0.78);
+}
+.origins-switch .origins-worlds-back:hover {
+  background: rgba(244, 241, 234, 0.12);
+  border-color: rgba(244, 241, 234, 0.5);
+  color: var(--ivory);
+}
+.origins-worlds-back:hover svg {
+  transform: translateX(-2px);
+}
+.origins-worlds-back:hover .origins-worlds-here {
+  color: var(--ivory);
+}
+.origins-switch .origins-worlds-back:focus-visible {
+  outline: 2px solid var(--ivory);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .origins-worlds-back,
+  .origins-worlds-back svg {
+    transition: none;
+  }
 }
 .origins-sound {
   display: inline-grid;
@@ -2913,10 +2941,10 @@ textarea {
   text-wrap: balance;
   text-shadow: 0 1px 6px rgba(10, 5, 32, 0.6);
 }
-/* Three-way view switch (components/ModeSwitch.tsx): phone top bars use short labels. */
-.origins-switch-compact button {
-  padding: 8px 10px;
-  min-height: 32px;
+/* The worlds pill on phone top bars: short labels, the touch target stays 40px. */
+.origins-switch-compact .origins-worlds-back {
+  gap: 7px;
+  padding: 0 12px 0 10px;
   font-size: 12px;
 }
 .origins-mobile-actions .origins-switch,
@@ -2963,10 +2991,9 @@ textarea {
   .origins-mobile-attribution {
     font-size: 14px;
   }
-  .origins-switch-compact button {
+  .origins-switch-compact .origins-worlds-back {
     font-size: 14px;
-    min-height: 38px;
-    padding: 9px 14px;
+    padding: 0 16px 0 13px;
   }
 }
 
@@ -2987,9 +3014,8 @@ textarea {
   .origins-brand-name {
     font-size: 16px;
   }
-  .origins-switch button {
-    padding: 7px 10px;
-    min-height: 30px;
+  .origins-switch .origins-worlds-back {
+    padding: 0 12px 0 10px;
     font-size: 12px;
   }
   .origins-topbar .origins-icon-btn {
