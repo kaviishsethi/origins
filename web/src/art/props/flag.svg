@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -190 128 194">
-<title>Summit flag (Solana gradient)</title>
-<defs><linearGradient id="gg-solg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="#14f195"/></linearGradient></defs>
+<title>Summit flag (flat amber with a cream stripe)</title>
+<defs><linearGradient id="gg-solg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#f4b942"/><stop offset="1" stop-color="#f4b942"/></linearGradient></defs>
 <path d="M0,0 L0,-180" stroke="#4a2a18" stroke-width="7" stroke-linecap="round"/>
 <path d="M2,0 L2,-178" stroke="#7a4a2a" stroke-width="2" stroke-linecap="round"/>
 <circle cx="0" cy="-182" r="6" fill="#ffd23a"/>
 <path d="M3,-176 C30,-164 56,-186 116,-166 L116,-118 C58,-138 30,-116 3,-128Z" fill="url(#gg-solg)"/>
+<path d="M3,-156 C30,-144 56,-166 116,-146 L116,-136 C56,-156 30,-134 3,-146Z" fill="#f4f1ea"/>
 <path d="M60,-174 C80,-174 96,-170 116,-166 L116,-118 C98,-124 80,-128 60,-128Z" fill="#15122a" opacity=".14"/>
-<path d="M6,-170 C30,-160 50,-176 100,-166" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".55"/>
 </svg>

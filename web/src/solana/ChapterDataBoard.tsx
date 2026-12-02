@@ -1,23 +1,23 @@
-// Origins ChapterDataBoard — the data behind one stop of Solana's life, opened over the world.
+// Origins ChapterDataBoard — the data behind one stop of Solana's life, on one screen over the world.
 //
-// It leads with the stop's takeaway (the chapter's usage conclusion under its news headline), then
-// four KPI cards (SOL price, average and peak daily spot volume, market-cap shift), a price line over
-// daily spot-volume bars for the chapter with the news marked on it, and the chapter's events, tokens
-// and (for the 2025 and today chapters) live onchain usage. Every number comes from the live
-// CoinGecko series the world is drawn from; the catalyst copy carries names and dates only.
+// Top to bottom: a one-row bar (the stop's date and news title, its place in the walk, View world and
+// the steppers), one short conclusion drawn from the chapter's numbers, a hairline strip of four stats,
+// the SOL price over a switchable second series (spot volume, onchain DEX volume or DeFi TVL) with a
+// hover readout in its header, then two news lines beside the chapter's tokens and the credits.
+// Prices and spot volume are CoinGecko's; TVL and DEX volume are DeFiLlama's.
 //
-// A modal: Tab stays inside it, Escape or D returns to the world, arrows step stops.
+// A modal: Tab stays inside it, Escape or D returns to the world, arrows step stops. On desktop it is
+// sized to the viewport and never scrolls; under 760px wide it stacks and scrolls.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { DailyPoint, DetectedEra, EcosystemCreature, EraUsageMetrics, ExtinctionLabData, RwaBiomeData, WorldData } from '../../../shared/types.ts';
+import type { DailyPoint, DetectedEra, EraUsageMetrics, WorldData } from '../../../shared/types.ts';
 import { fmtCompactUsd, fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
-import { formatTicker, type ChapterCatalyst } from '../world/cryptoMeta.ts';
+import { formatTicker, type CatalystId, type ChapterCatalyst } from '../world/cryptoMeta.ts';
 import { ArrowIcon } from '../ui/icons.tsx';
 import { Attribution } from '../components/Attribution.tsx';
 import { exportEraFieldNotesPng } from '../export/mediaCards.ts';
 import { saveLabel, useSave } from '../lab/share.ts';
-import { useApi } from '../lab/useExtinctionLab.ts';
 
 /** A dated note drawn on the chart ('YYYY-MM-DD'). */
 export interface ChartMark {
@@ -31,8 +31,8 @@ export interface ChapterDataBoardProps {
   era: DetectedEra;
   usage: EraUsageMetrics | undefined;
   catalyst: ChapterCatalyst;
-  /** The chapter's plain title ("2022 Terra & FTX Crash"). */
-  chapterTitle: string;
+  /** The stop's date ("9 Nov 2022") or year range ("2022–2023"). */
+  when: string;
   index: number;
   count: number;
   /** The stop's own SOL price; NaN before the first market. */
@@ -43,22 +43,68 @@ export interface ChapterDataBoardProps {
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onFieldNotes: () => void;
   onExplore: (biome: 'launchpads' | 'rwa') => void;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const pad2 = (n: number) => String(n).padStart(2, '0');
-const signedUsd = (v: number) => (v > 0 ? `+${fmtCompactUsd(v)}` : fmtCompactUsd(v));
-/** 4,012,345 → '4.0M'; 233,410 → '233K'. */
-function fmtCount(n: number): string {
-  const a = Math.abs(n);
-  if (a >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (a >= 1e4) return `${Math.round(n / 1e3)}K`;
-  if (a >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-  return String(Math.round(n));
-}
 const tone = (v: number) => (v > 0 ? 'is-up' : v < 0 ? 'is-down' : '');
+const wholePct = (v: number) => `${Math.round(Math.abs(v)).toLocaleString('en-US')}%`;
+
+// --- Series ------------------------------------------------------------------------------------------
+
+/** The chart's second series: CoinGecko spot volume, or DeFiLlama's Solana DEX volume or DeFi TVL. */
+type ChartSeries = 'spot' | 'dex' | 'tvl';
+
+const SERIES_TAB: Record<ChartSeries, string> = { spot: 'Spot Vol', dex: 'Onchain DEX Vol', tvl: 'DeFi TVL' };
+const SERIES_NAME: Record<ChartSeries, string> = { spot: 'Spot vol', dex: 'DEX vol', tvl: 'DeFi TVL' };
+
+/** Chapters whose story is onchain: the DEX-volume spike of the $TRUMP launch and today, the TVL collapse of 2022. */
+const DEX_FIRST: ReadonlySet<CatalystId> = new Set<CatalystId>(['trump', 'today']);
+const TVL_FIRST: ReadonlySet<CatalystId> = new Set<CatalystId>(['ftx', 'terra', 'crash']);
+
+const seriesValue = (d: DailyPoint, s: ChartSeries): number => (s === 'spot' ? d.volume : s === 'dex' ? (d.dexVolumeUsd ?? 0) : (d.tvlUsd ?? 0));
+
+/** The series the chapter's days carry: spot always, DEX volume from Sep 2022, TVL from Mar 2021. */
+function availableSeries(daily: DailyPoint[]): ChartSeries[] {
+  const out: ChartSeries[] = ['spot'];
+  if (daily.some((d) => (d.dexVolumeUsd ?? 0) > 0)) out.push('dex');
+  if (daily.some((d) => (d.tvlUsd ?? 0) > 0)) out.push('tvl');
+  return out;
+}
+
+/** The onchain metric a chapter leads with: its story's own (above) when measured, else DEX volume, else TVL. */
+function onchainFocus(id: CatalystId, u: EraUsageMetrics | undefined): 'dex' | 'tvl' | null {
+  const dex = (u?.peakDailyDexVolumeUsd ?? 0) > 0;
+  const tvl = (u?.endDefiTvlUsd ?? 0) > 0;
+  if (DEX_FIRST.has(id) && dex) return 'dex';
+  if (TVL_FIRST.has(id) && tvl) return 'tvl';
+  return dex ? 'dex' : tvl ? 'tvl' : null;
+}
+
+/** TVL from the chapter's higher of start and peak to its end ($10.4B → $211M), when DeFiLlama covers it. */
+function tvlFall(u: EraUsageMetrics): { from: number; to: number } | null {
+  if (!u.endDefiTvlUsd || u.startDefiTvlUsd === undefined) return null;
+  return { from: Math.max(u.startDefiTvlUsd, u.peakDefiTvlUsd ?? 0), to: u.endDefiTvlUsd };
+}
+
+/** One short sentence drawn only from the chapter's numbers (≤ 14 words); the news lede before any market. */
+function conclude(p: ChapterDataBoardProps, recordDex: number): string {
+  const u = p.usage;
+  if (!u || p.era.startIndex < 0 || u.avgDailyVolumeUsd <= 0) return p.catalyst.lede;
+  const focus = onchainFocus(p.catalyst.id, u);
+  const move = p.move ? `SOL ${p.move.pct < 0 ? 'fell' : 'rose'} ${wholePct(p.move.pct)}` : 'SOL traded';
+  const fall = tvlFall(u);
+  if (focus === 'tvl' && fall && fall.to < fall.from * 0.9) {
+    return `${move} and Solana DeFi TVL collapsed ${fmtCompactUsd(fall.from)} to ${fmtCompactUsd(fall.to)}.`;
+  }
+  if (focus === 'dex' && u.peakDailyDexVolumeUsd && u.peakDailyDexVolumeDate) {
+    const record = recordDex > 0 && u.peakDailyDexVolumeUsd >= recordDex;
+    return `Solana DEXs traded ${fmtCompactUsd(u.peakDailyDexVolumeUsd)} on ${fmtDateStr(u.peakDailyDexVolumeDate)}${record ? ', a record day' : ''}.`;
+  }
+  return `${move} on ${fmtCompactUsd(u.avgDailyVolumeUsd)}/day of spot volume.`;
+}
+
+// --- The board ---------------------------------------------------------------------------------------
 
 export function ChapterDataBoard(p: ChapterDataBoardProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -90,6 +136,8 @@ export function ChapterDataBoard(p: ChapterDataBoardProps) {
     };
   }, [open, onClose, onPrev, onNext]);
 
+  const recordDex = useMemo(() => p.world.daily.reduce((m, d) => Math.max(m, d.dexVolumeUsd ?? 0), 0), [p.world.daily]);
+
   if (!open) return null;
 
   const contain = (e: ReactKeyboardEvent) => {
@@ -109,9 +157,8 @@ export function ChapterDataBoard(p: ChapterDataBoardProps) {
     }
   };
 
-  const { era, usage, catalyst } = p;
+  const { era, catalyst } = p;
   const premarket = era.startIndex < 0;
-  const headline = usage?.conclusion || catalyst.lede;
 
   return createPortal(
     <div className="board-scrim" role="presentation" onClick={onClose}>
@@ -121,140 +168,133 @@ export function ChapterDataBoard(p: ChapterDataBoardProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="board-title"
+        aria-describedby="board-where"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={contain}
       >
         <header className="board-top">
-          <span className="board-stop-pill">
-            {pad2(p.index + 1)} / {pad2(p.count)} · {catalyst.title}
-          </span>
-          <div className="board-top-actions">
-            <button type="button" className="origins-pill origins-pill-sm board-world-btn" onClick={onClose} title="Back to the world (Esc)">
-              <ArrowIcon dir="left" /> View world
-            </button>
-            <span className="board-steppers" role="group" aria-label="Step stops">
-              <button type="button" className="origins-pill origins-pill-sm" onClick={onPrev} disabled={p.index <= 0} aria-label="Previous stop">
-                <ArrowIcon dir="left" /> Prev
-              </button>
-              <button type="button" className="origins-pill origins-pill-sm" onClick={onNext} disabled={p.index >= p.count - 1} aria-label="Next stop">
-                Next <ArrowIcon />
-              </button>
+          <p id="board-where" className="board-where">
+            <span className="board-where-name">
+              {/\b\d{4}\b/.test(catalyst.title) ? catalyst.title : `${p.when} · ${catalyst.title}`}
             </span>
+            <span className="board-where-count">
+              {p.index + 1} / {p.count}
+            </span>
+          </p>
+          <div className="board-top-actions">
+            <button type="button" className="board-btn" onClick={onClose} title="Back to the world (Esc)">
+              View world
+            </button>
+            <button type="button" className="board-btn board-btn-icon" onClick={onPrev} disabled={p.index <= 0} aria-label="Previous stop">
+              <ArrowIcon dir="left" />
+            </button>
+            <button type="button" className="board-btn board-btn-icon" onClick={onNext} disabled={p.index >= p.count - 1} aria-label="Next stop">
+              <ArrowIcon />
+            </button>
           </div>
         </header>
 
-        <section className="board-banner">
-          <p className="board-kicker">
-            {p.chapterTitle} · <span className="board-nowrap">{fmtDateStr(era.startDate)}</span> to <span className="board-nowrap">{fmtDateStr(era.endDate)}</span>
-          </p>
-          <h2 id="board-title" className="board-headline">
-            {headline}
-          </h2>
-          {headline !== catalyst.lede && <p className="board-dek">{catalyst.lede}</p>}
-        </section>
+        <h2 id="board-title" className="board-headline">
+          {conclude(p, recordDex)}
+        </h2>
 
-        <Kpis {...p} premarket={premarket} />
+        <Stats {...p} premarket={premarket} />
 
         {premarket ? (
           <p className="board-empty">No market yet: SOL first trades on {fmtDateStr(p.world.daily[0]?.date ?? '')}. The chart starts with the next stop.</p>
         ) : (
-          <DualChart daily={p.world.daily.slice(era.startIndex, era.endIndex + 1)} marks={p.marks} peakDate={usage?.peakVolumeDate ?? ''} />
+          <DualChart key={`${era.startDate}-${catalyst.id}`} daily={p.world.daily.slice(era.startIndex, era.endIndex + 1)} marks={p.marks} catalystId={catalyst.id} />
         )}
 
-        <div className="board-grid">
-          <section className="board-col" aria-labelledby="board-events">
-            <h3 id="board-events" className="board-h3">
-              Key events &amp; why they mattered
-            </h3>
-            <ul className="board-events">
-              {catalyst.bullets.map((b) => (
-                <li key={b}>{b}</li>
-              ))}
-            </ul>
-          </section>
-          <section className="board-col" aria-labelledby="board-eco">
-            <h3 id="board-eco" className="board-h3">
-              Ecosystem &amp; usage proof
-            </h3>
-            <ChapterTokens world={p.world} era={era} usage={usage} />
-            {catalyst.liveProof && <LiveProof onExplore={p.onExplore} />}
-          </section>
-        </div>
-
-        <BoardFooter era={era} world={p.world} onFieldNotes={p.onFieldNotes} />
+        <BoardBottom {...p} />
       </div>
     </div>,
     document.body,
   );
 }
 
-function Kpis(p: ChapterDataBoardProps & { premarket: boolean }) {
+// --- Stat strip: four typographic columns on hairlines ------------------------------------------------
+
+type Stat = { label: string; value: string; sub?: string; subTone?: string };
+
+/** The third column: the chapter's onchain story (DeFiLlama) when covered, else its peak spot-volume day. */
+function onchainStat(id: CatalystId, u: EraUsageMetrics): Stat {
+  const focus = onchainFocus(id, u);
+  const fall = tvlFall(u);
+  if (focus === 'tvl' && fall && u.endDefiTvlUsd) {
+    const pct = fall.from > 0 ? ((fall.to - fall.from) / fall.from) * 100 : 0;
+    return { label: 'DeFi TVL', value: fmtCompactUsd(u.endDefiTvlUsd), sub: `from ${fmtCompactUsd(fall.from)} · ${fmtPct(Math.round(pct))}`, subTone: tone(pct) };
+  }
+  if (focus === 'dex' && u.peakDailyDexVolumeUsd) {
+    return { label: 'Peak DEX Vol', value: fmtCompactUsd(u.peakDailyDexVolumeUsd), sub: u.peakDailyDexVolumeDate ? fmtDateStr(u.peakDailyDexVolumeDate) : undefined };
+  }
+  return { label: 'Peak Vol', value: fmtCompactUsd(u.peakDailyVolumeUsd), sub: u.peakVolumeDate ? fmtDateStr(u.peakVolumeDate) : undefined };
+}
+
+function Stats(p: ChapterDataBoardProps & { premarket: boolean }) {
   const u = p.usage;
-  const volChange = u?.volumeChangeVsPrevPct ?? null;
-  const cards: Array<{ label: string; value: string; chip?: { text: string; cls: string }; sub?: string }> = p.premarket || !u
-    ? [
-        { label: 'SOL price', value: '—', sub: 'No market yet' },
-        { label: 'Avg daily spot volume', value: '—', sub: 'No trading yet' },
-        { label: 'Peak daily volume', value: '—', sub: 'No trading yet' },
-        { label: 'Market cap shift', value: '—', sub: 'No market cap yet' },
-      ]
-    : [
-        {
-          label: 'SOL price',
-          value: fmtUsd(p.price),
-          chip: p.move ? { text: `${fmtPct(p.move.pct)} ${p.move.label}`, cls: tone(p.move.pct) } : undefined,
-        },
-        {
-          label: 'Avg daily spot volume',
-          value: `${fmtCompactUsd(u.avgDailyVolumeUsd)}/day`,
-          chip: volChange === null ? undefined : { text: `${fmtPct(volChange)} vs prior chapter`, cls: tone(volChange) },
-          sub: volChange === null ? 'First trading chapter' : undefined,
-        },
-        { label: 'Peak daily volume', value: fmtCompactUsd(u.peakDailyVolumeUsd), sub: u.peakVolumeDate ? `on ${fmtDateStr(u.peakVolumeDate)}` : undefined },
-        {
-          label: 'Market cap shift',
-          value: `${fmtCompactUsd(u.startMarketCapUsd)} to ${fmtCompactUsd(u.endMarketCapUsd)}`,
-          chip: { text: signedUsd(u.marketCapDeltaUsd), cls: tone(u.marketCapDeltaUsd) },
-          sub: `${u.avgTurnoverPct.toLocaleString('en-US', { maximumFractionDigits: 1 })}% avg daily turnover`,
-        },
-      ];
+  const stats: Stat[] =
+    p.premarket || !u
+      ? [
+          { label: 'SOL Price', value: '—', sub: 'No market yet' },
+          { label: 'Spot Vol / Day', value: '—' },
+          { label: 'Peak Vol', value: '—' },
+          { label: 'Market Cap', value: '—' },
+        ]
+      : [
+          { label: 'SOL Price', value: fmtUsd(p.price), sub: p.move ? `${fmtPct(p.move.pct)} ${p.move.label}` : undefined, subTone: p.move ? tone(p.move.pct) : undefined },
+          { label: 'Spot Vol / Day', value: fmtCompactUsd(u.avgDailyVolumeUsd), sub: 'chapter average' },
+          onchainStat(p.catalyst.id, u),
+          {
+            label: 'Market Cap',
+            value: fmtCompactUsd(u.endMarketCapUsd),
+            sub: `from ${fmtCompactUsd(u.startMarketCapUsd)}`,
+          },
+        ];
   return (
-    <dl className="board-kpis">
-      {cards.map((c) => (
-        <div className="board-kpi" key={c.label}>
-          <dt>{c.label}</dt>
-          <dd className="board-kpi-value">{c.value}</dd>
-          {c.chip && <dd className={`board-chip ${c.chip.cls}`}>{c.chip.text}</dd>}
-          {c.sub && <dd className="board-kpi-sub">{c.sub}</dd>}
+    <dl className="board-stats">
+      {stats.map((s) => (
+        <div className="board-stat" key={s.label}>
+          <dt>{s.label}</dt>
+          <dd className="board-stat-value">{s.value}</dd>
+          {s.sub && <dd className={`board-stat-sub ${s.subTone ?? ''}`}>{s.sub}</dd>}
         </div>
       ))}
     </dl>
   );
 }
 
-// --- The chart: SOL price over daily spot volume ---------------------------------------------------
+// --- The chart: SOL price over spot volume, onchain DEX volume or DeFi TVL ----------------------------
 
-const CH = { top: 46, right: 58, bottom: 26, left: 10 } as const;
+const CH = { top: 26, right: 56, bottom: 22, left: 4 } as const;
 
-function useWidth(): [number, (el: HTMLDivElement | null) => void] {
-  const [w, setW] = useState(0);
+/** The element's content box, kept current by a ResizeObserver. */
+function useSize(): [{ w: number; h: number }, (el: HTMLDivElement | null) => void] {
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const ro = useRef<ResizeObserver | null>(null);
   const ref = useCallback((el: HTMLDivElement | null) => {
     ro.current?.disconnect();
     if (!el) return;
-    setW(el.clientWidth);
-    ro.current = new ResizeObserver(() => setW(el.clientWidth));
+    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    ro.current = new ResizeObserver(read);
     ro.current.observe(el);
   }, []);
-  return [w, ref];
+  return [size, ref];
 }
 
-function DualChart({ daily, marks, peakDate }: { daily: DailyPoint[]; marks: ChartMark[]; peakDate: string }) {
-  const [W, wrapRef] = useWidth();
-  const H = W < 520 ? 220 : 270;
+function DualChart({ daily, marks, catalystId }: { daily: DailyPoint[]; marks: ChartMark[]; catalystId: CatalystId }) {
+  const [{ w: W, h: boxH }, wrapRef] = useSize();
+  const H = Math.max(160, boxH);
   const [cursor, setCursor] = useState<number | null>(null);
   const n = daily.length;
+  const options = useMemo(() => availableSeries(daily), [daily]);
+  const [picked, setPicked] = useState<ChartSeries>(() => {
+    const want: ChartSeries = DEX_FIRST.has(catalystId) ? 'dex' : TVL_FIRST.has(catalystId) ? 'tvl' : 'spot';
+    return options.includes(want) ? want : 'spot';
+  });
+  const series: ChartSeries = options.includes(picked) ? picked : 'spot';
 
   const geo = useMemo(() => {
     if (n === 0 || W === 0) return null;
@@ -265,23 +305,32 @@ function DualChart({ daily, marks, peakDate }: { daily: DailyPoint[]; marks: Cha
     const f = (v: number) => (log ? Math.log(v) : v);
     const plotW = W - CH.left - CH.right;
     const plotH = H - CH.top - CH.bottom;
-    const priceH = plotH * 0.72;
+    const priceH = plotH * 0.68;
     const x = (i: number) => CH.left + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
     const y = (v: number) => CH.top + (hi === lo ? priceH / 2 : (1 - (f(v) - f(lo)) / (f(hi) - f(lo))) * priceH);
-    const vMax = Math.max(1, ...daily.map((d) => d.volume || 0));
-    const volTop = CH.top + plotH * 0.42;
-    const volH = CH.top + plotH - volTop;
+    const vMax = Math.max(1, ...daily.map((d) => seriesValue(d, series)));
+    const volTop = CH.top + plotH * 0.4;
+    const bottom = CH.top + plotH;
+    const volH = bottom - volTop;
     const barW = Math.max(1, plotW / n - (plotW / n > 3 ? 1 : 0));
     const line = daily.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(Math.max(d.price, lo)).toFixed(1)}`).join('');
+    // TVL is a level, not a flow: an area over the covered days (DeFiLlama starts on 2021-03-17).
+    let area = '';
+    if (series === 'tvl') {
+      const pts = daily.map((d, i) => [i, d.tvlUsd ?? 0] as const).filter(([, v]) => v > 0);
+      if (pts.length) {
+        const top = pts.map(([i, v]) => `L${x(i).toFixed(1)},${(bottom - (v / vMax) * volH).toFixed(1)}`).join('');
+        area = `M${x(pts[0][0]).toFixed(1)},${bottom.toFixed(1)}${top}L${x(pts[pts.length - 1][0]).toFixed(1)},${bottom.toFixed(1)}Z`;
+      }
+    }
     const ticks = log ? [lo, Math.sqrt(lo * hi), hi] : [lo, (lo + hi) / 2, hi];
-    return { x, y, line, vMax, volTop, volH, barW, ticks, plotW, bottom: CH.top + plotH };
-  }, [daily, n, W, H]);
+    return { x, y, line, vMax, volH, barW, ticks, plotW, bottom, area, log };
+  }, [daily, n, W, H, series]);
 
-  const idxOfDate = (date: string) => daily.findIndex((d) => d.date >= date);
   const placed = useMemo(() => {
     if (!geo) return [];
     const inRange = marks
-      .map((m) => ({ ...m, i: idxOfDate(m.date) }))
+      .map((m) => ({ ...m, i: daily.findIndex((d) => d.date >= m.date) }))
       .filter((m) => m.i >= 0 && m.date <= daily[n - 1].date)
       .sort((a, b) => a.i - b.i);
     // Two notes within ~110px of each other stack on two rows.
@@ -293,14 +342,24 @@ function DualChart({ daily, marks, peakDate }: { daily: DailyPoint[]; marks: Cha
       lastX = x;
       return { ...m, x, row };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo, marks, daily, n]);
 
   if (n === 0) return null;
-  const peakIdx = peakDate ? daily.findIndex((d) => d.date === peakDate) : -1;
+  // The series' own peak day carries its value (the $38.6B DEX day, the TVL top).
+  let peakIdx = -1;
+  if (series !== 'spot') {
+    let best = 0;
+    daily.forEach((d, i) => {
+      const v = seriesValue(d, series);
+      if (v > best) {
+        best = v;
+        peakIdx = i;
+      }
+    });
+  }
+  const peak = peakIdx >= 0 ? daily[peakIdx] : null;
 
   const onMove = (e: ReactPointerEvent<SVGRectElement>) => {
-    if (!geo) return;
     const r = e.currentTarget.getBoundingClientRect();
     const t = (e.clientX - r.left) / Math.max(1, r.width);
     setCursor(Math.round(Math.min(1, Math.max(0, t)) * (n - 1)));
@@ -317,32 +376,51 @@ function DualChart({ daily, marks, peakDate }: { daily: DailyPoint[]; marks: Cha
       return Math.min(n - 1, Math.max(0, cur + (e.key === 'ArrowLeft' ? -step : step)));
     });
   };
-  const c = cursor !== null ? daily[cursor] : null;
+  // The header readout shows the hovered day, else the last day of the chapter.
+  const shown = daily[cursor ?? n - 1];
+  const sv = seriesValue(shown, series);
   const cx = geo && cursor !== null ? geo.x(cursor) : 0;
+  const peakX = geo && peak ? geo.x(peakIdx) : 0;
+  const peakY = geo && peak ? geo.bottom - (seriesValue(peak, series) / geo.vMax) * geo.volH : 0;
 
   return (
     <figure className="board-chart-wrap">
-      <figcaption className="board-chart-legend">
-        <span className="board-legend-price">SOL price{geo && geo.ticks[2] / geo.ticks[0] > 6 ? ' (log scale)' : ''}</span>
-        <span className="board-legend-vol">Daily spot volume</span>
+      <figcaption className="board-chart-head">
+        {options.length > 1 ? (
+          <span className="board-series" role="radiogroup" aria-label="Chart series">
+            {options.map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={series === s} className={series === s ? 'is-on' : undefined} onClick={() => setPicked(s)}>
+                {SERIES_TAB[s]}
+              </button>
+            ))}
+          </span>
+        ) : (
+          <span className="board-series-one">{SERIES_TAB.spot}</span>
+        )}
+        <span className="board-readout" aria-live="off">
+          <span>{fmtDateStr(shown.date)}</span>
+          <span>
+            <i className="board-key-price" aria-hidden />
+            SOL <b>{fmtUsd(shown.price)}</b>
+            {geo?.log ? <small> log</small> : null}
+          </span>
+          <span>
+            <i className={`board-key-${series}`} aria-hidden />
+            {SERIES_NAME[series]} <b>{sv > 0 ? fmtCompactUsd(sv) : '—'}</b>
+          </span>
+        </span>
       </figcaption>
       <div
         ref={wrapRef}
         className="board-chart"
         tabIndex={0}
         role="img"
-        aria-label={`SOL price and daily spot volume from ${fmtDateStr(daily[0].date)} to ${fmtDateStr(daily[n - 1].date)}. Use the arrow keys to read each day.`}
+        aria-label={`SOL price and ${SERIES_NAME[series].toLowerCase()} from ${fmtDateStr(daily[0].date)} to ${fmtDateStr(daily[n - 1].date)}. Use the arrow keys to read each day.`}
         onKeyDown={onKey}
         onBlur={() => setCursor(null)}
       >
         {geo && (
           <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
-            <defs>
-              <linearGradient id="board-line" x1="0" x2="1" y1="0" y2="0">
-                <stop offset="0" stopColor="#c39bff" />
-                <stop offset="1" stopColor="#5ff5c0" />
-              </linearGradient>
-            </defs>
             {geo.ticks.map((t, k) => (
               <g key={k}>
                 <line x1={CH.left} x2={CH.left + geo.plotW} y1={geo.y(t)} y2={geo.y(t)} className="board-grid-line" />
@@ -351,41 +429,50 @@ function DualChart({ daily, marks, peakDate }: { daily: DailyPoint[]; marks: Cha
                 </text>
               </g>
             ))}
-            {daily.map((d, i) =>
-              d.volume > 0 ? (
-                <rect
-                  key={d.date}
-                  x={geo.x(i) - geo.barW / 2}
-                  y={geo.bottom - (d.volume / geo.vMax) * geo.volH}
-                  width={geo.barW}
-                  height={(d.volume / geo.vMax) * geo.volH}
-                  className={i === peakIdx ? 'board-bar is-peak' : 'board-bar'}
-                />
-              ) : null,
+            {series === 'tvl' ? (
+              <path d={geo.area} className="board-tvl" />
+            ) : (
+              daily.map((d, i) => {
+                const v = seriesValue(d, series);
+                return v > 0 ? (
+                  <rect
+                    key={d.date}
+                    x={geo.x(i) - geo.barW / 2}
+                    y={geo.bottom - (v / geo.vMax) * geo.volH}
+                    width={geo.barW}
+                    height={(v / geo.vMax) * geo.volH}
+                    className={`board-bar is-${series}${i === peakIdx ? ' is-peak' : ''}`}
+                  />
+                ) : null;
+              })
             )}
-            <path d={geo.line} className="board-price" stroke="url(#board-line)" />
+            <path d={geo.line} className="board-price" />
             {placed.map((m) => (
               <g key={`${m.date}-${m.label}`} className="board-mark">
-                <line x1={m.x} x2={m.x} y1={CH.top - 18 + m.row * 18} y2={geo.bottom} />
-                <text
-                  x={m.x}
-                  y={CH.top - 24 + m.row * 18}
-                  textAnchor={m.x < 80 ? 'start' : m.x > W - CH.right - 40 ? 'end' : 'middle'}
-                >
+                <line x1={m.x} x2={m.x} y1={CH.top - 10 + m.row * 14} y2={geo.bottom} />
+                <text x={m.x} y={CH.top - 14 + m.row * 14} textAnchor={m.x < 80 ? 'start' : m.x > W - CH.right - 40 ? 'end' : 'middle'}>
                   {m.label}
                 </text>
               </g>
             ))}
-            <text x={CH.left} y={H - 8} className="board-axis">
+            {peak && (
+              <g className={`board-peak is-${series}`}>
+                <circle cx={peakX} cy={peakY} r={3.5} />
+                <text x={peakX} y={peakY - 8} textAnchor={peakX < 70 ? 'start' : peakX > W - CH.right - 50 ? 'end' : 'middle'}>
+                  {fmtCompactUsd(seriesValue(peak, series))}
+                </text>
+              </g>
+            )}
+            <text x={CH.left} y={H - 5} className="board-axis">
               {fmtDateStr(daily[0].date)}
             </text>
-            <text x={CH.left + geo.plotW} y={H - 8} textAnchor="end" className="board-axis">
+            <text x={CH.left + geo.plotW} y={H - 5} textAnchor="end" className="board-axis">
               {fmtDateStr(daily[n - 1].date)}
             </text>
-            {c && (
+            {cursor !== null && (
               <g className="board-cross">
                 <line x1={cx} x2={cx} y1={CH.top - 4} y2={geo.bottom} />
-                <circle cx={cx} cy={geo.y(Math.max(c.price, geo.ticks[0]))} r={4.5} />
+                <circle cx={cx} cy={geo.y(Math.max(shown.price, geo.ticks[0]))} r={4} />
               </g>
             )}
             <rect
@@ -400,154 +487,79 @@ function DualChart({ daily, marks, peakDate }: { daily: DailyPoint[]; marks: Cha
             />
           </svg>
         )}
-        {c && geo && (
-          <div className="board-tip" style={{ left: Math.min(Math.max(cx, 84), W - 84) }} aria-hidden>
-            <strong>{fmtDateStr(c.date)}</strong>
-            <span>
-              SOL <b>{fmtUsd(c.price)}</b>
-            </span>
-            <span>
-              Spot volume <b>{fmtCompactUsd(c.volume)}</b>
-            </span>
-            <span>
-              Market cap <b>{fmtCompactUsd(c.marketCap)}</b>
-            </span>
-          </div>
-        )}
       </div>
     </figure>
   );
 }
 
-// --- Ecosystem: tokens born in the chapter, and live usage -----------------------------------------
+// --- Bottom strip: two news lines, the chapter's tokens, credits and Save PNG --------------------------
 
-function ChapterTokens({ world, era, usage }: { world: WorldData; era: DetectedEra; usage: EraUsageMetrics | undefined }) {
-  const [picked, setPicked] = useState<string | null>(null);
+function BoardBottom(p: ChapterDataBoardProps) {
+  const save = useSave();
+  const { world, era, catalyst } = p;
   const born = useMemo(
     () =>
       world.creatures
         .filter((c) => c.bornDate && c.bornDate >= era.startDate && c.bornDate <= era.endDate)
         .sort((a, b) => b.marketCapUsd - a.marketCapUsd)
-        .slice(0, 6),
+        .slice(0, 5),
     [world.creatures, era.startDate, era.endDate],
   );
-  const sel: EcosystemCreature | undefined = born.find((c) => c.id === picked);
-  const total = usage?.tokensBorn ?? born.length;
-  const alive = usage?.tokensAliveToday ?? born.filter((c) => !c.isFossil).length;
-
-  if (born.length === 0) return <p className="board-muted">No tracked ecosystem token was first priced in this chapter.</p>;
   return (
-    <>
-      <p className="board-muted">
-        {total} tracked {total === 1 ? 'token' : 'tokens'} born here · {alive} still {alive === 1 ? 'trades' : 'trade'} today
-      </p>
-      <ul className="board-tokens">
-        {born.map((c) => (
-          <li key={c.id}>
-            <button
-              type="button"
-              className={`board-token${picked === c.id ? ' is-on' : ''}${c.isFossil ? ' is-fossil' : ''}`}
-              aria-expanded={picked === c.id}
-              onClick={() => setPicked((id) => (id === c.id ? null : c.id))}
-            >
-              <span className="board-token-sym">{formatTicker(c.symbol.toUpperCase())}</span>
-              <span className="board-token-cap">{c.isFossil ? 'fossil' : fmtCompactUsd(c.marketCapUsd)}</span>
-            </button>
-          </li>
+    <footer className="board-bottom">
+      <ul className="board-news">
+        {catalyst.bullets.slice(0, 2).map((b) => (
+          <li key={b}>{b}</li>
         ))}
       </ul>
-      {sel && (
-        <dl className="board-token-detail" aria-live="polite">
-          <div>
-            <dt>{sel.name}</dt>
-            <dd>
-              {fmtUsd(sel.priceUsd, 4)} · <span className={tone(sel.priceChange24hPct)}>{fmtPct(sel.priceChange24hPct)} 24h</span>
-            </dd>
-          </div>
-          <div>
-            <dt>Market cap</dt>
-            <dd>{fmtCompactUsd(sel.marketCapUsd)}</dd>
-          </div>
-          <div>
-            <dt>From its ATH</dt>
-            <dd>{fmtPct(sel.athChangePct)}</dd>
-          </div>
-          <div>
-            <dt>First priced</dt>
-            <dd>{fmtDateStr(sel.bornDate ?? '')}</dd>
-          </div>
-        </dl>
-      )}
-    </>
-  );
-}
-
-/** Live onchain usage today: swaps across the tracked DEXs and the most-held tokenized stock. */
-function LiveProof({ onExplore }: { onExplore: (biome: 'launchpads' | 'rwa') => void }) {
-  const lab = useApi<ExtinctionLabData>('/api/extinction-lab');
-  const rwa = useApi<RwaBiomeData>('/api/rwa');
-  const measured = lab.data?.dexes.filter((d) => d.usage24h) ?? [];
-  const swaps = measured.reduce((s, d) => s + (d.usage24h?.swaps24h ?? 0), 0);
-  const stock = [...(rwa.data?.solanaAssets ?? [])]
-    .filter((a) => a.kind === 'xstock' && a.holdersCount)
-    .sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))[0];
-
-  return (
-    <div className="board-proof" aria-label="Live onchain usage">
-      <p className="board-proof-title">
-        <span className="board-live-dot" aria-hidden /> Live onchain usage
-      </p>
-      <div className="board-proof-row">
-        <p className="board-proof-stat">
-          {lab.loading ? (
-            <span className="board-muted">Loading DEX activity…</span>
-          ) : swaps > 0 ? (
+      <div className="board-side">
+        {born.length > 0 && (
+          <ul className="board-tokens" aria-label="Tokens first priced in this chapter">
+            {born.map((c) =>
+              c.isFossil ? (
+                <li key={c.id}>
+                  <span className="board-token is-fossil" title={`${c.name}: no longer trades`}>
+                    {formatTicker(c.symbol.toUpperCase())}
+                  </span>
+                </li>
+              ) : (
+                <li key={c.id}>
+                  <a
+                    className="board-token"
+                    href={`https://www.coingecko.com/en/coins/${encodeURIComponent(c.id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`${c.name} · ${fmtCompactUsd(c.marketCapUsd)} market cap on CoinGecko`}
+                  >
+                    {formatTicker(c.symbol.toUpperCase())}
+                  </a>
+                </li>
+              ),
+            )}
+          </ul>
+        )}
+        <p className="board-credit">
+          <Attribution variant="footer" /> ·{' '}
+          <a href="https://defillama.com/chain/solana" target="_blank" rel="noopener noreferrer">
+            DeFiLlama
+          </a>
+          {catalyst.liveProof && (
             <>
-              <b>{fmtCount(swaps)}+</b> swaps in 24h across {measured.length} Solana DEXs
+              {' · '}
+              <button type="button" className="board-link" onClick={() => p.onExplore('launchpads')}>
+                DEXs today
+              </button>
+              {' · '}
+              <button type="button" className="board-link" onClick={() => p.onExplore('rwa')}>
+                RWAs today
+              </button>
             </>
-          ) : (
-            <span className="board-muted">DEX activity is unavailable right now.</span>
           )}
+          <button type="button" className="board-btn board-save" onClick={() => save.run(() => exportEraFieldNotesPng(era, world))} disabled={save.state === 'busy'}>
+            {saveLabel(save.state)}
+          </button>
         </p>
-        <button type="button" className="origins-pill origins-pill-sm" onClick={() => onExplore('launchpads')}>
-          Explore DEXs <ArrowIcon />
-        </button>
       </div>
-      <div className="board-proof-row">
-        <p className="board-proof-stat">
-          {rwa.loading ? (
-            <span className="board-muted">Loading tokenized stocks…</span>
-          ) : stock ? (
-            <>
-              <b>{fmtCount(stock.holdersCount ?? 0)}+</b> {formatTicker(stock.symbol)} holders trading 24/7
-            </>
-          ) : (
-            <span className="board-muted">Tokenized-stock data is unavailable right now.</span>
-          )}
-        </p>
-        <button type="button" className="origins-pill origins-pill-sm" onClick={() => onExplore('rwa')}>
-          Explore RWAs <ArrowIcon />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function BoardFooter({ era, world, onFieldNotes }: { era: DetectedEra; world: WorldData; onFieldNotes: () => void }) {
-  const save = useSave();
-  return (
-    <footer className="board-foot">
-      <span className="board-foot-credit">
-        <Attribution variant="footer" />
-      </span>
-      <span className="board-foot-actions">
-        <button type="button" className="origins-pill origins-pill-sm" onClick={() => save.run(() => exportEraFieldNotesPng(era, world))} disabled={save.state === 'busy'}>
-          {saveLabel(save.state)}
-        </button>
-        <button type="button" className="origins-pill origins-pill-sm" onClick={onFieldNotes}>
-          Field notes
-        </button>
-      </span>
     </footer>
   );
 }

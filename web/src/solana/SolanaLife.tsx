@@ -53,7 +53,7 @@ import { sound } from '../anim/index.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
-import { ERA_CRYPTO_META, catalystFor, type ChapterCatalyst } from '../world/cryptoMeta.ts';
+import { ERA_CRYPTO_META, catalystFor, type CatalystId, type ChapterCatalyst } from '../world/cryptoMeta.ts';
 import { PALETTES } from '../world/palettes.ts';
 import { ART } from '../art/registry.ts';
 
@@ -536,7 +536,7 @@ function buildMilestones(
 // --- The camera: glide between stops, then hold -------------------------------------------------
 
 /** The Data Board opens this long after the camera arrives, so the world and its set piece read first. */
-const BOARD_AUTO_OPEN_MS = 850;
+const BOARD_AUTO_OPEN_MS = 700;
 
 /** Play film pacing per stop (glide included): a set piece (hatch, impact, ATH) gets room to finish and breathe. */
 const FILM_DWELL_MS = { stop: 5400, setPiece: 6400 } as const;
@@ -1021,10 +1021,10 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
 
   // ---- navigation: scroll snap (desktop), keys, stepper, taps (portrait) -----------------------
   const trackRef = useRef<HTMLDivElement>(null);
-  // ---- the Chapter Data Board: opens itself ~850ms after the camera arrives at a stop it was stepped
-  // to, unless the viewer chose the world (View world / Escape), the film is playing, or the intro runs.
+  // ---- the Chapter Data Board: opens itself ~700ms after the camera arrives at every stop it was
+  // stepped to, except while the film plays or the intro runs. View world / Escape closes only the
+  // current stop's board; the next stop opens its own.
   const [boardOpen, setBoardOpen] = useState(false);
-  const [autoBoardPaused, setAutoBoardPaused] = useState(false);
   /** Set by every step (wheel, keys, stepper, film, deep link); spent when the board opens itself. */
   const boardArmRef = useRef(false);
   const goTo = useCallback(
@@ -1080,7 +1080,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   useEffect(() => {
     if (fieldNotesOpen || rulesOn || inspecting || showIntro || shortcutsOpen || boardOpen) setPlaying(false);
   }, [fieldNotesOpen, rulesOn, inspecting, showIntro, shortcutsOpen, boardOpen]);
-  const boardBlocked = showIntro || playing || autoBoardPaused || fieldNotesOpen || rulesOn || shortcutsOpen || inspecting !== null;
+  const boardBlocked = showIntro || playing || fieldNotesOpen || rulesOn || shortcutsOpen || inspecting !== null;
   useEffect(() => {
     if (!arrived || boardBlocked || !boardArmRef.current) return;
     const id = window.setTimeout(() => {
@@ -1089,16 +1089,15 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     }, BOARD_AUTO_OPEN_MS);
     return () => window.clearTimeout(id);
   }, [arrived, stop.key, boardBlocked]);
-  /** View world (or Escape): back to the illustrated world, and it stays there until asked again. */
+  /** View world (or Escape): back to this stop's world; the next stop still opens its own board. */
   const closeBoard = useCallback(() => {
+    boardArmRef.current = false;
     setBoardOpen(false);
-    setAutoBoardPaused(true);
   }, []);
-  /** Open Data Board (button, D or Enter): pauses the film and turns auto-open back on. */
+  /** The dock's Data pill, D or Enter: reopen the current stop's board (pauses the film). */
   const openBoard = useCallback(() => {
     boardArmRef.current = false;
     setPlaying(false);
-    setAutoBoardPaused(false);
     setBoardOpen(true);
   }, []);
   const onScroll = () => {
@@ -1303,6 +1302,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       playMs={dwellMs}
       playKey={index}
       onPlay={togglePlay}
+      onData={openBoard}
       compact={!desktop}
     />
   );
@@ -1328,7 +1328,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       era={stop.era}
       usage={usageByEra.get(stop.era)}
       catalyst={stop.catalyst}
-      chapterTitle={ERA_CRYPTO_META[stop.era.id].marketName}
+      when={stop.when}
       index={index}
       count={count}
       price={boardPrice}
@@ -1337,21 +1337,9 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       onClose={closeBoard}
       onPrev={() => userGo(index - 1)}
       onNext={() => userGo(index + 1)}
-      onFieldNotes={() => {
-        setBoardOpen(false);
-        setFieldNotesOpen(true);
-      }}
       onExplore={exploreLab}
     />
   );
-  const boardPill =
-    autoBoardPaused && !boardOpen && !showIntro ? (
-      <button type="button" className="origins-pill board-open-pill" onClick={openBoard} title="Open Data Board (D)">
-        <Icon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-        Open Data Board
-      </button>
-    ) : null;
-  const cardUsage = usageByEra.get(card.era);
 
   return (
     <div className="origins-app">
@@ -1385,12 +1373,9 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
                 ) : null
               }
               onWallet={onSwitchWallet}
-              usage={cardUsage}
-              onOpenBoard={openBoard}
             />
             <StoryStepper index={index} count={count} label={stop.name} names={names} onGo={userGo} />
             {actions}
-            {boardPill}
           </div>
           <div className="story-track" style={{ height: `${(count - 1) * 100}dvh` }}>
             {milestones.map((m, i) => (
@@ -1429,9 +1414,6 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             actionsRef={headActionsRef}
             eraRef={eraPillRef}
             actions={actions}
-            usage={cardUsage}
-            onOpenBoard={openBoard}
-            boardPill={boardPill}
           />
         </div>
       )}
@@ -1503,31 +1485,6 @@ const nb = (s: string) => s.replace(/ /g, '\u00A0').replace(/-/g, '\u2011').repl
 /** " · " bound to the group after it: a wrap may only fall before the dot, never strand it at a line end. */
 const DOT = ' ·\u00A0';
 
-/**
- * The stop kicker as two deliberate lines at every width: the chapter ("05 / 11 · Age of giants") and
- * its market and date ("2021 Cycle peak ($259) · 7 Nov 2021"). Both lines' groups are unbreakable flex
- * items, each dot bound to the end of the group before it, so a narrow wrap never opens with "·".
- * The year is dropped when the market name says it.
- */
-function stopKicker(m: Milestone, index: number, count: number): ReactNode {
-  const market = ERA_CRYPTO_META[m.era.id].marketName;
-  const years = m.when.match(/\d{4}/g) ?? [];
-  const redundant = /^\d{4}(–\d{4})?$/.test(m.when) && years.every((y) => market.includes(y));
-  const sub = redundant ? [market] : [market, m.when];
-  return (
-    <>
-      <span className="kicker-top">
-        <span className="kicker-title">{`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}\u00A0·\u00A0${m.catalyst.title}`}</span>
-      </span>
-      <span className="kicker-sub">
-        {sub.map((g, i) => (
-          <span key={i}>{i < sub.length - 1 ? `${nb(g)}\u00A0·` : nb(g)}</span>
-        ))}
-      </span>
-    </>
-  );
-}
-
 /** The corner HUD's meta line with every group unbreakable: "day 1,234 · 2 Dec 2026 · SOL $142.10". */
 const hudMeta = (day: number, date: string, price: number) =>
   [nb(`day ${day.toLocaleString('en-US')}`), nb(date), nb(`SOL ${Number.isFinite(price) ? fmtUsd(price) : '—'}`)].join(DOT);
@@ -1583,43 +1540,6 @@ function CornerHud({
   );
 }
 
-/** Up to three scannable usage facts for a chapter ("Avg vol $1.4B/day", "Vol −62% vs prior", "MCap −$58B"). */
-function usagePills(u: EraUsageMetrics | undefined, max: number): string[] {
-  if (!u || u.avgDailyVolumeUsd <= 0) return [];
-  const pills = [`Avg vol ${fmtCompactUsd(u.avgDailyVolumeUsd)}/day`];
-  if (u.volumeChangeVsPrevPct !== null) pills.push(`Vol ${fmtPct(Math.round(u.volumeChangeVsPrevPct))} vs prior`);
-  pills.push(`MCap ${u.marketCapDeltaUsd > 0 ? '+' : ''}${fmtCompactUsd(u.marketCapDeltaUsd)}`);
-  return pills.slice(0, max);
-}
-
-function UsagePills({ usage, max }: { usage: EraUsageMetrics | undefined; max: number }) {
-  const pills = usagePills(usage, max);
-  if (pills.length === 0) return null;
-  return (
-    <ul className="story-usage" aria-label="Chapter usage">
-      {pills.map((t) => (
-        <li key={t}>{t}</li>
-      ))}
-    </ul>
-  );
-}
-
-function OpenBoardButton({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      className="origins-pill story-board-btn"
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen();
-      }}
-      title="Open Data Board (D)"
-    >
-      Open Data Board <ArrowIcon />
-    </button>
-  );
-}
-
 function StoryCard({
   m,
   index,
@@ -1627,8 +1547,6 @@ function StoryCard({
   hint,
   onWallet,
   cardRef,
-  usage,
-  onOpenBoard,
 }: {
   m: Milestone;
   index: number;
@@ -1636,24 +1554,23 @@ function StoryCard({
   hint: ReactNode;
   onWallet: () => void;
   cardRef: (el: HTMLElement | null) => void;
-  usage: EraUsageMetrics | undefined;
-  onOpenBoard: () => void;
 }) {
+  // Whisper-clean: the stop's title, its one big stat, one short sentence. The numbers live on the Data Board.
   return (
     <section ref={cardRef} className="story-card" aria-live="polite" aria-label={`Stop ${index + 1} of ${count}: ${m.catalyst.title}`}>
-      <p className="story-card-kicker">{stopKicker(m, index, count)}</p>
-      <h2 className="story-card-big">{m.big}</h2>
+      <h2 className="story-card-title">
+        {m.catalyst.title} {!/\b\d{4}\b/.test(m.catalyst.title) && <span>{m.when}</span>}
+      </h2>
+      <p className="story-card-big">{m.big}</p>
       <p className="story-card-label">{m.label}</p>
-      <p className="story-card-body">{m.body}</p>
-      <UsagePills usage={usage} max={3} />
-      <div className="story-card-ctas">
-        <OpenBoardButton onOpen={onOpenBoard} />
-        {m.today && (
+      <p className="story-card-body">{m.catalyst.lede}</p>
+      {m.today && (
+        <div className="story-card-ctas">
           <button type="button" className="origins-pill story-wallet-btn" onClick={onWallet}>
             Walk your wallet <ArrowIcon />
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {hint && <p className="story-card-hint">{hint}</p>}
     </section>
   );
@@ -1668,6 +1585,7 @@ function ActionButtons({
   playMs,
   playKey,
   onPlay,
+  onData,
   compact,
 }: {
   onFieldNotes: () => void;
@@ -1680,6 +1598,8 @@ function ActionButtons({
   /** Restarts the progress line on each stop. */
   playKey: number;
   onPlay: () => void;
+  /** Reopens the current stop's Data Board. */
+  onData: () => void;
   compact: boolean;
 }) {
   const cls = compact ? 'origins-pill origins-pill-sm' : 'origins-pill';
@@ -1708,6 +1628,10 @@ function ActionButtons({
       <button className={`${cls}${rulesOn ? ' origins-pill-on' : ''}`} onClick={onRules} aria-pressed={rulesOn}>
         <Icon d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4" />
         Rules
+      </button>
+      <button className={cls} onClick={onData} title="This stop's Data Board (D)">
+        <Icon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+        Data
       </button>
     </nav>
   );
@@ -1795,9 +1719,6 @@ function MobileHud(p: {
   actionsRef: (el: HTMLElement | null) => void;
   eraRef: (el: HTMLElement | null) => void;
   actions: ReactNode;
-  usage: EraUsageMetrics | undefined;
-  onOpenBoard: () => void;
-  boardPill: ReactNode;
 }) {
   const m = p.stop;
   return (
@@ -1830,24 +1751,23 @@ function MobileHud(p: {
       </div>
 
       <div key={m.key} ref={p.heroRef} className="origins-mobile-hero" aria-live="polite">
-        <span className="origins-kicker">{stopKicker(m, p.index, p.count)}</span>
+        <span className="origins-mobile-title">
+          {m.catalyst.title} {!/\b\d{4}\b/.test(m.catalyst.title) && <span>{m.when}</span>}
+        </span>
         <span className="origins-mobile-big">{m.big}</span>
         <span className="origins-mobile-sub">{m.label}</span>
-        <p className="origins-mobile-body">{m.body}</p>
-        <UsagePills usage={p.usage} max={2} />
-        <div className="story-card-ctas">
-          <OpenBoardButton onOpen={p.onOpenBoard} />
-          {m.today && (
+        <p className="origins-mobile-body">{m.catalyst.lede}</p>
+        {m.today && (
+          <div className="story-card-ctas">
             <button type="button" className="origins-pill story-wallet-btn" onClick={p.onSwitchWallet}>
               Walk your wallet <ArrowIcon />
             </button>
-          )}
-        </div>
+          </div>
+        )}
         {p.index === 0 && <p className="story-card-hint">Tap the right edge to walk through time</p>}
       </div>
 
       <div className="origins-mobile-bottom">
-        {p.boardPill}
         {p.actions}
         <p className="origins-mobile-attribution"><Attribution variant="compact" /></p>
       </div>

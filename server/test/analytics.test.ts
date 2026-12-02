@@ -179,6 +179,74 @@ test('era usage: conclusions are sharp, data-backed sentences for every chapter'
   assert.match(asteroid.usage!.conclusion, /even as daily trading volume/);
 });
 
+test('era usage: DeFi TVL and onchain DEX volume per chapter, only over the days DeFiLlama covers', () => {
+  const plain = usageDaily();
+  const eras = detectEras(plain);
+  const by = (id: string) => eras.find((e) => e.id === id)!;
+  const asteroid = by('asteroid');
+  const cities = by('first-cities');
+  const ice = by('ice-age');
+  // TVL tracks price × $10M from the giants chapter on; DEX volume from the asteroid on, with one record day
+  // two days before First Cities starts (its run-up, like $TRUMP on the eve of SOL's all-time high).
+  const tvlFrom = by('giants').startIndex;
+  const dexFrom = asteroid.startIndex;
+  const recordIndex = cities.startIndex - 2;
+  const points = plain.map((d, i) => ({
+    ...d,
+    ...(i >= tvlFrom ? { tvlUsd: d.price * 10_000_000 } : {}),
+    ...(i >= dexFrom ? { dexVolumeUsd: i === recordIndex ? 9e12 : d.price * 2_000_000 } : {}),
+  }));
+  const usage = computeEraUsage(points, eras);
+  const u = (era: DetectedEra) => usage[eras.indexOf(era)];
+
+  for (const era of [asteroid, cities, ice]) {
+    const seg = points.slice(era.startIndex, era.endIndex + 1);
+    const m = u(era);
+    assert.equal(m.avgDefiTvlUsd, Math.round(mean(seg.map((d) => d.tvlUsd!))), era.id);
+    const peak = seg.reduce((best, d) => (d.tvlUsd! > best.tvlUsd! ? d : best));
+    assert.equal(m.peakDefiTvlUsd, Math.round(peak.tvlUsd!));
+    assert.equal(m.peakDefiTvlDate, peak.date);
+    assert.equal(m.startDefiTvlUsd, Math.round(seg[0].tvlUsd!));
+    assert.equal(m.endDefiTvlUsd, Math.round(seg.at(-1)!.tvlUsd!));
+    assert.equal(m.avgDailyDexVolumeUsd, Math.round(mean(seg.map((d) => d.dexVolumeUsd!))));
+  }
+  // Partial coverage averages only the covered days; uncovered chapters carry no DeFi fields at all.
+  const cambrian = u(by('cambrian'));
+  assert.equal(cambrian.avgDefiTvlUsd, undefined);
+  assert.equal(cambrian.avgDailyDexVolumeUsd, undefined);
+  assert.equal(u(by('giants')).avgDailyDexVolumeUsd, undefined);
+  assert.equal(u(by('mammals')).peakDailyDexVolumeUsd, 9e12);
+  assert.equal(u(by('mammals')).peakDailyDexVolumeDate, points[recordIndex].date);
+
+  // Asteroid: TVL falls from the giants' peak to the chapter's last day, like price and market cap.
+  const tvlPeak = Math.max(...points.slice(tvlFrom, asteroid.endIndex + 1).map((d) => d.tvlUsd!));
+  const tvlEnd = points[asteroid.endIndex].tvlUsd!;
+  assert.ok(
+    u(asteroid).conclusion.endsWith(
+      ` Solana DeFi TVL collapsed ${Math.round((1 - tvlEnd / tvlPeak) * 100)}%, from ${fmtCompactUsd(tvlPeak)} to ${fmtCompactUsd(tvlEnd)}.`,
+    ),
+    u(asteroid).conclusion,
+  );
+  // First Cities claims the series record from its run-up; Ice age reports today's TVL and DEX volume.
+  assert.match(u(cities).conclusion, /all-time high .* Onchain DEX volume hit Solana's record \$9\.0T on \d+ \w{3} 20\d\d\.$/);
+  assert.ok(
+    u(ice).conclusion.endsWith(
+      ` DeFi TVL stands at ${fmtCompactUsd(u(ice).endDefiTvlUsd!)} and onchain DEX volume averages ${fmtCompactUsd(u(ice).avgDailyDexVolumeUsd!)}/day.`,
+    ),
+    u(ice).conclusion,
+  );
+  // A record outside a crest's run-up is not claimed: the chapter quotes its own peak instead.
+  const farRecord = points.map((d, i) => (i === recordIndex ? { ...d, dexVolumeUsd: d.price * 2_000_000 } : i === dexFrom ? { ...d, dexVolumeUsd: 9e12 } : d));
+  const far = computeEraUsage(farRecord, eras)[eras.indexOf(cities)];
+  assert.match(far.conclusion, /Onchain DEX volume peaked at \$[\d.]+[KMB] on /);
+  assert.doesNotMatch(far.conclusion, /record/);
+  // Without DeFiLlama every conclusion is exactly the spot-only sentence.
+  assert.deepEqual(
+    computeEraUsage(plain, eras).map((x) => x.conclusion),
+    eras.map((e) => e.usage!.conclusion),
+  );
+});
+
 test('era usage: ecosystem tokens born in a chapter, and how many still trade', () => {
   const points = usageDaily();
   const cambrian = detectEras(points).find((e) => e.id === 'cambrian')!;

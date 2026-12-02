@@ -32,8 +32,19 @@ import {
   recordWeeklySnapshot,
   toMeasuredPool,
   upsertWeeklyHistory,
+  PROTOCOL_USAGE_METHOD,
+  USAGE_METHOD,
   withUsage,
 } from '../src/extinction.ts';
+import {
+  aggregateProtocolTotals,
+  dexBucketOf,
+  seriesByDate,
+  tvlByDate,
+  withDefiHistory,
+  withProtocolTotals,
+} from '../src/defillama.ts';
+import type { RawLlamaProtocol } from '../src/defillama.ts';
 import type { MeasuredPool, RawLabPool } from '../src/extinction.ts';
 import { ATTRIBUTION, buildFieldDispatch, buildSectorPulse } from '../src/dispatch.ts';
 import { CHAPTERS, ERA_THRESHOLDS } from '../../shared/eras.ts';
@@ -343,6 +354,133 @@ test('graduation bridge: exact ratios of PumpSwap over Pump.fun and a summary of
   // A zero side never divides; an unsampled side drops the bridge.
   assert.equal(buildGraduationBridge(withUsage(labFixture(), { 'pump-fun': usage(0, 0, 0), pumpswap: usage(5, 5, 5) }).dexes)!.swapsMultiple, null);
   assert.equal(buildGraduationBridge(labFixture().dexes.filter((d) => d.dexId !== 'pumpswap')), undefined);
+});
+
+// --- DeFiLlama: protocol-wide volume and fees (live 2026-12-02 shapes, trimmed) ---
+
+const LLAMA_DEXS: RawLlamaProtocol[] = [
+  { name: 'pump.fun', total24h: 95_362_952, total7d: 667_557_036, total30d: 3_016_602_594 },
+  { name: 'pump.fun Mobile App', total24h: 9_953_606, total7d: 91_556_937, total30d: 346_763_545 },
+  { name: 'copypump', total24h: 95, total7d: 1_124, total30d: 18_014 },
+  { name: 'PumpSwap', total24h: 155_576_964, total7d: 986_658_814, total30d: 5_524_531_524 },
+  { name: 'Raydium AMM', total24h: 150_679_964, total7d: 910_597_989, total30d: 4_451_314_716 },
+  { name: 'LaunchLab', total24h: 6_904_190, total7d: 20_747_988, total30d: 159_972_056 },
+  { name: 'Meteora DLMM', total24h: 139_308_707, total7d: 689_688_092, total30d: 4_129_156_594 },
+  { name: 'Meteora DAMM V2', total24h: 4_727_541, total7d: 29_932_652, total30d: 183_355_099 },
+  { name: 'Meteora DAMM V1', total24h: 907_336, total7d: 5_797_326, total30d: 27_228_224 },
+  { name: 'Meteora Dynamic Bonding Curve', total24h: 3_426_097, total7d: 21_309_679, total30d: 143_682_390 },
+  { name: 'Orca DEX', total24h: 186_881_552, total7d: 1_122_442_395, total30d: 6_228_683_454 },
+  { name: 'Orca Wavebreak', total24h: 0, total7d: 0, total30d: 8.58 },
+  { name: 'Jupiter Perpetual Exchange', total24h: 500_000_000 },
+];
+const LLAMA_FEES: RawLlamaProtocol[] = [
+  { name: 'pump.fun', total24h: 1_190_897, total30d: 38_260_569 },
+  { name: 'pump.fun Mobile App', total24h: 68_722, total30d: 1_946_822 },
+  { name: 'PumpSwap', total24h: 1_519_124, total30d: 54_050_310 },
+  { name: 'Raydium AMM', total24h: 298_846, total30d: 7_900_919 },
+  { name: 'LaunchLab', total24h: 108_480, total30d: 2_815_318 },
+  { name: 'Orca DEX', total24h: 149_040, total30d: 4_840_982 },
+  { name: 'Meteora DLMM', total24h: 347_056, total30d: 13_708_572 },
+  { name: 'Lido', total24h: 9_999_999, total30d: 9_999_999 },
+];
+
+test('DeFiLlama buckets: every pool type per DEX, never the Pump.fun app, copycats or other protocols', () => {
+  assert.equal(dexBucketOf('pump.fun'), 'pump-fun');
+  assert.equal(dexBucketOf('pump.fun Mobile App'), null, 'a frontend routing the same trades would double-count');
+  assert.equal(dexBucketOf('copypump'), null);
+  assert.equal(dexBucketOf('PumpSwap'), 'pumpswap');
+  for (const n of ['Raydium AMM', 'Raydium CLMM', 'Raydium CPMM', 'LaunchLab']) assert.equal(dexBucketOf(n), 'raydium', n);
+  for (const n of ['Meteora DLMM', 'Meteora DAMM V1', 'Meteora DAMM V2', 'Meteora Dynamic Bonding Curve']) assert.equal(dexBucketOf(n), 'meteora', n);
+  for (const n of ['Orca DEX', 'Orca Wavebreak']) assert.equal(dexBucketOf(n), 'orca', n);
+  assert.equal(dexBucketOf('Jupiter Perpetual Exchange'), null);
+
+  const t = aggregateProtocolTotals(LLAMA_DEXS, LLAMA_FEES);
+  assert.deepEqual(Object.keys(t).sort(), ['meteora', 'orca', 'pump-fun', 'pumpswap', 'raydium']);
+  assert.deepEqual(t['pump-fun'], {
+    protocolVolume24hUsd: 95_362_952,
+    protocolVolume7dUsd: 667_557_036,
+    protocolVolume30dUsd: 3_016_602_594,
+    protocolFees24hUsd: 1_190_897,
+    protocolFees30dUsd: 38_260_569,
+    effectiveFeeRatePct: 1.25,
+  });
+  assert.equal(t.raydium!.protocolVolume24hUsd, 150_679_964 + 6_904_190, 'Raydium AMM + LaunchLab');
+  assert.equal(t.raydium!.protocolFees24hUsd, 298_846 + 108_480);
+  assert.equal(t.meteora!.protocolVolume24hUsd, 139_308_707 + 4_727_541 + 907_336 + 3_426_097, 'DLMM + DAMM V2 + V1 + DBC');
+  assert.equal(t.meteora!.protocolVolume30dUsd, 4_129_156_594 + 183_355_099 + 27_228_224 + 143_682_390);
+  assert.equal(t.orca!.protocolVolume24hUsd, 186_881_552);
+  assert.equal(t.orca!.effectiveFeeRatePct, 0.08, '149,040 / 186,881,552');
+  assert.equal(t.pumpswap!.effectiveFeeRatePct, 0.98);
+  // A DEX with fees but no volume is not invented; zero volume means a 0% rate, never a division.
+  assert.deepEqual(aggregateProtocolTotals([], LLAMA_FEES), {});
+  const quiet = aggregateProtocolTotals([{ name: 'Orca DEX', total24h: 0, total30d: 10 }], [{ name: 'Orca DEX', total24h: 5 }]);
+  assert.equal(quiet.orca!.effectiveFeeRatePct, 0);
+  // Malformed numbers count as zero.
+  assert.equal(aggregateProtocolTotals([{ name: 'PumpSwap', total24h: null, total30d: Number.NaN }], []).pumpswap, undefined);
+});
+
+test('DeFiLlama totals ride on top-pool usage; the method cites both sources only when both are present', () => {
+  const totals = aggregateProtocolTotals(LLAMA_DEXS, LLAMA_FEES);
+  const pool = usage(2_400_000, 50_000, 4_000);
+  const merged = withProtocolTotals(pool, totals['pump-fun']);
+  assert.equal(merged.volume24hUsd, 2_400_000, 'the top-20 pool sum is kept, never overwritten');
+  assert.equal(merged.protocolVolume24hUsd, 95_362_952);
+  assert.equal(withProtocolTotals(pool, undefined), pool);
+
+  const coingeckoOnly = withUsage(labFixture(), { 'pump-fun': pool });
+  assert.ok(coingeckoOnly.method.endsWith(USAGE_METHOD));
+  assert.doesNotMatch(coingeckoOnly.method, /DeFiLlama/);
+  const both = withUsage(labFixture(), { 'pump-fun': merged });
+  assert.ok(both.method.endsWith(USAGE_METHOD + PROTOCOL_USAGE_METHOD));
+  assert.match(both.method, /CoinGecko/);
+  // Re-attaching usage to an already-annotated lab never repeats either sentence.
+  assert.equal(withUsage(both, { 'pump-fun': merged }).method, both.method);
+});
+
+test('graduation bridge: protocol-wide volume (1.6×, not the top-20 39×) and combined fees', () => {
+  const totals = aggregateProtocolTotals(LLAMA_DEXS, LLAMA_FEES);
+  const lab = withUsage(labFixture(), {
+    'pump-fun': withProtocolTotals(usage(1_000_000, 50_000, 4_000), totals['pump-fun']),
+    pumpswap: withProtocolTotals(usage(39_400_000, 905_000, 15_000), totals.pumpswap),
+  });
+  const b = lab.graduationBridge!;
+  assert.equal(b.volumeMultiple, 1.6, '155.6M / 95.4M');
+  assert.equal(b.feesMultiple, 1.3, '1.52M / 1.19M');
+  assert.equal(b.combinedFees24hUsd, 1_190_897 + 1_519_124);
+  assert.equal(b.combinedFees30dUsd, 38_260_569 + 54_050_310);
+  assert.equal(b.swapsMultiple, 18, 'swaps and traders stay top-pool microstructure');
+  assert.equal(b.tradersMultiple, 3.8);
+  assert.equal(
+    b.summary,
+    'Pump.fun launches: 3% still trading at day 30, 2% alive today. PumpSwap launches: 20% and 15%. ' +
+      "Across all their pools, PumpSwap trades 1.6× Pump.fun's 24 h volume ($156M vs $95M) and earns 1.3× its fees. " +
+      'Together they earned $2.7M in fees in 24 h and $92M over 30 days. ' +
+      "PumpSwap's top pools carry 18× the swaps and 3.8× the traders of Pump.fun's.",
+  );
+  // One side without DeFiLlama: never mix an all-pool PumpSwap with a top-20 Pump.fun.
+  const mixed = withUsage(labFixture(), {
+    'pump-fun': usage(1_000_000, 50_000, 4_000),
+    pumpswap: withProtocolTotals(usage(39_400_000, 905_000, 15_000), totals.pumpswap),
+  }).graduationBridge!;
+  assert.equal(mixed.volumeMultiple, 39);
+  assert.equal(mixed.feesMultiple, undefined);
+  assert.equal(mixed.combinedFees24hUsd, undefined);
+  assert.doesNotMatch(mixed.summary, /Across all their pools|fees/);
+});
+
+test('DeFiLlama history: daily TVL and DEX volume keyed by UTC date, attached only to covered days', () => {
+  const tvl = tvlByDate([{ date: 1_615_939_200, tvl: 148_988_798.4 }, { date: 1_616_025_600, tvl: 0 }, { date: undefined, tvl: 5 }]);
+  assert.deepEqual([...tvl], [['2021-03-17', 148_988_798]]);
+  const dex = seriesByDate([[1_737_158_400, 38_642_017_148], [Number.NaN, 1]]);
+  assert.deepEqual([...dex], [['2025-01-18', 38_642_017_148]]);
+  const day = (date: string) => ({ date, ts: Date.parse(date), price: 1, marketCap: 1, volume: 1 });
+  const out = withDefiHistory([day('2021-03-16'), day('2021-03-17'), day('2025-01-18')], { tvlByDate: tvl, dexVolumeByDate: dex });
+  assert.deepEqual(out[0], day('2021-03-16'), 'a day DeFiLlama does not cover gains no fields');
+  assert.equal(out[1].tvlUsd, 148_988_798);
+  assert.equal(out[1].dexVolumeUsd, undefined);
+  assert.equal(out[2].dexVolumeUsd, 38_642_017_148);
+  const ground = [day('2021-03-17')];
+  assert.equal(withDefiHistory(ground, null), ground, 'DeFiLlama down: the ground is untouched');
 });
 
 test('weekly history: keyed by UTC Monday, updated in place, capped at 52 weeks', () => {

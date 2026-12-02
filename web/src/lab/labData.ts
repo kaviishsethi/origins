@@ -2,7 +2,7 @@
 // embeds and its PNG cards, so every surface prints the same number the same way.
 
 import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, OffHoursAsset, RwaBiomeData, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
-import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
+import { fmtDateStr } from '../world/terrain.ts';
 
 export const DEX_IDS: readonly DexId[] = ['meteora', 'orca', 'pump-fun', 'raydium', 'pumpswap'];
 
@@ -15,9 +15,120 @@ export function rankDexes(lab: ExtinctionLabData): DexSurvivalReport[] {
   return [...lab.dexes].sort((a, b) => b.day30RatePct - a.day30RatePct || b.todayRatePct - a.todayRatePct);
 }
 
-/** Ranked by live 24 h swaps (the real usage story first); venues without usage fall back to Day-30 survival. */
-export function rankByUsage(lab: ExtinctionLabData): DexSurvivalReport[] {
-  return [...lab.dexes].sort((a, b) => (b.usage24h?.swaps24h ?? -1) - (a.usage24h?.swaps24h ?? -1) || b.day30RatePct - a.day30RatePct);
+/** A DEX's 24 h volume: protocol-wide across all its pools (DeFiLlama) when measured, else its top-pool CoinGecko sum. */
+export const dexVolume24h = (d: DexSurvivalReport): number => d.usage24h?.protocolVolume24hUsd ?? d.usage24h?.volume24hUsd ?? 0;
+
+/** Whether the DEX's volume and fees are protocol-wide (DeFiLlama) rather than its top CoinGecko pools. */
+export const isProtocolWide = (d: DexSurvivalReport): boolean => d.usage24h?.protocolVolume24hUsd !== undefined;
+
+/** Protocol-wide 24 h fees (DeFiLlama); null when unmeasured. */
+export const dexFees24h = (d: DexSurvivalReport): number | null => d.usage24h?.protocolFees24hUsd ?? null;
+
+/** Effective fee rate in percent: protocol 24 h fees ÷ protocol 24 h volume. Null when either is unmeasured. */
+export function dexFeeRate(d: DexSurvivalReport): number | null {
+  const u = d.usage24h;
+  if (!u) return null;
+  if (u.effectiveFeeRatePct !== undefined) return u.effectiveFeeRatePct;
+  return u.protocolFees24hUsd !== undefined && u.protocolVolume24hUsd ? (u.protocolFees24hUsd / u.protocolVolume24hUsd) * 100 : null;
+}
+
+/** Ranked by 24 h volume (protocol-wide first, else top pools); ties fall back to Day-30 survival. */
+export function rankByVolume(lab: ExtinctionLabData): DexSurvivalReport[] {
+  return [...lab.dexes].sort((a, b) => dexVolume24h(b) - dexVolume24h(a) || b.day30RatePct - a.day30RatePct);
+}
+
+/** '$95M', '$3.0B', '$743M'; `small` decimals below 10 of a unit ('$1.19M' with 2, '$2.7M' with 1). */
+export function fmtUsdShort(n: number, small = 1): string {
+  if (!Number.isFinite(n)) return '—';
+  const abs = Math.abs(n);
+  const [div, suf] = abs >= 1e12 ? [1e12, 'T'] : abs >= 1e9 ? [1e9, 'B'] : abs >= 1e6 ? [1e6, 'M'] : abs >= 1e3 ? [1e3, 'K'] : [1, ''];
+  const v = abs / div;
+  return `${n < 0 ? '−' : ''}$${v.toFixed(v < 10 ? small : 0)}${suf}`;
+}
+
+/** An effective fee rate: '1.25%', '0.08%'. */
+export const fmtFeeRate = (pct: number): string => (Number.isFinite(pct) ? `${pct > 0 && pct < 0.01 ? Number(pct.toPrecision(2)) : pct.toFixed(2)}%` : '—');
+
+/** '7×', '3.8×', '16×': a whole multiple never carries a trailing '.0'. */
+export function fmtTimes(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  const r = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;
+  return `${Number.isInteger(r) ? r : r.toFixed(1)}×`;
+}
+
+/** 'A', 'A & B', 'A, B & C'. */
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} & ${xs[xs.length - 1]}`);
+
+const PUMP_IDS: readonly DexId[] = ['pump-fun', 'pumpswap'];
+
+/** Protocol-wide totals across the five venues, and the Pump.fun + PumpSwap fee engine against the rest. */
+export interface DexEconomics {
+  totalVolume24hUsd: number;
+  /** True when every venue's volume is protocol-wide. */
+  protocolWide: boolean;
+  /** Null unless every venue's fees are measured. */
+  totalFees24hUsd: number | null;
+  pump: DexSurvivalReport[];
+  /** The other venues, highest volume first. */
+  others: DexSurvivalReport[];
+  pumpVolume24hUsd: number;
+  otherVolume24hUsd: number;
+  pumpFees24hUsd: number | null;
+  pumpFees30dUsd: number | null;
+  otherFees24hUsd: number | null;
+  /** Pump.fun + PumpSwap's share of all five venues' 24 h fees. */
+  pumpFeeSharePct: number | null;
+  /** The venue with the lowest effective fee rate. */
+  cheapest: { d: DexSurvivalReport; rate: number } | null;
+}
+
+export function dexEconomics(lab: ExtinctionLabData): DexEconomics {
+  const sum = (ds: DexSurvivalReport[], f: (d: DexSurvivalReport) => number) => ds.reduce((s, d) => s + f(d), 0);
+  const feesOf = (ds: DexSurvivalReport[]) => (ds.length > 0 && ds.every((d) => dexFees24h(d) !== null) ? sum(ds, (d) => dexFees24h(d) ?? 0) : null);
+  const pump = PUMP_IDS.map((id) => lab.dexes.find((d) => d.dexId === id)).filter((d): d is DexSurvivalReport => !!d);
+  const both = pump.length === PUMP_IDS.length;
+  const others = rankByVolume(lab).filter((d) => !PUMP_IDS.includes(d.dexId));
+  const totalFees24hUsd = feesOf(lab.dexes);
+  const pumpFees24hUsd = both ? feesOf(pump) : null;
+  const month30 = both && pump.every((d) => d.usage24h?.protocolFees30dUsd !== undefined) ? sum(pump, (d) => d.usage24h?.protocolFees30dUsd ?? 0) : null;
+  let cheapest: DexEconomics['cheapest'] = null;
+  for (const d of lab.dexes) {
+    const rate = dexFeeRate(d);
+    if (rate !== null && rate > 0 && (!cheapest || rate < cheapest.rate)) cheapest = { d, rate };
+  }
+  return {
+    totalVolume24hUsd: sum(lab.dexes, dexVolume24h),
+    protocolWide: lab.dexes.length > 0 && lab.dexes.every(isProtocolWide),
+    totalFees24hUsd,
+    pump,
+    others,
+    pumpVolume24hUsd: sum(pump, dexVolume24h),
+    otherVolume24hUsd: sum(others, dexVolume24h),
+    pumpFees24hUsd,
+    pumpFees30dUsd: lab.graduationBridge?.combinedFees30dUsd ?? month30,
+    otherFees24hUsd: feesOf(others),
+    pumpFeeSharePct: totalFees24hUsd && pumpFees24hUsd !== null ? (pumpFees24hUsd / totalFees24hUsd) * 100 : null,
+    cheapest,
+  };
+}
+
+/** 'Pump.fun + PumpSwap', from the live names. */
+export const pumpPairName = (e: DexEconomics): string => e.pump.map((d) => d.name).join(' + ');
+
+/**
+ * The Token Launchpads world's one-breath finding, from protocol-wide fees and volume only: the
+ * Pump.fun + PumpSwap fee engine against the other venues. Falls back to total volume.
+ */
+export function economicsHeadline(lab: ExtinctionLabData): string {
+  const e = dexEconomics(lab);
+  if (e.pumpFees24hUsd && e.otherFees24hUsd && e.others.length && e.otherVolume24hUsd > 0 && e.protocolWide) {
+    const month = e.pumpFees30dUsd ? ` (${fmtUsdShort(e.pumpFees30dUsd)} over 30 days)` : '';
+    const ratio = e.pumpVolume24hUsd / e.otherVolume24hUsd;
+    const vol = ratio < 1 ? `on ${Math.round(ratio * 100)}% of their volume` : `on ${fmtTimes(ratio)} their volume`;
+    return `${pumpPairName(e)} earn ${fmtUsdShort(e.pumpFees24hUsd)}/day in fees${month}: ${fmtTimes(e.pumpFees24hUsd / e.otherFees24hUsd)} ${listOf(e.others.map((d) => d.name))} combined, ${vol}.`;
+  }
+  if (e.totalVolume24hUsd > 0) return `Solana's ${lab.dexes.length} tracked DEXs traded ${fmtUsdShort(e.totalVolume24hUsd)} in 24h${e.protocolWide ? '' : ' across their top pools'}.`;
+  return lab.headlineFinding;
 }
 
 /** Volume / TVL per day: the server's two-decimal ratio, or computed for labs built before it shipped. */
@@ -41,18 +152,57 @@ export function fmtFloorCount(n: number): string {
 export const fmtRunway = (n: number): string => (Number.isFinite(n) ? `${Math.round(n).toLocaleString('en-US')}×` : '—');
 
 /**
- * One DEX board's conclusion, built only from its live numbers: 24 h usage first, sustained survival
- * second. Each rate is of the DEX's own sampled cohort.
+ * One DEX board's conclusion, from protocol-wide volume and fees only (DeFiLlama): the volume leader's
+ * thin take rate, the cheapest venue, or any other venue's take rate against the cheapest.
  */
 export function dexConclusion(d: DexSurvivalReport, lab: ExtinctionLabData): string {
-  const vol = Math.round(lab.activeVolumeThresholdUsd).toLocaleString('en-US');
-  const liq = Math.round(lab.liquidityThresholdUsd).toLocaleString('en-US');
-  const survival = `${pct0(d.day30RatePct)} of its ${d.sampleSize} indexed launch pools still traded $${vol}+/day with $${liq}+ liquidity at day 30`;
   const u = d.usage24h;
-  if (!u) return `${d.name}: ${survival}.`;
-  const t = turnover(u);
-  const turn = t > 0 ? ` (${fmtTurnover(t)} its TVL)` : '';
-  return `${d.name} processed ${fmtCount(u.swaps24h)} swaps and ${fmtCompactUsd(u.volume24hUsd)} volume in 24h${turn}, while ${survival}.`;
+  if (!u) return `${d.name}: live 24h volume and fees are unavailable right now.`;
+  const fees = dexFees24h(d);
+  const rate = dexFeeRate(d);
+  if (fees === null || rate === null || !isProtocolWide(d)) {
+    return `${d.name} traded ${fmtUsdShort(u.volume24hUsd)} across its top ${u.sampledTopPools} pools in 24h (${fmtCount(u.swaps24h)} swaps, ${Math.round(u.buySharePct)}% buys).`;
+  }
+  const measured = rankByVolume(lab).filter((x) => isProtocolWide(x) && dexFeeRate(x) !== null);
+  const rates = measured.map((x) => dexFeeRate(x) ?? 0).sort((a, b) => a - b);
+  const median = rates[Math.floor((rates.length - 1) / 2)] ?? rate;
+  const { cheapest } = dexEconomics(lab);
+  const vol = fmtUsdShort(dexVolume24h(d));
+  const fee = fmtUsdShort(fees, 2);
+  const vol30 = u.protocolVolume30dUsd !== undefined ? ` (${fmtUsdShort(u.protocolVolume30dUsd)}/30d)` : '';
+  if (measured[0] === d && measured.length > 1 && rate <= median) {
+    return `${d.name} leads these ${measured.length} Solana DEXs in 24h volume (${vol}), yet charges just ${fmtFeeRate(rate)} (${fee}/day in fees).`;
+  }
+  if (cheapest?.d === d) return `${d.name} charges the lowest effective fee rate of the ${measured.length}, ${fmtFeeRate(rate)}: ${vol} in 24h volume${vol30} earned ${fee}/day in fees.`;
+  const m = cheapest ? rate / cheapest.rate : 0;
+  const cmp = cheapest && m >= 1.5 ? `, ${fmtTimes(m)} ${cheapest.d.name}'s take rate` : '';
+  return `${d.name} drives ${vol} in 24h volume${vol30} and earns ${fee}/day in fees at a ${fmtFeeRate(rate)} effective fee rate${cmp}.`;
+}
+
+/**
+ * A DEX board's one-line conclusion (protocol-wide DeFiLlama numbers only), measured against the volume
+ * leader: "Pump.fun prints $1.19M/day in fees (1.25% take rate) — 8× Orca's fees on half the volume."
+ * Falls back to `dexConclusion` when fees or protocol volume are unmeasured.
+ */
+export function dexBoardLine(d: DexSurvivalReport, lab: ExtinctionLabData): string {
+  const fees = dexFees24h(d);
+  const rate = dexFeeRate(d);
+  if (fees === null || rate === null || !isProtocolWide(d)) return dexConclusion(d, lab);
+  const measured = rankByVolume(lab).filter((x) => isProtocolWide(x) && dexFees24h(x) !== null);
+  const leader = measured[0];
+  const fee = fmtUsdShort(fees, 2);
+  const vol = fmtUsdShort(dexVolume24h(d));
+  if (!leader || leader === d) {
+    return `${d.name} leads ${measured.length} Solana DEXs with ${vol} in 24h volume at a ${fmtFeeRate(rate)} take rate.`;
+  }
+  const leadFees = dexFees24h(leader) ?? 0;
+  const feeX = leadFees > 0 ? fees / leadFees : 0;
+  const volShare = dexVolume24h(leader) > 0 ? dexVolume24h(d) / dexVolume24h(leader) : 0;
+  if (feeX >= 1.5) {
+    const onVol = volShare >= 0.45 && volShare <= 0.55 ? 'half the volume' : `${Math.round(volShare * 100)}% of the volume`;
+    return `${d.name} prints ${fee}/day in fees (${fmtFeeRate(rate)} take rate) — ${fmtTimes(feeX)} ${leader.name}'s fees on ${onVol}.`;
+  }
+  return `${d.name} trades ${vol} in 24h and earns ${fee}/day in fees at a ${fmtFeeRate(rate)} take rate.`;
 }
 
 export function checkpoint(d: DexSurvivalReport, ageLabel: string): SurvivalCohort | undefined {

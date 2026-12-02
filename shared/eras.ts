@@ -826,6 +826,51 @@ const wholePct = (v: number): string => `${Math.round(Math.abs(v)).toLocaleStrin
 const times = (ratio: number): string => `${ratio >= 10 ? Math.round(ratio) : round1(ratio)}×`;
 
 type UsageNumbers = Omit<EraUsageMetrics, 'conclusion'>;
+type DefiNumbers = Pick<
+  EraUsageMetrics,
+  | 'avgDefiTvlUsd'
+  | 'peakDefiTvlUsd'
+  | 'peakDefiTvlDate'
+  | 'startDefiTvlUsd'
+  | 'endDefiTvlUsd'
+  | 'avgDailyDexVolumeUsd'
+  | 'peakDailyDexVolumeUsd'
+  | 'peakDailyDexVolumeDate'
+>;
+
+/** Mean and peak of one optional daily metric over the days that carry it; null when none do. */
+function coveredStats(seg: DailyPoint[], pick: (d: DailyPoint) => number | undefined) {
+  const days = seg.filter((d) => {
+    const v = pick(d);
+    return typeof v === 'number' && Number.isFinite(v) && v > 0;
+  });
+  if (days.length === 0) return null;
+  let sum = 0;
+  let peak = days[0];
+  for (const d of days) {
+    sum += pick(d)!;
+    if (pick(d)! > pick(peak)!) peak = d;
+  }
+  return { avg: Math.round(sum / days.length), peak: Math.round(pick(peak)!), peakDate: peak.date, first: pick(days[0])!, last: pick(days[days.length - 1])! };
+}
+
+/** DeFiLlama's TVL and onchain DEX volume over a chapter; only the fields its days cover. */
+function measureDefi(seg: DailyPoint[]): DefiNumbers {
+  const tvl = coveredStats(seg, (d) => d.tvlUsd);
+  const dex = coveredStats(seg, (d) => d.dexVolumeUsd);
+  return {
+    ...(tvl
+      ? {
+          avgDefiTvlUsd: tvl.avg,
+          peakDefiTvlUsd: tvl.peak,
+          peakDefiTvlDate: tvl.peakDate,
+          startDefiTvlUsd: Math.round(tvl.first),
+          endDefiTvlUsd: Math.round(tvl.last),
+        }
+      : {}),
+    ...(dex ? { avgDailyDexVolumeUsd: dex.avg, peakDailyDexVolumeUsd: dex.peak, peakDailyDexVolumeDate: dex.peakDate } : {}),
+  };
+}
 
 function measureUsage(daily: DailyPoint[], era: DetectedEra, creatures?: EcosystemCreature[]): UsageNumbers {
   const born = (creatures ?? []).filter((c) => c.bornDate && c.bornDate >= era.startDate && c.bornDate <= era.endDate);
@@ -879,6 +924,7 @@ function measureUsage(daily: DailyPoint[], era: DetectedEra, creatures?: Ecosyst
     marketCapDeltaUsd: Math.round(endCap - startCap),
     avgTurnoverPct: turnoverDays > 0 ? round2((turnoverSum / turnoverDays) * 100) : 0,
     ...tokens,
+    ...measureDefi(seg),
   };
 }
 
@@ -899,7 +945,12 @@ interface ConclusionContext {
   launchYearAvgVolume: number;
   isLatest: boolean;
   cfg: EraThresholds;
+  /** The busiest onchain DEX volume day in the whole series, if any day carries DEX volume. */
+  dexVolumeRecord?: { date: string; usd: number };
 }
+
+/** A crest chapter claims the series' DEX-volume record if it falls inside it or in its last-week run-up. */
+const CREST_RUNUP_DAYS = 7;
 
 /** One sentence per chapter, from its own numbers (and the chapter before it) only. */
 function concludeEra(era: DetectedEra, u: UsageNumbers, prev: { era: DetectedEra; usage: UsageNumbers } | undefined, ctx: ConclusionContext): string {
@@ -920,16 +971,29 @@ function concludeEra(era: DetectedEra, u: UsageNumbers, prev: { era: DetectedEra
     case 'first-cities': {
       const label = n.heroStat.label === 'all-time high' ? 'all-time high' : 'cycle peak';
       const change = pct === null ? '' : pct >= 0 ? `, up ${wholePct(pct)} on the chapter before,` : `, down ${wholePct(pct)} on the chapter before,`;
-      return `SOL crested at a ${n.heroStat.value} ${label} on ${vol} of spot volume${change} with market cap peaking at ${fmtCompactUsd(u.peakMarketCapUsd)}.`;
+      const crest = `SOL crested at a ${n.heroStat.value} ${label} on ${vol} of spot volume${change} with market cap peaking at ${fmtCompactUsd(u.peakMarketCapUsd)}.`;
+      const rec = ctx.dexVolumeRecord;
+      const runupMs = Date.parse(era.startDate) - CREST_RUNUP_DAYS * 86_400_000;
+      if (rec && rec.date <= era.endDate && Date.parse(rec.date) >= runupMs) {
+        return `${crest} Onchain DEX volume hit Solana's record ${fmtCompactUsd(rec.usd)} on ${fmtDay(rec.date)}.`;
+      }
+      if (!u.peakDailyDexVolumeUsd || !u.peakDailyDexVolumeDate) return crest;
+      return `${crest} Onchain DEX volume peaked at ${fmtCompactUsd(u.peakDailyDexVolumeUsd)} on ${fmtDay(u.peakDailyDexVolumeDate)}.`;
     }
     case 'asteroid': {
       const fromPrice = Math.max(n.peakPrice, prev?.era.fieldNotes.peakPrice ?? 0);
       const fromCap = Math.max(u.peakMarketCapUsd, prev?.usage.peakMarketCapUsd ?? 0);
       const drop = fromPrice > 0 ? (1 - n.endPrice / fromPrice) * 100 : 0;
       const erased = fmtCompactUsd(Math.max(0, fromCap - u.endMarketCapUsd));
-      return pct !== null && pct < 0
-        ? `SOL dropped ${wholePct(drop)} — and daily trading volume contracted ${wholePct(pct)}, erasing ${erased} in market cap as speculative activity dried up.`
-        : `SOL dropped ${wholePct(drop)} even as daily trading volume ${volumeShift(pct)}, erasing ${erased} in market cap in a wave of selling.`;
+      const fall =
+        pct !== null && pct < 0
+          ? `SOL dropped ${wholePct(drop)} — and daily trading volume contracted ${wholePct(pct)}, erasing ${erased} in market cap as speculative activity dried up.`
+          : `SOL dropped ${wholePct(drop)} even as daily trading volume ${volumeShift(pct)}, erasing ${erased} in market cap in a wave of selling.`;
+      // Like price and cap, TVL falls from the higher of this chapter's and the previous chapter's peak.
+      const fromTvl = Math.max(u.startDefiTvlUsd ?? 0, u.peakDefiTvlUsd ?? 0, prev?.usage.peakDefiTvlUsd ?? 0);
+      const endTvl = u.endDefiTvlUsd ?? 0;
+      if (u.startDefiTvlUsd === undefined || !(endTvl > 0) || endTvl >= fromTvl) return fall;
+      return `${fall} Solana DeFi TVL collapsed ${wholePct((1 - endTvl / fromTvl) * 100)}, from ${fmtCompactUsd(fromTvl)} to ${fmtCompactUsd(endTvl)}.`;
     }
     case 'ice-age': {
       const line = ctx.cfg.iceAgeBelowHigh === 0.5 ? 'half' : pctOf(ctx.cfg.iceAgeBelowHigh) + ' of';
@@ -941,7 +1005,11 @@ function concludeEra(era: DetectedEra, u: UsageNumbers, prev: { era: DetectedEra
           : ratio > 0
             ? ` — ${wholePct((1 - ratio) * 100)} below the ${ctx.launchYear} launch year`
             : '';
-      return `Price ${sits} below ${line} its peak daily close, yet Solana still ${averages} ${fmtCompactUsd(u.avgDailyVolumeUsd)}/day in spot volume${vsLaunch}.`;
+      const spot = `Price ${sits} below ${line} its peak daily close, yet Solana still ${averages} ${fmtCompactUsd(u.avgDailyVolumeUsd)}/day in spot volume${vsLaunch}.`;
+      const tvl = u.endDefiTvlUsd ? `DeFi TVL ${ctx.isLatest ? 'stands at' : 'ended at'} ${fmtCompactUsd(u.endDefiTvlUsd)}` : '';
+      const dex = u.avgDailyDexVolumeUsd ? `onchain DEX volume ${averages} ${fmtCompactUsd(u.avgDailyDexVolumeUsd)}/day` : '';
+      const defi = tvl && dex ? `${tvl} and ${dex}` : tvl || dex;
+      return defi ? `${spot} ${defi.charAt(0).toUpperCase()}${defi.slice(1)}.` : spot;
     }
     default:
       return `SOL averaged ${vol} in spot volume over ${n.days} days, ${capShift(u.marketCapDeltaUsd)}.`;
@@ -964,6 +1032,9 @@ export function computeEraUsage(
   const launchDays = daily.filter((d) => d.date.startsWith(launchYear));
   const launchYearAvgVolume =
     launchDays.reduce((sum, d) => sum + (Number.isFinite(d.volume) ? d.volume : 0), 0) / Math.max(1, launchDays.length);
+  let record: DailyPoint | undefined;
+  for (const d of daily) if ((d.dexVolumeUsd ?? 0) > (record?.dexVolumeUsd ?? 0)) record = d;
+  const dexVolumeRecord = record?.dexVolumeUsd ? { date: record.date, usd: record.dexVolumeUsd } : undefined;
   let prev: { era: DetectedEra; usage: UsageNumbers } | undefined;
   return eras.map((era, i) => {
     const u = measureUsage(daily, era, creatures);
@@ -976,6 +1047,7 @@ export function computeEraUsage(
       launchYearAvgVolume,
       isLatest: i === eras.length - 1,
       cfg,
+      dexVolumeRecord,
     });
     if (era.startIndex >= 0) prev = { era, usage: u };
     return { ...u, conclusion };

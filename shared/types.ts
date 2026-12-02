@@ -22,6 +22,10 @@ export interface DailyPoint {
   marketCap: number;
   /** 24h trading volume in USD. */
   volume: number;
+  /** Solana DeFi TVL in USD on this UTC date (DeFiLlama, available from 2021-03-17). */
+  tvlUsd?: number;
+  /** Total Solana onchain DEX volume in USD on this UTC date (DeFiLlama, from 2022-09-14 once it covers Raydium and Orca). */
+  dexVolumeUsd?: number;
 }
 
 /**
@@ -137,6 +141,16 @@ export interface EraUsageMetrics {
   tokensBorn: number;
   /** How many of those still trade today (not fossils). */
   tokensAliveToday: number;
+  /** Solana DeFi TVL over the chapter's days that DeFiLlama covers (absent before 2021-03-17). */
+  avgDefiTvlUsd?: number;
+  peakDefiTvlUsd?: number;
+  peakDefiTvlDate?: string;
+  startDefiTvlUsd?: number;
+  endDefiTvlUsd?: number;
+  /** Total Solana onchain DEX volume over the chapter's covered days (absent before 2022-09-14). */
+  avgDailyDexVolumeUsd?: number;
+  peakDailyDexVolumeUsd?: number;
+  peakDailyDexVolumeDate?: string;
   /** One editorial sentence drawn only from the numbers above and the chapter's price story. */
   conclusion: string;
 }
@@ -533,6 +547,14 @@ export interface DexUsage24h {
   tvlUsd: number;
   /** Capital efficiency: volume24hUsd / tvlUsd, two decimals (0 when TVL is 0). 20 = turns over its TVL 20×/day. */
   volumeToTvlRatio?: number;
+  /** Protocol-wide totals across ALL pools on Solana (from DeFiLlama), never truncated to top 20. */
+  protocolVolume24hUsd?: number;
+  protocolVolume7dUsd?: number;
+  protocolVolume30dUsd?: number;
+  protocolFees24hUsd?: number;
+  protocolFees30dUsd?: number;
+  /** Protocol 24h fees / protocol 24h volume as a percentage (e.g. 1.25% on Pump.fun vs 0.08% on Orca). */
+  effectiveFeeRatePct?: number;
 }
 
 /** One weekly snapshot of every DEX's survival rates, keyed by the week's Monday (UTC). */
@@ -602,12 +624,20 @@ export interface GraduationBridge {
   toDay30Pct: number;
   fromAliveTodayPct: number;
   toAliveTodayPct: number;
-  /** PumpSwap 24 h volume / Pump.fun 24 h volume (top pools); null when either is unmeasured or zero. */
+  /**
+   * PumpSwap 24 h volume / Pump.fun 24 h volume: protocol-wide (DeFiLlama) when both sides have it, else
+   * top-pool; null when either is unmeasured or zero.
+   */
   volumeMultiple: number | null;
   /** PumpSwap 24 h swaps / Pump.fun 24 h swaps. */
   swapsMultiple: number | null;
   /** PumpSwap 24 h pool-level traders / Pump.fun 24 h pool-level traders. */
   tradersMultiple: number | null;
+  /** PumpSwap protocol 24 h fees / Pump.fun protocol 24 h fees (DeFiLlama). */
+  feesMultiple?: number | null;
+  /** Pump.fun + PumpSwap protocol fees (DeFiLlama); null unless both sides are measured. */
+  combinedFees24hUsd?: number | null;
+  combinedFees30dUsd?: number | null;
   /** One factual sentence assembled only from the numbers above. */
   summary: string;
 }
@@ -650,7 +680,7 @@ export interface FieldDispatchData {
 
 /** One asset class: its tokenized market cap on CoinGecko against a cited TradFi benchmark. */
 export interface TradFiScaleItem {
-  id: 'gold' | 'equities' | 'money';
+  id: 'gold' | 'equities' | 'stablecoins' | 'treasuries' | 'private-credit';
   /** e.g. 'Tokenized gold'. */
   label: string;
   coingeckoCategoryId: string;
@@ -664,6 +694,54 @@ export interface TradFiScaleItem {
   headroomMultiple: number;
   /** e.g. 'World Gold Council, above-ground stocks'. */
   sourceCitation: string;
+  /** CoinGecko category 24 h volume. */
+  volume24hUsd?: number;
+  /** volume24hUsd / tokenizedUsd × 100, two decimals: how fast the tokenized float turns over in a day. */
+  dailyTurnoverPct?: number;
+}
+
+/** Regulatory slices of the stablecoin market, from CoinGecko categories. Shares are of all stablecoins. */
+export interface StablecoinComplianceSummary {
+  totalStablecoinsUsd: number;
+  geniusActUsd: number;
+  geniusActSharePct: number;
+  micaUsd: number;
+  micaSharePct: number;
+  yieldBearingUsd: number;
+  yieldBearingSharePct: number;
+}
+
+/** A leading tokenized product by market cap (all chains). */
+export interface RwaProductLeader {
+  id: string;
+  symbol: string;
+  name: string;
+  bucket: 'treasuries' | 'stocks';
+  priceUsd: number;
+  marketCapUsd: number;
+  volume24hUsd: number;
+  change24hPct: number | null;
+}
+
+/** A DeFiLlama RWA protocol with TVL on Solana. */
+export interface SolanaRwaProtocol {
+  name: string;
+  slug: string;
+  solanaTvlUsd: number;
+  totalTvlUsd: number;
+  /** solanaTvlUsd / totalTvlUsd × 100, one decimal. */
+  solanaSharePct: number;
+  url?: string;
+}
+
+/** A tokenized stock's Solana price against CoinGecko's cross-venue tokenized reference price. */
+export interface SpotReferenceSpread {
+  symbol: string;
+  referenceName: string;
+  referencePriceUsd: number;
+  onchainPriceUsd: number;
+  /** (onchain / reference − 1) × 100, two decimals; positive is a premium. */
+  spreadPct: number;
 }
 
 /** One hourly price sample of a tokenized stock, tagged with whether the NYSE was open. */
@@ -729,4 +807,40 @@ export interface RwaBiomeData {
   goldHistory90d: { date: string; marketCapUsd: number }[];
   totalTrackedIssuers: number;
   featuredIssuers: string[];
+  stablecoinCompliance?: StablecoinComplianceSummary;
+  topProducts?: RwaProductLeader[];
+  /** DeFiLlama RWA protocols with ≥ $100k on Solana, largest first (top 10). */
+  solanaProtocols?: SolanaRwaProtocol[];
+  totalSolanaRwaTvlUsd?: number;
+  spotSpread?: SpotReferenceSpread;
+  solanaCatalog?: SolanaRwaCatalogSummary;
+}
+
+export type SolanaRwaBucket = 'stocks' | 'treasuries' | 'gold' | 'credit-funds';
+
+export interface SolanaRwaCatalogItem {
+  id: string;
+  symbol: string;
+  name: string;
+  bucket: SolanaRwaBucket;
+  mint: string;
+  priceUsd: number;
+  marketCapUsd: number;
+  volume24hUsd: number;
+  change24hPct: number | null;
+  geckoTerminalUrl: string;
+}
+
+export interface SolanaRwaCatalogSummary {
+  totalCount: number;
+  countsByBucket: {
+    stocks: number;
+    treasuries: number;
+    gold: number;
+    creditFunds: number;
+  };
+  /** Note explaining that global cross-chain mcap is reported for multi-chain assets like BUIDL/USDY/PAXG. */
+  note: string;
+  /** Top assets sorted by marketCapUsd desc (capped at 60 items for fast UI). */
+  items: SolanaRwaCatalogItem[];
 }

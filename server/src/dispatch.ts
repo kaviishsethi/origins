@@ -270,7 +270,7 @@ export async function getFieldDispatch(
     getSectorPulse(cfg).catch((): SectorPulse[] => []), // the dispatch still reads true without sectors
     getRwaData(cfg).catch(() => null), // ...and without First Cities
   ]);
-  const key = `origins:dispatch:v3|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
+  const key = `origins:dispatch:v4|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
   if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
   const value = buildFieldDispatch(world, lab, sectors, now, rwa);
   dispatchMemo = { key, at: now, value };

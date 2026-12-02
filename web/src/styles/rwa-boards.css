@@ -1,0 +1,1046 @@
+/* RWAs vs. Wall Street: the five one-screen Data Boards (RwaBiome.tsx) and their shell (FirstCitiesWorld.tsx).
+   Desktop: every board is one fixed-height sheet; the visual takes whatever the lead and stat strip leave.
+   Flat editorial surface: hairlines separate, nothing is boxed inside the sheet.
+   Shared lab-* classes are overridden with doubled selectors, so load order against lab.css never matters. */
+
+.rwa-wrap {
+  --rwa-line: rgba(255, 255, 255, 0.1);
+  --rwa-faint: rgba(255, 255, 255, 0.06);
+  /* The flat editorial palette: ivory for the active control, four data hues, no brand gradient. */
+  --rwa-ivory: #f4f1ea;
+  --rwa-ink: #15122a;
+  --rwa-amber: #f4b942;
+  --rwa-teal: #4fd1a5;
+  --rwa-sky: #6ea8fe;
+  --rwa-coral: #f07167;
+  --rwa-up: var(--rwa-teal);
+  --rwa-down: var(--rwa-coral);
+}
+
+/* --- World view: the dock and one quiet Data pill ----------------------------------------- */
+
+.lab-world-hud.rwa-hud {
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-end;
+}
+.rwa-data-pill {
+  appearance: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(21, 18, 42, 0.86);
+  color: var(--paper);
+  font: 700 14px/1 var(--font);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.rwa-data-pill:hover {
+  border-color: #f4f1ea;
+  background: rgba(21, 18, 42, 0.96);
+}
+/* Desktop: the dock stays centred; the one quiet Data button sits at the bottom-right corner. */
+.lab-world-city:not(.is-split) .rwa-data-pill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.rwa-data-pill:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.lab-world-city.is-split .lab-world-hud.rwa-hud {
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* --- The sheet ---------------------------------------------------------------------------- */
+
+.lab-board-wrap.rwa-wrap {
+  align-items: center;
+  padding: 76px 24px 16px;
+}
+.lab-board.rwa-board {
+  align-self: center;
+  max-width: 1120px;
+  /* One viewport: at most 640 px, never taller than the screen less 56 px, and always under the
+     app's 76 px top bar. Nothing scrolls on desktop; the content is sized to fit. */
+  height: min(640px, calc(100dvh - 56px), calc(100dvh - 92px));
+  max-height: calc(100dvh - 92px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: rgba(19, 16, 38, 0.97);
+}
+.rwa-board ::selection {
+  background: color-mix(in srgb, var(--hab) 40%, transparent);
+  color: #fff;
+}
+.rwa-board :focus-visible {
+  outline: 2px solid var(--hab);
+  outline-offset: 2px;
+}
+
+.rwa-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 14px 28px;
+  border-bottom: 1px solid var(--rwa-line);
+}
+.rwa-title {
+  margin: 0;
+  min-width: 0;
+  font: 800 24px/1.15 var(--font);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.rwa-count {
+  margin-left: 12px;
+  font: 600 14px/1 var(--font);
+  letter-spacing: 0;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rwa-nav {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+.rwa-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 28px 18px;
+  /* Desktop never scrolls the sheet (phones re-enable it below); only Board 3's table scrolls. */
+  overflow: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  animation: lab-fade 0.3s ease both;
+}
+.rwa-body > * {
+  flex: none;
+}
+
+.rwa-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--rwa-line);
+}
+.rwa-step {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 40%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--paper);
+  font: 700 14px/1.2 var(--font);
+  cursor: pointer;
+}
+.rwa-step span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rwa-step:hover:not(:disabled) {
+  background: var(--rwa-faint);
+}
+.rwa-step:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.rwa-dots {
+  display: flex;
+}
+.rwa-dots button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.rwa-dots button::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+.rwa-dots button:hover::before {
+  background: rgba(255, 255, 255, 0.5);
+}
+.rwa-dots button.is-on::before {
+  width: 20px;
+  background: var(--hab);
+}
+
+/* --- Shared pieces ------------------------------------------------------------------------ */
+
+.rwa-lead {
+  margin: 0;
+  max-width: 88ch;
+  font: 700 22px/1.3 var(--font);
+  letter-spacing: -0.015em;
+  color: #fff;
+  text-wrap: balance;
+}
+
+.rwa-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+}
+.rwa-strip > div {
+  min-width: 0;
+  padding: 2px 20px;
+  border-left: 1px solid var(--rwa-line);
+}
+.rwa-strip > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.rwa-strip dt {
+  font: 600 12.5px/1.3 var(--font);
+  color: var(--mute);
+}
+.rwa-strip dd {
+  margin: 4px 0 0;
+  font: 800 26px/1.1 var(--font);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rwa-strip dd.rwa-strip-sub {
+  margin-top: 3px;
+  font: 500 12.5px/1.3 var(--font);
+  letter-spacing: 0;
+  color: var(--mute);
+}
+
+.is-up {
+  color: var(--rwa-up);
+}
+.is-down {
+  color: var(--rwa-down);
+}
+.rwa-strip dd.is-up {
+  color: var(--rwa-up);
+}
+.rwa-strip dd.is-down {
+  color: var(--rwa-down);
+}
+.rwa-muted {
+  margin: 0;
+  color: var(--mute);
+}
+.rwa-note {
+  font: 500 12.5px/1.3 var(--font);
+  color: var(--mute);
+}
+.rwa-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The one visual each board spends its height on. */
+.rwa-body > .rwa-visual {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rwa-visual-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.lab-rwa-chart-wrap.rwa-fill {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.rwa-fill > svg {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+
+.rwa-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--rwa-faint);
+}
+.rwa-seg button {
+  appearance: none;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper);
+  font: 700 13px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rwa-seg button:hover:not(.is-on) {
+  background: var(--rwa-faint);
+}
+.rwa-seg button.is-on {
+  background: var(--rwa-ivory);
+  color: var(--rwa-ink);
+}
+
+.rwa-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rwa-col-title {
+  flex: none;
+  margin: 0 0 8px;
+  font: 700 14px/1.3 var(--font);
+  color: var(--paper);
+}
+
+.rwa-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 13.5px/1.2 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.rwa-table th,
+.rwa-table td {
+  padding: 8px 0 8px 12px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rwa-faint);
+}
+.rwa-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.rwa-table thead th {
+  padding-top: 0;
+  font: 600 12px/1.2 var(--font);
+  color: var(--mute);
+  border-bottom-color: var(--rwa-line);
+}
+.rwa-table tbody th {
+  font-weight: 700;
+  color: #fff;
+}
+.rwa-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.rwa-table tr.is-on th {
+  color: var(--hab);
+}
+
+/* --- 1 · The RWA Stack -------------------------------------------------------------------- */
+
+.rwa-stack-row.is-stablecoins {
+  --c: var(--rwa-teal);
+}
+.rwa-stack-row.is-private-credit {
+  --c: var(--rwa-coral);
+}
+.rwa-stack-row.is-treasuries {
+  --c: var(--rwa-sky);
+}
+.rwa-stack-row.is-gold {
+  --c: var(--rwa-amber);
+}
+.rwa-stack-row.is-equities {
+  --c: var(--rwa-ivory);
+}
+.rwa-stack-rows {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rwa-stack-row {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr) 236px;
+  align-items: center;
+  gap: 20px;
+  border-top: 1px solid var(--rwa-faint);
+}
+.rwa-stack-row:first-child {
+  border-top: 0;
+}
+.rwa-stack-name,
+.rwa-stack-figs {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rwa-stack-name strong {
+  font: 700 15px/1.2 var(--font);
+  color: #fff;
+}
+.rwa-stack-row.is-on .rwa-stack-name strong {
+  color: var(--c);
+}
+.rwa-stack-name span,
+.rwa-stack-figs span {
+  font: 500 12px/1.3 var(--font);
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rwa-stack-figs {
+  text-align: right;
+}
+.rwa-stack-figs strong {
+  font: 800 18px/1.1 var(--font);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.rwa-track {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--rwa-faint);
+}
+.rwa-track-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: var(--c);
+  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.rwa-track-gap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 0 5px 5px 0;
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+.rwa-track-trad {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.75);
+}
+.rwa-ticks {
+  position: relative;
+  flex: none;
+  height: 14px;
+  margin: -4px 256px 0 192px;
+  font: 500 11px/1 var(--font);
+  color: var(--mute);
+}
+.rwa-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.rwa-ticks span:first-child {
+  transform: none;
+}
+.rwa-ticks span:last-child {
+  transform: translateX(-100%);
+}
+.rwa-compliance {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rwa-line);
+}
+.rwa-comp {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rwa-comp-label {
+  font: 500 12.5px/1.2 var(--font);
+  color: var(--mute);
+  white-space: nowrap;
+}
+.rwa-comp-label b {
+  margin-left: 4px;
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.rwa-comp-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.rwa-comp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+.rwa-comp.is-genius .rwa-comp-bar i {
+  background: var(--rwa-sky);
+}
+.rwa-comp.is-mica .rwa-comp-bar i {
+  background: var(--rwa-teal);
+}
+.rwa-comp.is-yield .rwa-comp-bar i {
+  background: var(--rwa-amber);
+}
+.rwa-compliance > .rwa-note {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* --- 2 · 24/7 vs. Wall Street ------------------------------------------------------------- */
+
+.rwa-legend {
+  display: inline-flex;
+  gap: 14px;
+  font: 500 12.5px/1 var(--font);
+  color: var(--mute);
+}
+.rwa-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.rwa-legend span::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.rwa-legend .is-open::before {
+  background: rgba(255, 210, 122, 0.55);
+}
+.rwa-legend .is-closed::before {
+  background: #1c2878;
+  box-shadow: inset 0 0 0 1px rgba(192, 204, 255, 0.35);
+}
+.rwa-sky {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
+  color: var(--paper);
+  font: 700 13px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rwa-sky:hover {
+  border-color: #ffd27a;
+}
+.rwa-sky.is-day {
+  border-color: #ffd27a;
+  color: #ffd27a;
+}
+.rwa-sky svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* --- 3 and 4 · Two columns, one hairline -------------------------------------------------- */
+
+.rwa-split {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+/* Outranks `.rwa-body > .rwa-visual { display: flex }`, so the two columns keep their grid widths. */
+.rwa-body > .rwa-split {
+  display: grid;
+  gap: 0;
+}
+.rwa-split > .rwa-col {
+  padding-right: 28px;
+}
+.rwa-split > .rwa-col + .rwa-col {
+  padding-right: 0;
+  padding-left: 28px;
+  border-left: 1px solid var(--rwa-line);
+}
+.rwa-phone-only {
+  display: none;
+}
+
+.rwa-protocols {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rwa-protocols li {
+  display: grid;
+  grid-template-columns: minmax(84px, 128px) minmax(0, 1fr) 64px 92px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rwa-faint);
+  font-variant-numeric: tabular-nums;
+}
+.rwa-protocols li:last-child {
+  border-bottom: 0;
+}
+.rwa-protocol-name {
+  min-width: 0;
+  font: 700 13.5px/1.2 var(--font);
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rwa-protocol-name a {
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.rwa-protocol-name a:hover {
+  text-decoration: underline;
+}
+.rwa-protocol-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rwa-faint);
+  overflow: hidden;
+}
+.rwa-protocol-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--rwa-up);
+}
+.rwa-protocols strong {
+  font: 800 14px/1 var(--font);
+  color: #fff;
+  text-align: right;
+}
+.rwa-protocol-share {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Board 3: protocol TVL (38%) beside the live catalog (62%), whose table alone scrolls. */
+.rwa-split.rwa-solana {
+  grid-auto-flow: row;
+  grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.rwa-solana > .rwa-col {
+  min-height: 0;
+}
+.rwa-col-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+.rwa-col-head .rwa-col-title {
+  margin: 0;
+}
+.rwa-col-head .rwa-seg button {
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+.rwa-col-src {
+  flex: none;
+  margin: 8px 0 0;
+  font: 500 12px/1.3 var(--font);
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rwa-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  border-radius: 4px;
+}
+.rwa-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.rwa-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.rwa-catalog thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: 2px;
+  background: rgb(19, 16, 38);
+}
+.rwa-catalog td:last-child,
+.rwa-catalog th:last-child {
+  width: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.rwa-token {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rwa-token b {
+  font-weight: 700;
+  color: #fff;
+}
+.rwa-token span {
+  max-width: 22ch;
+  font: 500 11.5px/1.2 var(--font);
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rwa-token.is-num {
+  align-items: flex-end;
+}
+.rwa-dim {
+  color: var(--mute);
+}
+.rwa-link {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--mute);
+  vertical-align: middle;
+}
+.rwa-link:hover {
+  color: #fff;
+  background: var(--rwa-faint);
+}
+.rwa-link svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rwa-issuers {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rwa-line);
+  font: 500 13px/1.5 var(--font);
+  color: var(--mute);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.rwa-issuers strong {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* --- 5 · Tokenized gold and the open data ------------------------------------------------- */
+
+.rwa-fill .lab-rwa-strata {
+  margin: 0;
+  border-radius: 12px;
+}
+.rwa-chart-caption {
+  fill: var(--mute);
+  font: 600 12px var(--font);
+}
+.rwa-method {
+  margin: 0;
+  font: 500 13px/1.5 var(--font);
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rwa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rwa-line);
+}
+.rwa-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rwa-credits {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font: 500 12.5px/1.2 var(--font);
+  color: var(--mute);
+}
+.rwa-credits > a {
+  color: var(--paper);
+  font-weight: 700;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.rwa-credits > a:hover {
+  text-decoration: underline;
+}
+
+/* --- Desktop: the 640 px sheet keeps one tight rhythm at 1280×720 and 1440×900 alike --------- */
+
+@media (min-width: 768px) {
+  .rwa-head {
+    padding-top: 12px;
+    padding-bottom: 10px;
+  }
+  .rwa-title {
+    font-size: 21px;
+  }
+  .rwa-body {
+    gap: 14px;
+    padding-top: 16px;
+    padding-bottom: 14px;
+  }
+  .rwa-lead {
+    font-size: 20px;
+  }
+  .rwa-strip dd {
+    font-size: 22px;
+  }
+  .rwa-table th,
+  .rwa-table td {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .rwa-protocols li {
+    padding: 7px 0;
+  }
+  .rwa-compliance,
+  .rwa-actions,
+  .rwa-issuers {
+    padding-top: 10px;
+  }
+  .rwa-foot {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+/* --- Phone: a near-full sheet whose body scrolls ------------------------------------------ */
+
+@media (max-width: 767px) {
+  .lab-board-wrap.rwa-wrap {
+    padding: 60px 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  .lab-board.rwa-board {
+    height: calc(100dvh - 68px - env(safe-area-inset-bottom));
+    max-height: none;
+    border-radius: 18px;
+  }
+  .rwa-head {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 12px 10px 18px;
+  }
+  .rwa-title {
+    font-size: 19px;
+  }
+  .rwa-count {
+    margin-left: 8px;
+    font-size: 13px;
+  }
+  .rwa-body {
+    gap: 16px;
+    padding: 16px 18px 20px;
+    overflow-y: auto;
+  }
+  .rwa-split.rwa-solana {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .rwa-scroll {
+    flex: none;
+    max-height: 420px;
+  }
+  .rwa-col-src {
+    white-space: normal;
+  }
+  /* Phone: the catalog keeps token, market cap, holders and the link; type and price drop. */
+  .rwa-catalog th:nth-child(2),
+  .rwa-catalog td:nth-child(2),
+  .rwa-catalog th:nth-child(3),
+  .rwa-catalog td:nth-child(3) {
+    display: none;
+  }
+  .rwa-token span {
+    max-width: 16ch;
+  }
+  .rwa-method {
+    white-space: normal;
+  }
+  .rwa-lead {
+    font-size: 18px;
+  }
+  .rwa-strip {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .rwa-strip > div {
+    padding: 0 0 0 14px;
+  }
+  .rwa-strip > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .rwa-strip dd {
+    font-size: 21px;
+  }
+  .rwa-strip dd.rwa-strip-sub {
+    white-space: normal;
+  }
+  .rwa-body > .rwa-visual {
+    flex: none;
+  }
+  .lab-rwa-chart-wrap.rwa-fill {
+    flex: none;
+    height: 280px;
+  }
+  .rwa-sky {
+    margin-left: 0;
+  }
+  .rwa-stack-rows {
+    flex: none;
+    grid-template-rows: none;
+  }
+  .rwa-stack-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 12px 0;
+  }
+  .rwa-stack-row .rwa-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .rwa-ticks {
+    display: none;
+  }
+  .rwa-compliance {
+    flex-wrap: wrap;
+    gap: 14px 20px;
+  }
+  .rwa-comp {
+    flex: 1 1 40%;
+  }
+  .rwa-split {
+    grid-auto-flow: row;
+    row-gap: 18px;
+  }
+  .rwa-split > .rwa-col {
+    padding-right: 0;
+  }
+  .rwa-split > .rwa-col + .rwa-col {
+    padding: 18px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--rwa-line);
+  }
+  .rwa-protocols li {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px 12px;
+  }
+  .rwa-protocol-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .rwa-phone-only {
+    display: inline-flex;
+    justify-self: start;
+  }
+  .rwa-leaders[data-bucket='treasuries'] .rwa-col.is-stocks,
+  .rwa-leaders[data-bucket='stocks'] .rwa-col.is-treasuries {
+    display: none;
+  }
+  .rwa-leaders > .rwa-col + .rwa-col {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .rwa-issuers {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+  .rwa-actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .rwa-step {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rwa-body,
+  .rwa-track-fill,
+  .rwa-dots button::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

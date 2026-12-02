@@ -230,7 +230,7 @@
   color: rgba(242, 240, 250, 0.78);
 }
 .lab-eyebrow {
-  color: var(--solana-end);
+  color: var(--teal);
   text-shadow: 0 1px 8px rgba(10, 5, 32, 0.7);
 }
 .lab-muted {
@@ -291,7 +291,7 @@
   flex: none;
 }
 .lab-action-accent {
-  border-color: rgba(20, 241, 149, 0.55);
+  border-color: rgba(79, 209, 165, 0.55);
 }
 .lab-credit {
   display: inline-flex;
@@ -382,7 +382,7 @@
 }
 .lab-map-branch {
   fill: none;
-  stroke: #14f195;
+  stroke: #4fd1a5;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-dasharray: 1 9;
@@ -422,7 +422,7 @@
   stroke: #9fb4ff;
 }
 .lab-map-beacon.is-mint {
-  stroke: #14f195;
+  stroke: #4fd1a5;
 }
 .lab-map-island.is-hot .lab-map-beacon {
   stroke-width: 3;
@@ -535,7 +535,7 @@
   --accent: #7a92ff;
 }
 .lab-map-plaque.is-outpost {
-  --accent: #14f195;
+  --accent: #4fd1a5;
   width: min(270px, calc(100vw - 32px));
 }
 .lab-map-plaque.is-hot,
@@ -565,7 +565,7 @@
   padding: 8px 13px;
   border-radius: 999px;
   background: var(--accent);
-  color: #0b0a24;
+  color: var(--ink);
   font: 800 13px/1 var(--font);
 }
 
@@ -669,12 +669,12 @@
 }
 .lab-lens .is-on,
 .lab-tabs .is-on {
-  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
-  color: #0b0a24;
+  background: var(--ivory);
+  color: var(--ink);
 }
 .lab-lens .is-on:hover,
 .lab-tabs .is-on:hover {
-  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+  background: var(--ivory);
 }
 .lab-tabs {
   display: flex;
@@ -704,7 +704,7 @@
   gap: 8px;
 }
 .lab-dock-chip {
-  --hab: #14f195;
+  --hab: #4fd1a5;
   appearance: none;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -783,7 +783,7 @@
 }
 .lab-insp-big strong {
   font: 800 40px/1 var(--font);
-  color: #14f195;
+  color: #4fd1a5;
   font-variant-numeric: tabular-nums;
 }
 .lab-insp-big span {
@@ -845,7 +845,7 @@
   color: var(--mute);
 }
 .lab-pool-token a:hover .lab-ticker {
-  border-color: var(--solana-end);
+  border-color: var(--teal);
 }
 .lab-pool-token small {
   font: 500 11px/1.2 var(--font);
@@ -854,7 +854,7 @@
 
 /* --- Hatchery scene ---------------------------------------------------------------------- */
 .lab-hab {
-  --hab: #14f195;
+  --hab: #4fd1a5;
   cursor: pointer;
   outline: none;
 }
@@ -1042,7 +1042,7 @@
   font: 600 11px var(--font);
 }
 .lab-vault-share {
-  fill: #14f195;
+  fill: #4fd1a5;
   font: 800 12px var(--font);
 }
 .lab-vault-spark {
@@ -1050,7 +1050,7 @@
 }
 .lab-citizen-ring {
   fill: none;
-  stroke: #14f195;
+  stroke: #4fd1a5;
   stroke-width: 2;
 }
 .lab-citizen-label {
@@ -1061,7 +1061,7 @@
   stroke-width: 3px;
 }
 .lab-citizen-label {
-  fill: #14f195;
+  fill: #4fd1a5;
 }
 .lab-citizen-art {
   pointer-events: none;
@@ -1073,12 +1073,12 @@
   outline: none;
 }
 .lab-citizen-hit:focus-visible {
-  stroke: #14f195;
+  stroke: #4fd1a5;
   stroke-width: 2;
   stroke-dasharray: 4 3;
 }
 .lab-citizen-beacon {
-  fill: #14f195;
+  fill: #4fd1a5;
   opacity: 0.55;
   pointer-events: none;
 }
@@ -1153,9 +1153,9 @@
   cursor: pointer;
 }
 .lab-tickers .is-on {
-  background: #14f195;
-  border-color: #14f195;
-  color: #0b0a24;
+  background: #4fd1a5;
+  border-color: #4fd1a5;
+  color: var(--ink);
 }
 .lab-rwa-chart-wrap {
   width: 100%;
@@ -1176,7 +1176,7 @@
    Centred over the world, never wider than 960 px; head and step bar stay put while the body scrolls.
    Near-opaque instead of a backdrop blur: a blur over the animated scene would repaint every frame. */
 .lab-board-wrap {
-  --hab: #14f195;
+  --hab: #4fd1a5;
   position: absolute;
   inset: 0;
   z-index: 8;
@@ -1430,13 +1430,13 @@
   color: #fff;
 }
 .lab-kpi.is-mint strong {
-  color: #14f195;
+  color: #4fd1a5;
 }
 .lab-kpi.is-gold strong {
   color: #ffd27a;
 }
 .lab-kpi.is-up strong {
-  color: #14f195;
+  color: #4fd1a5;
 }
 .lab-kpi.is-down strong {
   color: #ff8a6a;
@@ -1460,7 +1460,7 @@
 .lab-kpi-split i {
   display: block;
   height: 100%;
-  background: #14f195;
+  background: #4fd1a5;
 }
 .lab-kpi-split-label {
   display: flex;
@@ -1487,8 +1487,8 @@
   padding: 0 20px;
   border-radius: 999px;
   border: 0;
-  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
-  color: #0b0a24;
+  background: var(--ivory);
+  color: var(--ink);
   font: 700 14px/1.2 var(--font);
   box-shadow: 0 10px 30px rgba(8, 6, 24, 0.45);
   cursor: pointer;
@@ -1560,7 +1560,7 @@
   font-variant-numeric: tabular-nums;
 }
 .lab-rwa-scale-rows .is-tok {
-  color: #14f195;
+  color: #4fd1a5;
 }
 .lab-rwa-scale-rows .is-trad {
   color: #ffd27a;
@@ -1573,8 +1573,8 @@
   gap: 14px;
 }
 .lab-rwa-asset.is-on {
-  border-color: #14f195;
-  box-shadow: 0 0 0 1px #14f195;
+  border-color: #4fd1a5;
+  box-shadow: 0 0 0 1px #4fd1a5;
 }
 
 @media (max-width: 860px) {
@@ -1740,7 +1740,7 @@
   color: var(--mute);
 }
 .lab-matrix .is-key {
-  color: #14f195;
+  color: #4fd1a5;
   font-weight: 800;
 }
 .lab-matrix-name {
@@ -1806,7 +1806,7 @@
   color: var(--mute);
 }
 .lab-matrix-card-row .is-key dd {
-  color: #14f195;
+  color: #4fd1a5;
   font-weight: 800;
 }
 .lab-matrix-card-row.is-usage {
@@ -1845,7 +1845,7 @@
   font-weight: 600;
 }
 .lab-bars-bar {
-  fill: #14f195;
+  fill: #4fd1a5;
   opacity: 0.55;
 }
 .is-key .lab-bars-bar {
@@ -1882,7 +1882,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #14f195;
+  background: #4fd1a5;
 }
 .lab-pools-fossil .lab-pools-dot {
   background: #c8a88a;
@@ -2120,7 +2120,7 @@
 /* A. Scale */
 
 .lab-rwa-scale-card {
-  --tok: #14f195;
+  --tok: #4fd1a5;
   display: flex;
   flex-direction: column;
   padding: 16px 16px 14px;
@@ -2134,7 +2134,7 @@
   font: 800 44px/1 var(--font);
   font-variant-numeric: tabular-nums;
   color: var(--tok);
-  text-shadow: 0 0 24px rgba(20, 241, 149, 0.25);
+  text-shadow: 0 0 24px rgba(79, 209, 165, 0.25);
 }
 .lab-rwa-ruler {
   position: relative;
@@ -2155,7 +2155,7 @@
   top: 18px;
   height: 8px;
   border-radius: 4px;
-  background: linear-gradient(90deg, rgba(20, 241, 149, 0.55), rgba(255, 210, 122, 0.55));
+  background: linear-gradient(90deg, rgba(79, 209, 165, 0.55), rgba(255, 210, 122, 0.55));
 }
 .lab-rwa-ruler-mark {
   position: absolute;
@@ -2168,8 +2168,8 @@
   box-sizing: border-box;
 }
 .lab-rwa-ruler-mark.is-tok {
-  background: #14f195;
-  box-shadow: 0 0 12px rgba(20, 241, 149, 0.7);
+  background: #4fd1a5;
+  box-shadow: 0 0 12px rgba(79, 209, 165, 0.7);
 }
 .lab-rwa-ruler-mark.is-trad {
   background: #ffd27a;
@@ -2254,7 +2254,7 @@
 }
 .lab-rwa-chart-dot {
   fill: #fff;
-  stroke: #14f195;
+  stroke: #4fd1a5;
   stroke-width: 2.5;
 }
 .lab-rwa-callout rect {
@@ -2353,7 +2353,7 @@
 }
 .lab-rwa-conc-bar .is-rest,
 .lab-rwa-conc-legend .is-rest::before {
-  background: #14f195;
+  background: #4fd1a5;
 }
 .lab-rwa-conc-legend {
   display: flex;
@@ -2415,7 +2415,7 @@
   align-items: center;
   gap: 4px;
   white-space: nowrap;
-  color: var(--solana-end);
+  color: var(--teal);
   text-decoration: none;
 }
 .lab-rwa-asset-foot a:hover {
@@ -2612,7 +2612,7 @@
    Embeds: bare, frameless, fluid (600×420 and 800×480 iframes)
    ============================================================================================= */
 .embed {
-  --embed-accent: #14f195;
+  --embed-accent: #4fd1a5;
   min-height: 100vh;
   box-sizing: border-box;
   display: flex;
@@ -2673,7 +2673,7 @@
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: #14f195;
+  background: #4fd1a5;
 }
 .embed-legend i.is-today {
   background: #ffd27a;
@@ -2731,7 +2731,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  background: #14f195;
+  background: #4fd1a5;
 }
 .embed-hbar.is-today .embed-hbar-fill {
   background: #ffd27a;
@@ -2883,7 +2883,7 @@
 }
 .embed-rwa-scale strong {
   font: 800 24px/1 var(--font);
-  color: #14f195;
+  color: #4fd1a5;
   font-variant-numeric: tabular-nums;
 }
 .embed-rwa-scale span {
@@ -3128,4 +3128,372 @@
 .lab-board-panel .lab-eggs,
 .lab-board-panel .lab-bars {
   max-width: 340px;
+}
+
+/* --- M12B-2 · Protocol-wide DEX economics ------------------------------------------------- */
+
+/* The world's one-breath finding, under the title (hidden while a board is open). */
+.lab-world-headline {
+  margin: 10px 0 0;
+  max-width: 500px;
+  font: 600 15px/1.45 var(--font);
+  color: rgba(242, 240, 250, 0.94);
+  text-wrap: pretty;
+  text-shadow: 0 1px 12px rgba(10, 5, 32, 0.7);
+}
+.lab-world.is-split .lab-world-headline {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Map: the featured deep-dive plaque carries a quiet badge and a resting glow. */
+.lab-map-badge {
+  align-self: flex-start;
+  margin-bottom: 2px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font: 800 11px/1 var(--font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #0e0b26;
+  background: linear-gradient(90deg, #a8b8ff, #7a92ff);
+}
+.lab-map-plaque.is-featured {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 30px color-mix(in srgb, var(--accent) 26%, transparent), 0 14px 36px rgba(8, 6, 24, 0.45);
+}
+
+.lab-kpi-note {
+  margin-top: 4px;
+  font: 500 11px/1.3 var(--font);
+  color: var(--mute);
+}
+
+/* Volume share vs. fee share: two thin bars per venue, the row walks the gecko there. */
+.lab-share ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lab-share-legend {
+  display: flex;
+  gap: 14px;
+  margin: 6px 0 8px;
+  font: 600 11px/1.2 var(--font);
+  color: var(--mute);
+}
+.lab-share-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: 1px;
+}
+.lab-share-legend .is-vol::before {
+  background: #4fd1a5;
+}
+.lab-share-legend .is-fee::before {
+  background: #ffb347;
+}
+.lab-share-row {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px 7px 9px;
+  border: 0;
+  border-left: 3px solid var(--hab);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+.lab-share-row:hover,
+.lab-share-row:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  outline: none;
+}
+.lab-share-row.is-here {
+  background: color-mix(in srgb, var(--hab) 14%, transparent);
+}
+.lab-share-name {
+  font: 700 13px/1.2 var(--font);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lab-share-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.lab-share-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+}
+.lab-share-track i {
+  display: block;
+  height: 7px;
+  min-width: 2px;
+  border-radius: 4px;
+  background: #4fd1a5;
+}
+.lab-share-track.is-fee i {
+  background: #ffb347;
+}
+.lab-share-track b {
+  font: 700 11.5px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: rgba(242, 240, 250, 0.9);
+}
+
+/* Pump.fun + PumpSwap combined fee engine. */
+.lab-engine {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 179, 71, 0.07);
+  border: 1px solid rgba(255, 179, 71, 0.28);
+}
+.lab-engine-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.lab-engine-stats dt {
+  order: 2;
+  font: 600 11px/1.3 var(--font);
+  color: var(--mute);
+}
+.lab-engine-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lab-engine-stats dd {
+  margin: 0;
+  font: 800 22px/1.1 var(--font);
+  font-variant-numeric: tabular-nums;
+  color: #ffd27a;
+}
+.lab-engine-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lab-engine .lab-footnote {
+  margin: 0;
+}
+
+.lab-cohort-note {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Compare matrix cards on phones: six economics in a 3 × 2 grid. */
+.lab-matrix-card-row.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  row-gap: 10px;
+}
+.lab-matrix tr.is-here th,
+.lab-matrix tr.is-here td {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lab-credit a {
+  color: inherit;
+}
+
+/* --- Milestone 13C · Token Launchpads & DEXs one-screen Data Board --------------------------------
+   Shares the top bar, headline, hairline stat strip and buttons with the Solana History board
+   (origins.css .board-*). Desktop: min(640px, viewport − 56px) tall, no outer scroll; only a long
+   tab panel scrolls inside its own column. */
+.lab-board-wrap.is-one {
+  align-items: center;
+  /* Clears the app's top bar (view switch), which sits above the world. */
+  padding: 68px 24px 12px;
+}
+.lab-board.dex-board {
+  align-self: center;
+  max-width: 1040px;
+  height: min(640px, calc(100dvh - 80px));
+  padding: 18px 28px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--ink);
+  box-shadow: 0 28px 70px rgba(8, 6, 24, 0.55);
+}
+.lab-board.dex-board:focus-visible {
+  outline: none;
+}
+.dex-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 32px;
+  margin-top: 16px;
+  animation: lab-fade 0.3s ease both;
+}
+.dex-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.dex-h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font: 600 14px/1.3 var(--font);
+  color: var(--paper);
+}
+.dex-h3 .lab-share-legend {
+  margin: 0;
+  font-weight: 500;
+}
+.dex-tabs {
+  flex: none;
+  align-self: flex-start;
+  margin-bottom: 8px;
+}
+.dex-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+.dex-panel .lab-matrix-wrap {
+  margin: 0 0 8px;
+}
+.dex-panel .lab-matrix th,
+.dex-panel .lab-matrix td {
+  padding: 7px 6px;
+  font-size: 13px;
+}
+.dex-panel .lab-pool-row {
+  padding: 6px 0;
+}
+.dex-panel .lab-caveat {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.dex-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.dex-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dex-foot .board-btn {
+  min-height: 30px;
+  font-size: 12px;
+}
+/* Venue identity is a small dot, never a stripe down one side of the row. */
+.lab-share-row,
+.lab-matrix-name {
+  border-left: 0;
+}
+.lab-share-row {
+  padding-left: 8px;
+  border-radius: 8px;
+}
+.lab-share-name::before,
+.lab-matrix-name::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--hab);
+  vertical-align: 1px;
+}
+.lab-matrix-name {
+  display: block;
+  padding-left: 0;
+}
+.lab-matrix-name small {
+  display: block;
+  margin-left: 15px;
+}
+.lab-share-row.is-here {
+  background: rgba(255, 255, 255, 0.07);
+}
+.lab-share-legend .is-vol::before,
+.lab-share-track i {
+  background: var(--sky);
+}
+.lab-share-legend .is-fee::before,
+.lab-share-track.is-fee i {
+  background: var(--amber);
+}
+/* The quiet Data pill in the bottom dock reopens the current venue's board. */
+.lab-data-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.lab-data-pill svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 760px), (max-height: 520px) {
+  .lab-board-wrap.is-one {
+    align-items: flex-start;
+    padding: 10px 8px;
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .lab-board.dex-board {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 16px 16px 14px;
+  }
+  .dex-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .dex-panel {
+    overflow: visible;
+  }
 }

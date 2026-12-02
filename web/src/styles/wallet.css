@@ -157,7 +157,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--solana-end);
+  background: var(--teal);
 }
 .wallet-connect-btn:not(.is-detected) {
   opacity: 0.62;
@@ -285,8 +285,8 @@
   padding: 10px 14px;
   max-width: 46ch;
   border-radius: 14px;
-  background: rgba(20, 241, 149, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(20, 241, 149, 0.32);
+  background: rgba(79, 209, 165, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(79, 209, 165, 0.32);
 }
 .wallet-benchmark-line {
   margin: 0;
@@ -322,7 +322,7 @@
   margin: 10px 0 0;
   max-width: none;
   padding: 8px 10px;
-  background: rgba(20, 241, 149, 0.1);
+  background: rgba(79, 209, 165, 0.1);
 }
 .wallet-share-links a {
   text-decoration: none;
@@ -453,7 +453,7 @@
 }
 .ledger-tabs button.is-on {
   color: var(--paper);
-  border-bottom-color: #14f195;
+  border-bottom-color: #4fd1a5;
 }
 .ledger-body {
   flex: 1;
@@ -510,9 +510,9 @@
   cursor: pointer;
 }
 .ledger-chips button.is-on {
-  background: rgba(20, 241, 149, 0.16);
-  border-color: rgba(20, 241, 149, 0.5);
-  color: #b9fbe0;
+  background: rgba(79, 209, 165, 0.16);
+  border-color: rgba(79, 209, 165, 0.5);
+  color: var(--ivory);
 }
 .ledger-colhead {
   display: flex;

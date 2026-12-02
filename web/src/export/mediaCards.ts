@@ -23,7 +23,9 @@ const H = MEDIA_CARD_HEIGHT;
 const FONT = "Outfit, system-ui, -apple-system, 'Segoe UI', sans-serif";
 // A PNG cannot link, so it carries the approved line plus where to find it.
 const COINGECKO_FOOTER = `${COINGECKO_ATTRIBUTION_TEXT} · coingecko.com/en/api`;
-const MINT = '#14f195';
+/** The flat editorial accents (no brand gradient): calm teal for onchain data, warm ivory for the frame. */
+const MINT = '#4fd1a5';
+const IVORY = '#f4f1ea';
 const PAPER = '#f2f0fa';
 const MUTE = '#b9b5d4';
 
@@ -86,7 +88,6 @@ function frame(bodySvg: string, fontCss: string, bg: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(FONT)}">
   <defs>
     ${fontCss ? `<style>${fontCss}</style>` : ''}
-    <linearGradient id="mc-solana" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="${MINT}"/></linearGradient>
     <radialGradient id="mc-soft"><stop offset="0" stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
     <clipPath id="mc-card"><rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="40"/></clipPath>
     ${SHARED_DEFS}
@@ -96,7 +97,7 @@ function frame(bodySvg: string, fontCss: string, bg: string): string {
     <rect width="${W}" height="${H}" fill="${bg}"/>
     ${bodySvg}
   </g>
-  <rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="40" fill="none" stroke="url(#mc-solana)" stroke-width="6"/>
+  <rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="40" fill="none" stroke="${IVORY}" stroke-opacity=".28" stroke-width="4"/>
 </svg>`;
 }
 
@@ -179,7 +180,7 @@ export function buildExtinctionLabSvg(lab: ExtinctionLabData, fontCss = ''): str
 // First Cities: tokenized assets against TradFi, and the stock market that never closes
 // ---------------------------------------------------------------------------------------------
 
-/** One tokenized stock's 7 days as golden NYSE-open bands under a Solana-gradient price line. */
+/** One tokenized stock's 7 days as golden NYSE-open bands under a flat teal price line. */
 function dayNightSvg(a: OffHoursAsset, x: number, y: number, w: number, h: number): string {
   const pts = a.hourlyPoints;
   if (pts.length < 2) return '';
@@ -209,8 +210,8 @@ function dayNightSvg(a: OffHoursAsset, x: number, y: number, w: number, h: numbe
   return (
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#0a1040"/>` +
     bands +
-    `<path d="${line}" fill="none" stroke="url(#mc-solana-h)" stroke-width="8" stroke-opacity=".22" stroke-linejoin="round"/>` +
-    `<path d="${line}" fill="none" stroke="url(#mc-solana-h)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<path d="${line}" fill="none" stroke="${MINT}" stroke-width="8" stroke-opacity=".22" stroke-linejoin="round"/>` +
+    `<path d="${line}" fill="none" stroke="${MINT}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="none" stroke="#fff" stroke-opacity=".16"/>`
   );
 }
@@ -255,7 +256,7 @@ export function buildRwaSvg(rwa: RwaBiomeData, fontCss = ''): string {
   const rw = 502;
   const lead = rwa.offHours[0];
   const right = lead
-    ? `<text x="${rx}" y="232" fill="${MUTE}" font-size="15" font-weight="600" letter-spacing="1.5">${esc(`WHILE WALL STREET SLEEPS · $${lead.symbol} · 7 DAYS`)}</text>` +
+    ? `<text x="${rx}" y="232" fill="${MUTE}" font-size="16" font-weight="600">${esc(`$${lead.symbol} over 7 days, NYSE open in gold`)}</text>` +
       dayNightSvg(lead, rx, 250, rw, 168) +
       `<text x="${rx}" y="474" fill="#fff" font-size="42" font-weight="700">${Math.round(lead.offHoursMoveSharePct)}%</text>` +
       `<text x="${rx + 96}" y="460" fill="#fff" font-size="17" font-weight="600">of the price movement came off-hours,</text>` +
@@ -272,15 +273,12 @@ export function buildRwaSvg(rwa: RwaBiomeData, fontCss = ''): string {
     .join('  ·  ');
 
   const body = `
-    <defs>
-      <linearGradient id="mc-solana-h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="${MINT}"/></linearGradient>
-    </defs>
     <circle cx="1060" cy="40" r="300" fill="url(#mc-soft)" opacity=".07"/>
     ${strataBand(FIRST_CITIES_PALETTE.ground, 29)}
     ${brand('Origins · RWAs vs. TradFi')}
     <text x="${W - 78}" y="74" text-anchor="end" fill="${MUTE}" font-size="18" font-weight="500">First Cities · ${esc(date)}</text>
     ${textLines(head, 78, head.length > 2 ? 132 : 146, 30, `fill="#fff" font-size="22" font-weight="700"`)}
-    <text x="${lx}" y="232" fill="${MUTE}" font-size="15" font-weight="600" letter-spacing="1.5">ONCHAIN VS. TRADFI · LOG SCALE</text>
+    <text x="${lx}" y="232" fill="${MUTE}" font-size="16" font-weight="600">Onchain vs. TradFi, log scale</text>
     ${scale}
     ${ticks}
     ${right}

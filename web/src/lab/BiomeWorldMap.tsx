@@ -14,7 +14,7 @@ import { ATMOSPHERE_DEFS, createRng, filmFinish, plume, wisp } from '../world/at
 import { FIRST_CITIES_PALETTE, PALETTES } from '../world/palettes.ts';
 import { buildTowers, delay } from './BiomeBackdrop.tsx';
 import type { BiomeId } from './biomes.ts';
-import { fmtCount, fmtFloorCount, fmtShare, topHolder } from './labData.ts';
+import { dexEconomics, fmtShare, fmtUsdShort, pumpPairName, topHolder } from './labData.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import { ArrowRightIcon } from './LabIcon.tsx';
 import { GroupedTowerRow, useElementSize } from './worldKit.tsx';
@@ -157,7 +157,7 @@ export function BiomeWorldMap({
                 plaqueRefs.current[t] = el;
               }}
               type="button"
-              className={`lab-map-plaque is-${t}${hot === t ? ' is-hot' : ''}`}
+              className={`lab-map-plaque is-${t}${p.featured ? ' is-featured' : ''}${hot === t ? ' is-hot' : ''}`}
               style={{ left: `${f1(px)}px`, top: `${f1(tops[t] ?? 0)}px` }}
               onClick={() => enter(t)}
               onPointerEnter={hover(t)}
@@ -165,7 +165,6 @@ export function BiomeWorldMap({
               onFocus={hover(t)}
               onBlur={hover(null)}
             >
-              <span className="lab-kicker">{p.kicker}</span>
               <strong>{p.title}</strong>
               <span className="lab-map-stat">{p.stat}</span>
               <span className="lab-map-cta">
@@ -181,26 +180,43 @@ export function BiomeWorldMap({
 
 function usePlaques(lab: Resource<ExtinctionLabData>, rwa: Resource<RwaBiomeData>, dispatch: Resource<FieldDispatchData>) {
   return useMemo(() => {
-    let hatch = lab.loading ? 'Reading 24h swaps across five venues…' : VENUES.join(', ');
+    let hatch = lab.loading ? 'Reading 24h volume and fees across five venues…' : VENUES.join(', ');
     if (lab.data) {
-      const swaps = lab.data.dexes.reduce((s, d) => s + (d.usage24h?.swaps24h ?? 0), 0);
+      // Protocol-wide volume and fees (DeFiLlama) only: never a survival rate on the map.
+      const e = dexEconomics(lab.data);
       const names = VENUE_IDS.map((id) => lab.data?.dexes.find((d) => d.dexId === id)?.name).filter(Boolean);
-      hatch = [swaps ? `${fmtCount(swaps)} swaps/24h` : '', (names.length ? names : VENUES).join(', ')].filter(Boolean).join(' · ');
+      hatch = [
+        e.totalVolume24hUsd > 0 ? `${fmtUsdShort(e.totalVolume24hUsd)} 24h DEX vol${e.protocolWide ? '' : ' (top pools)'}` : '',
+        e.totalFees24hUsd ? `${fmtUsdShort(e.totalFees24hUsd)}/day fees` : '',
+        e.pumpFeeSharePct !== null ? `${pumpPairName(e)} = ${Math.round(e.pumpFeeSharePct)}% of fees` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (!hatch) hatch = (names.length ? names : VENUES).join(', ');
     }
     let city = rwa.loading ? 'Reading tokenized markets…' : 'Tokenized stocks, gold and dollars';
     if (rwa.data) {
-      const eq = rwa.data.tradfiScale.find((s) => s.id === 'equities');
+      // Floors, never rounded up: "120+ live Solana RWAs", "$582M+ TVL".
+      const count = rwa.data.solanaCatalog?.totalCount ?? 0;
+      const tvl = rwa.data.totalSolanaRwaTvlUsd ?? 0;
       const top = topHolder(rwa.data);
-      city = [eq ? `${fmtShare(eq.sharePct)} of US stocks onchain` : '', top?.holdersCount ? `$${top.symbol} ${fmtFloorCount(top.holdersCount)} holders` : ''].filter(Boolean).join(' · ');
+      const eq = rwa.data.tradfiScale.find((s) => s.id === 'equities');
+      city = [
+        count > 0 ? `${count >= 20 ? `${Math.floor(count / 10) * 10}+` : count} live Solana RWAs` : eq ? `${fmtShare(eq.sharePct)} of US stocks onchain` : '',
+        tvl > 0 ? `${fmtUsdShort(Math.floor(tvl / 1e6) * 1e6)}+ TVL` : '',
+        top ? `24/7 $${top.symbol}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
     }
     return {
-      launchpads: { kicker: '5 Solana venues · live CoinGecko data', title: 'Token Launchpads & DEXs', stat: hatch, cta: 'Explore DEXs' },
-      rwa: { kicker: 'Real-world assets · 24/7 onchain', title: 'RWAs vs. Wall Street', stat: city, cta: 'Explore RWAs' },
+      launchpads: { title: 'Token Launchpads & DEXs', stat: hatch, cta: 'Explore DEXs', featured: false },
+      rwa: { title: 'RWAs vs. Wall Street', stat: city, cta: 'Explore RWAs', featured: true },
       outpost: {
-        kicker: 'Live research summary',
         title: 'Weekly Data Brief',
         stat: dispatch.data ? `${dispatch.data.weekLabel} · X thread · CSV/JSON` : 'X thread · CSV/JSON',
         cta: 'Open Brief',
+        featured: false,
       },
     };
   }, [lab.data, lab.loading, rwa.data, rwa.loading, dispatch.data]);
@@ -293,8 +309,8 @@ function MapScene({
           <stop offset="1" stopColor="#ffb347" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="map-shallow-mint">
-          <stop offset=".3" stopColor="#14f195" stopOpacity=".3" />
-          <stop offset="1" stopColor="#14f195" stopOpacity="0" />
+          <stop offset=".3" stopColor="#4fd1a5" stopOpacity=".3" />
+          <stop offset="1" stopColor="#4fd1a5" stopOpacity="0" />
         </radialGradient>
       </defs>
       <rect width={w} height={h} fill="url(#map-ocean)" />

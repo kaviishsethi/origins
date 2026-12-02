@@ -102,8 +102,8 @@ function Incubating() {
       <svg className="origins-incubating-egg" viewBox="-80 -90 160 170" aria-hidden>
         <defs>
           <radialGradient id="inc-glow">
-            <stop offset="0" stopColor="#14f195" stopOpacity=".8" />
-            <stop offset="1" stopColor="#9945ff" stopOpacity="0" />
+            <stop offset="0" stopColor="#f4b942" stopOpacity=".7" />
+            <stop offset="1" stopColor="#f07167" stopOpacity="0" />
           </radialGradient>
         </defs>
         <circle r="70" fill="url(#inc-glow)" />

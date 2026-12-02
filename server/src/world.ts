@@ -4,11 +4,13 @@
 // plus the survival study and the weather.
 //
 // Nothing here is hardcoded history. The only fixed date is Genesis in shared/eras.ts. Every number is
-// fetched from CoinGecko, cached on the server's disk, and recomputed when the cache goes stale.
+// fetched from CoinGecko (Solana DeFi TVL and onchain DEX volume from DeFiLlama), cached on the server's
+// disk, and recomputed when the cache goes stale.
 
 import { cgGet, cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { DiskCache } from './cache.ts';
+import { getSolanaDefiHistory, withDefiHistory } from './defillama.ts';
 import { ACTIVE_VOLUME_USD, CHECKPOINT_RULES, isActiveAtCheckpoint, LIQUIDITY_USD } from './extinction.ts';
 import {
   collectKeyMoments,
@@ -36,7 +38,7 @@ import type {
 const cache = new DiskCache();
 
 /** Bump on any chapter-copy change so stale wording never survives a deploy; Dispatch keys on it too. */
-export const WORLD_CACHE_VERSION = 'v11';
+export const WORLD_CACHE_VERSION = 'v12';
 const WORLD_KEY = `origins:world:${WORLD_CACHE_VERSION}`;
 const WORLD_TTL_MS = 30 * 60_000;
 
@@ -936,13 +938,15 @@ async function loadPoolFossils(
 // --- Assembly ---
 
 async function assembleWorld(cfg: CoinGeckoConfig): Promise<WorldData> {
-  const [daily, markets, pools, live, official] = await Promise.all([
+  const [priced, markets, pools, live, official, defi] = await Promise.all([
     getSolDaily(cfg),
     getMarketUniverse(cfg),
     loadSurvivalStudy(cfg),
     getSolLivePrice(cfg),
     getOfficialExtremes(cfg),
+    getSolanaDefiHistory(), // null on failure: the ground then carries price, cap and spot volume only
   ]);
+  const daily = withDefiHistory(priced, defi);
 
   const closes = seriesExtremes(daily);
   const extremes = { ath: official?.ath, atl: official?.atl };

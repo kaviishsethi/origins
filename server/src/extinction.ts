@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { cgGet, cgGetUncached, CoinGeckoError } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { DiskCache } from './cache.ts';
+import { getProtocolDexTotals, withProtocolTotals } from './defillama.ts';
+import { fmtCompactUsd } from '../../shared/eras.ts';
 import type {
   CohortDecayWave,
   CohortWaveDexPoint,
@@ -92,7 +94,7 @@ export const WAVE_SAMPLE = { slices: 2, target: 40 } as const;
 const DAY_MS = 86_400_000;
 const LAB_TTL_MS = 6 * 60 * 60_000;
 const POOL_TTL_MS = 6 * 60 * 60_000;
-const LAB_KEY = 'origins:extinction-lab:v2';
+const LAB_KEY = 'origins:extinction-lab:v3';
 const USAGE_TTL_MS = 15 * 60_000;
 const HISTORY_WEEKS = 52;
 const EXAMPLES = 5;
@@ -396,19 +398,21 @@ export function aggregateDexUsage(pools: RawUsagePool[]): DexUsage24h {
 }
 
 export const USAGE_METHOD =
-  ' Live 24 h usage sums the top 20 pools CoinGecko lists for each DEX; trader counts are pool-level trader activity (a wallet in two pools counts in both), not distinct wallets.';
+  ' Pool-level OHLCV survival, buy/sell ratios and trader activity come from the top 20 pools CoinGecko lists for each DEX; trader counts are pool-level (a wallet in two pools counts in both), not distinct wallets.';
+export const PROTOCOL_USAGE_METHOD =
+  ' Protocol-wide 24 h, 7 d and 30 d DEX volume and fees come from DeFiLlama, summed over every pool on Solana: ' +
+  'Pump.fun is its bonding-curve protocol (not its mobile-app frontend), Raydium includes LaunchLab, and Meteora and Orca include all their pool types.';
 
 /** Attach live usage to a (cached) lab. DEXes without usage keep none; the method says how it is counted. */
 export function withUsage(lab: ExtinctionLabData, usage: Partial<Record<DexId, DexUsage24h>>): ExtinctionLabData {
   const dexes = lab.dexes.map((d) => (usage[d.dexId] ? { ...d, usage24h: usage[d.dexId] } : d));
   const any = dexes.some((d) => d.usage24h);
+  const protocolWide = dexes.some((d) => d.usage24h?.protocolVolume24hUsd !== undefined);
   const graduationBridge = buildGraduationBridge(dexes);
-  return {
-    ...lab,
-    dexes,
-    method: any && !lab.method.includes(USAGE_METHOD) ? lab.method + USAGE_METHOD : lab.method,
-    ...(graduationBridge ? { graduationBridge } : {}),
-  };
+  let method = lab.method;
+  if (any && !method.includes(USAGE_METHOD)) method += USAGE_METHOD;
+  if (protocolWide && !method.includes(PROTOCOL_USAGE_METHOD)) method += PROTOCOL_USAGE_METHOD;
+  return { ...lab, dexes, method, ...(graduationBridge ? { graduationBridge } : {}) };
 }
 
 // --- Launch waves and the graduation bridge (pure) ---
@@ -496,18 +500,41 @@ export function buildGraduationBridge(dexes: DexSurvivalReport[]): GraduationBri
   const from = dexes.find((d) => d.dexId === 'pump-fun');
   const to = dexes.find((d) => d.dexId === 'pumpswap');
   if (!from || !to || from.sampleSize === 0 || to.sampleSize === 0) return undefined;
-  const volumeMultiple = multiple(to.usage24h?.volume24hUsd, from.usage24h?.volume24hUsd);
-  const swapsMultiple = multiple(to.usage24h?.swaps24h, from.usage24h?.swaps24h);
-  const tradersMultiple = multiple(to.usage24h?.uniqueTraders24h, from.usage24h?.uniqueTraders24h);
-  const usage = [
-    volumeMultiple !== null ? `${times(volumeMultiple)} the 24 h volume` : '',
-    swapsMultiple !== null ? `${times(swapsMultiple)} the swaps` : '',
-    tradersMultiple !== null ? `${times(tradersMultiple)} the traders` : '',
-  ].filter(Boolean);
-  const list = usage.length > 1 ? `${usage.slice(0, -1).join(', ')} and ${usage[usage.length - 1]}` : usage[0];
+  const a = from.usage24h;
+  const b = to.usage24h;
+  // Protocol-wide volume only when both sides have it: a top-20 Pump.fun next to an all-pool PumpSwap lies.
+  const protocolWide = a?.protocolVolume24hUsd !== undefined && b?.protocolVolume24hUsd !== undefined;
+  const volumeMultiple = protocolWide
+    ? multiple(b.protocolVolume24hUsd, a.protocolVolume24hUsd)
+    : multiple(b?.volume24hUsd, a?.volume24hUsd);
+  const swapsMultiple = multiple(b?.swaps24h, a?.swaps24h);
+  const tradersMultiple = multiple(b?.uniqueTraders24h, a?.uniqueTraders24h);
+  const feesMultiple = multiple(b?.protocolFees24hUsd, a?.protocolFees24hUsd);
+  const bothFees = a?.protocolFees24hUsd !== undefined && b?.protocolFees24hUsd !== undefined;
+  const combinedFees24hUsd = bothFees ? a.protocolFees24hUsd! + b.protocolFees24hUsd! : null;
+  const combinedFees30dUsd =
+    a?.protocolFees30dUsd !== undefined && b?.protocolFees30dUsd !== undefined ? a.protocolFees30dUsd + b.protocolFees30dUsd : null;
   const survival =
     `${from.name} launches: ${pct(from.day30RatePct)} still trading at day 30, ${pct(from.todayRatePct)} alive today. ` +
     `${to.name} launches: ${pct(to.day30RatePct)} and ${pct(to.todayRatePct)}.`;
+  const sentences = [survival];
+  if (protocolWide && volumeMultiple !== null) {
+    const fees = feesMultiple !== null ? ` and earns ${times(feesMultiple)} its fees` : '';
+    sentences.push(
+      `Across all their pools, ${to.name} trades ${times(volumeMultiple)} ${from.name}'s 24 h volume ` +
+        `(${fmtCompactUsd(b.protocolVolume24hUsd!)} vs ${fmtCompactUsd(a.protocolVolume24hUsd!)})${fees}.`,
+    );
+  }
+  if (combinedFees24hUsd !== null && combinedFees24hUsd > 0) {
+    const month = combinedFees30dUsd ? ` and ${fmtCompactUsd(combinedFees30dUsd)} over 30 days` : '';
+    sentences.push(`Together they earned ${fmtCompactUsd(combinedFees24hUsd)} in fees in 24 h${month}.`);
+  }
+  const usage = [
+    !protocolWide && volumeMultiple !== null ? `${times(volumeMultiple)} the 24 h volume` : '',
+    swapsMultiple !== null ? `${times(swapsMultiple)} the swaps` : '',
+    tradersMultiple !== null ? `${times(tradersMultiple)} the traders` : '',
+  ].filter(Boolean);
+  if (usage.length) sentences.push(`${to.name}'s top pools carry ${listOf(usage)} of ${from.name}'s.`);
   return {
     fromDexId: 'pump-fun',
     toDexId: 'pumpswap',
@@ -518,7 +545,10 @@ export function buildGraduationBridge(dexes: DexSurvivalReport[]): GraduationBri
     volumeMultiple,
     swapsMultiple,
     tradersMultiple,
-    summary: list ? `${survival} ${to.name}'s top pools carry ${list} of ${from.name}'s.` : survival,
+    ...(feesMultiple !== null ? { feesMultiple } : {}),
+    ...(combinedFees24hUsd !== null ? { combinedFees24hUsd } : {}),
+    ...(combinedFees30dUsd !== null ? { combinedFees30dUsd } : {}),
+    summary: sentences.join(' '),
   };
 }
 
@@ -829,13 +859,20 @@ export function peekExtinctionLab(): ExtinctionLabData | null {
   return extinctionCache().get<ExtinctionLabData>(LAB_KEY)?.value ?? null;
 }
 
-/** The lab (survival cached 6 h) with live per-DEX usage (cached 15 min) attached. */
+/**
+ * The lab (survival cached 6 h) with live per-DEX usage attached: CoinGecko's top-pool microstructure and
+ * DeFiLlama's protocol-wide volume and fees (both cached 15 min). Either source may be missing.
+ */
 export async function getExtinctionLab(cfg: CoinGeckoConfig): Promise<ExtinctionLabData> {
-  const [lab, usages] = await Promise.all([computeLab(cfg), Promise.all(DEXES.map((d) => dexUsage(cfg, d.id)))]);
+  const [lab, usages, totals] = await Promise.all([
+    computeLab(cfg),
+    Promise.all(DEXES.map((d) => dexUsage(cfg, d.id))),
+    getProtocolDexTotals(),
+  ]);
   const usage: Partial<Record<DexId, DexUsage24h>> = {};
   DEXES.forEach((d, i) => {
     const u = usages[i];
-    if (u && u.sampledTopPools > 0) usage[d.id] = u;
+    if (u && u.sampledTopPools > 0) usage[d.id] = withProtocolTotals(u, totals?.[d.id]);
   });
   return withUsage(lab, usage);
 }

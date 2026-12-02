@@ -109,7 +109,6 @@ export function buildShareCardSvg(life: WalletLife, world: WorldData, shareLine:
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(FONT)}">
   <defs>
     ${fontCss ? `<style>${fontCss}</style>` : ''}
-    <linearGradient id="card-solana" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="#14f195"/></linearGradient>
     <linearGradient id="card-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1050"/><stop offset=".62" stop-color="#2b5fd0"/><stop offset="1" stop-color="#5a6ab0"/></linearGradient>
     <radialGradient id="card-soft"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
     <clipPath id="card-mini-clip"><rect x="72" y="70" width="936" height="270" rx="34"/></clipPath>
@@ -117,7 +116,7 @@ export function buildShareCardSvg(life: WalletLife, world: WorldData, shareLine:
   </defs>
   <rect width="${W}" height="${H}" fill="#06041a"/>
   <circle cx="540" cy="560" r="590" fill="url(#card-soft)" opacity=".11"/>
-  <rect x="10" y="10" width="1060" height="1330" rx="62" fill="#1a1640" stroke="url(#card-solana)" stroke-width="10"/>
+  <rect x="10" y="10" width="1060" height="1330" rx="62" fill="#1a1640" stroke="#f4b942" stroke-width="10"/>
 
   <g clip-path="url(#card-mini-clip)">
     <rect x="72" y="70" width="936" height="270" fill="url(#card-sky)"/>

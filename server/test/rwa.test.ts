@@ -4,7 +4,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  buildSolanaRwaCatalog,
+  buildStablecoinCompliance,
+  SOLANA_CATALOG_MAX_ITEMS,
+  SOLANA_CATALOG_NOTE,
   buildTradfiScale,
+  productLeaders,
+  spotSpread,
   dailyLast,
   formatRwaCsv,
   isNyseOpen,
@@ -17,6 +23,7 @@ import {
   solanaAssetStats,
   TRADFI_BENCHMARKS,
 } from '../src/rwa.ts';
+import { MIN_SOLANA_RWA_TVL_USD, parseSolanaRwaProtocols } from '../src/defillama.ts';
 import { aggregateDexUsage, formatSurvivalCsv, USAGE_METHOD, withUsage } from '../src/extinction.ts';
 import type { RawUsagePool } from '../src/extinction.ts';
 import {
@@ -124,7 +131,7 @@ test('TradFi scale: share, headroom and gold valued at the live price', () => {
     ],
     4_400,
   );
-  assert.deepEqual(scale.map((s) => s.id), ['gold', 'equities', 'money']);
+  assert.deepEqual(scale.map((s) => s.id), ['gold', 'equities', 'stablecoins']);
   const [gold, equities, money] = scale;
   const goldTradfi = 216_265 * 32_150.7466 * 4_400;
   assert.equal(gold.tradfiUsd, Math.round(goldTradfi));
@@ -133,7 +140,102 @@ test('TradFi scale: share, headroom and gold valued at the live price', () => {
   assert.equal(equities.headroomMultiple, Math.round(60e12 / 2.8e9));
   assert.equal(money.sharePct, 1.3); // 278.5B / 21.5T = 1.2953…%
   for (const s of scale) assert.ok(s.sourceCitation.length > 10, 'every benchmark is cited');
-  assert.equal(TRADFI_BENCHMARKS.length, 3);
+  assert.equal(TRADFI_BENCHMARKS.length, 5);
+  for (const s of scale) assert.equal(s.dailyTurnoverPct, undefined, 'no volume, no turnover');
+});
+
+test('TradFi scale: all five classes and daily turnover reveal the liquidity velocity gap', () => {
+  const scale = buildTradfiScale(
+    [
+      { id: 'stablecoins', market_cap: 278.5e9, volume_24h: 51.7e9 },
+      { id: 'tokenized-private-credit', market_cap: 29.2e9, volume_24h: 37e6 },
+      { id: 'tokenized-treasuries', market_cap: 8.04e9, volume_24h: 5e6 },
+      { id: 'tokenized-gold', market_cap: 5.06e9, volume_24h: 230e6 },
+      { id: 'tokenized-stock', market_cap: 2.8e9, volume_24h: null },
+    ],
+    4_400,
+  );
+  assert.deepEqual(scale.map((s) => s.id), ['gold', 'equities', 'stablecoins', 'treasuries', 'private-credit']);
+  const by = Object.fromEntries(scale.map((s) => [s.id, s]));
+  assert.equal(by.stablecoins.dailyTurnoverPct, 18.56); // 51.7B / 278.5B
+  assert.equal(by.gold.dailyTurnoverPct, 4.55); // 230M / 5.06B
+  assert.equal(by['private-credit'].dailyTurnoverPct, 0.13); // 37M / 29.2B
+  assert.equal(by.treasuries.dailyTurnoverPct, 0.06); // 5M / 8.04B
+  assert.equal(by.stablecoins.volume24hUsd, 51.7e9);
+  assert.equal(by.equities.volume24hUsd, undefined, 'missing volume is omitted, not zero');
+  assert.equal(by.treasuries.tradfiUsd, 28e12);
+  assert.equal(by.treasuries.sharePct, 0.0287); // 8.04B / 28T
+  assert.equal(by['private-credit'].tradfiUsd, 1.7e12);
+  assert.equal(by['private-credit'].sharePct, 1.72); // 29.2B / 1.7T
+});
+
+test('stablecoinCompliance: GENIUS Act, MiCA and yield-bearing shares of all stablecoins', () => {
+  const c = buildStablecoinCompliance([
+    { id: 'stablecoins', market_cap: 278.5e9 },
+    { id: 'genius-act-compliant-stablecoin', market_cap: 71.3e9 },
+    { id: 'mica-compliant-stablecoin', market_cap: 69.5e9 },
+    { id: 'yield-bearing-stablecoins', market_cap: 3.2e9 },
+  ])!;
+  assert.deepEqual(c, {
+    totalStablecoinsUsd: 278.5e9,
+    geniusActUsd: 71.3e9,
+    geniusActSharePct: 25.6,
+    micaUsd: 69.5e9,
+    micaSharePct: 25,
+    yieldBearingUsd: 3.2e9,
+    yieldBearingSharePct: 1.1,
+  });
+  assert.equal(buildStablecoinCompliance([{ id: 'mica-compliant-stablecoin', market_cap: 1e9 }]), null, 'no total, no shares');
+  const missing = buildStablecoinCompliance([{ id: 'stablecoins', market_cap: 100e9 }])!;
+  assert.equal(missing.geniusActSharePct, 0);
+});
+
+test('parseSolanaRwaProtocols keeps RWA protocols with ≥ $100k on Solana, largest first', () => {
+  const rows = parseSolanaRwaProtocols([
+    { name: 'Huma', slug: 'huma', category: 'RWA', tvl: 406e6, chainTvls: { Solana: 286.2e6, Stellar: 120e6 }, url: 'https://huma.finance' },
+    { name: 'OnRe', slug: 'onre', category: 'RWA', tvl: 295.8e6, chainTvls: { Solana: 295.8e6 } },
+    { name: 'Jito', slug: 'jito', category: 'Liquid Staking', tvl: 3e9, chainTvls: { Solana: 3e9 } },
+    { name: 'Dust', slug: 'dust', category: 'RWA', tvl: 5e6, chainTvls: { Solana: MIN_SOLANA_RWA_TVL_USD - 1, Ethereum: 5e6 } },
+    { name: 'EthOnly', slug: 'eth-only', category: 'RWA', tvl: 1e9, chainTvls: { Ethereum: 1e9 } },
+    { name: 'Bad', category: 'RWA', chainTvls: { Solana: 'lots' } },
+    null,
+  ]);
+  assert.deepEqual(rows.map((r) => r.slug), ['onre', 'huma']);
+  assert.deepEqual(rows[1], { name: 'Huma', slug: 'huma', solanaTvlUsd: 286.2e6, totalTvlUsd: 406e6, solanaSharePct: 70.5, url: 'https://huma.finance' });
+  assert.equal(rows[0].solanaSharePct, 100);
+  assert.equal(rows[0].url, undefined);
+  assert.deepEqual(parseSolanaRwaProtocols({ error: 'x' }), []);
+  const many = Array.from({ length: 14 }, (_, i) => ({ name: `P${i}`, slug: `p${i}`, category: 'RWA', tvl: 1e6 * (i + 1), chainTvls: { Solana: 1e6 * (i + 1) } }));
+  const top = parseSolanaRwaProtocols(many);
+  assert.equal(top.length, 10);
+  assert.equal(top[0].slug, 'p13');
+});
+
+test('spotSpread: onchain premium or discount to the reference, only with two positive prices', () => {
+  assert.deepEqual(spotSpread('NVDAx', 'NVIDIA', 151.77, 151.83), {
+    symbol: 'NVDAx', referenceName: 'NVIDIA', referencePriceUsd: 151.77, onchainPriceUsd: 151.83, spreadPct: 0.04,
+  });
+  assert.equal(spotSpread('NVDAx', 'NVIDIA', 150, 147)!.spreadPct, -2);
+  assert.equal(spotSpread('NVDAx', 'NVIDIA', 0, 150), null);
+  assert.equal(spotSpread('NVDAx', 'NVIDIA', 150, null), null);
+  assert.equal(spotSpread('NVDAx', 'NVIDIA', Number.NaN, 150), null);
+});
+
+test('productLeaders: top valid products by market cap with symbol and 24 h change', () => {
+  const rows = productLeaders(
+    [
+      { id: 'ousg', symbol: 'ousg', name: 'OUSG', current_price: 112, market_cap: 7e8, total_volume: 1e5, price_change_percentage_24h: 0.0123 },
+      { id: 'buidl', symbol: 'buidl', name: 'BUIDL', current_price: 1, market_cap: 2.5e9, total_volume: null, price_change_percentage_24h: null },
+      { id: 'dead', symbol: 'dead', name: 'Dead', current_price: 0, market_cap: 1e10 },
+    ],
+    'treasuries',
+    6,
+  );
+  assert.deepEqual(rows.map((r) => r.id), ['buidl', 'ousg']);
+  assert.equal(rows[0].volume24hUsd, 0);
+  assert.equal(rows[0].change24hPct, null);
+  assert.equal(rows[1].change24hPct, 0.01);
+  assert.equal(rows[1].symbol, 'OUSG');
 });
 
 test('TradFi scale: missing categories or gold price drop the row rather than invent it', () => {
@@ -343,6 +445,30 @@ test('rwaHeadline and formatRwaCsv come straight from the computed numbers', () 
   assert.ok(rows.includes('solana_adoption,nvidia-xstock,NVDAx,holders_count,233529,count,CoinGecko,2026-12-02T12:00:00.000Z'));
   assert.ok(rows.some((r) => r.startsWith('tradfi_scale,equities,,tradfi_usd,60000000000000,usd,"SIFMA')));
   assert.ok(rows.includes('gold_history,gold,XAU,market_cap_usd:2026-12-01,5000000000,usd,CoinGecko,2026-12-02T12:00:00.000Z'));
+  assert.ok(!rows.some((r) => r.startsWith('solana_rwa_protocol') || r.startsWith('stablecoin_compliance')), 'older payloads export as before');
+});
+
+test('formatRwaCsv appends turnover, Solana RWA protocol and stablecoin compliance rows', () => {
+  const at = rwa.generatedAt;
+  const rows = formatRwaCsv({
+    ...rwa,
+    tradfiScale: buildTradfiScale([{ id: 'stablecoins', market_cap: 278.5e9, volume_24h: 51.7e9 }], null),
+    solanaProtocols: [{ name: 'OnRe', slug: 'onre', solanaTvlUsd: 295_800_000, totalTvlUsd: 295_800_000, solanaSharePct: 100 }],
+    totalSolanaRwaTvlUsd: 295_800_000,
+    stablecoinCompliance: buildStablecoinCompliance([
+      { id: 'stablecoins', market_cap: 278.5e9 },
+      { id: 'genius-act-compliant-stablecoin', market_cap: 71.3e9 },
+    ])!,
+  })
+    .trimEnd()
+    .split('\r\n');
+  assert.ok(rows.includes(`tradfi_scale,stablecoins,,daily_turnover_pct,18.56,pct,CoinGecko,${at}`));
+  assert.ok(rows.includes(`solana_rwa_protocol,onre,,solana_tvl_usd,295800000,usd,DeFiLlama,${at}`));
+  assert.ok(rows.includes(`stablecoin_compliance,genius-act,,share_pct,25.6,pct,CoinGecko,${at}`));
+  assert.ok(rows.includes(`stablecoin_compliance,mica,,share_pct,0,pct,CoinGecko,${at}`));
+  // New sections come after every existing one.
+  const firstNew = rows.findIndex((r) => r.startsWith('solana_rwa_protocol'));
+  assert.ok(firstNew > rows.findIndex((r) => r.startsWith('gold_history')));
 });
 
 test('dailyLast keeps the last sample of each UTC day, oldest first', () => {
@@ -402,4 +528,78 @@ test('tiny TradFi shares are always four decimals, everywhere they are written',
   const shared = /0\.00\d+%/g;
   const quoted = [rwaHeadline(rwa.tradfiScale, rwa.offHours), rwaBullet(rwa)!].flatMap((t) => t.match(shared) ?? []);
   assert.deepEqual([...new Set(quoted)], ['0.0047%']);
+});
+
+// --- Solana RWA catalog ---
+
+const coin = (id: string, symbol: string, marketCap: number, volume = 0, change: number | null = 1.234) => ({
+  id,
+  symbol,
+  name: id,
+  current_price: 10,
+  market_cap: marketCap,
+  total_volume: volume,
+  price_change_percentage_24h: change,
+});
+
+test('buildSolanaRwaCatalog keeps only coins with a Solana SPL address', () => {
+  const catalog = buildSolanaRwaCatalog(
+    [{ bucket: 'treasuries', rows: [coin('buidl', 'buidl', 2e9), coin('benji', 'benji', 7e8), coin('blank', 'blank', 5e8)] }],
+    { buidl: 'BuidlMint111', blank: '  ' },
+  );
+  assert.equal(catalog.totalCount, 1);
+  assert.deepEqual(catalog.items.map((i) => i.id), ['buidl']);
+  const [item] = catalog.items;
+  assert.equal(item.mint, 'BuidlMint111');
+  assert.equal(item.symbol, 'BUIDL');
+  assert.equal(item.geckoTerminalUrl, 'https://www.geckoterminal.com/solana/tokens/BuidlMint111');
+  assert.equal(item.change24hPct, 1.23);
+  assert.equal(catalog.note, SOLANA_CATALOG_NOTE);
+});
+
+test('buildSolanaRwaCatalog dedupes by id with treasuries > gold > stocks > credit-funds priority', () => {
+  const addresses = { usdy: 'U', paxg: 'P', nvdax: 'N', jaaa: 'J' };
+  const catalog = buildSolanaRwaCatalog(
+    [
+      // Deliberately out of priority order: the helper must still honour bucket priority.
+      { bucket: 'credit-funds', rows: [coin('usdy', 'usdy', 6e8), coin('paxg', 'paxg', 1e9), coin('nvdax', 'nvdax', 2e7), coin('jaaa', 'jaaa', 3e8)] },
+      { bucket: 'stocks', rows: [coin('nvdax-xstock', 'nvdax', 2e7), coin('nvdax', 'nvdax', 2e7)] },
+      { bucket: 'gold', rows: [coin('paxg', 'paxg', 1e9)] },
+      { bucket: 'treasuries', rows: [coin('usdy', 'usdy', 6e8)] },
+    ],
+    addresses,
+  );
+  const bucketOf = Object.fromEntries(catalog.items.map((i) => [i.id, i.bucket]));
+  assert.deepEqual(bucketOf, { usdy: 'treasuries', paxg: 'gold', nvdax: 'stocks', jaaa: 'credit-funds' });
+  assert.equal(catalog.totalCount, 4);
+  assert.deepEqual(catalog.countsByBucket, { stocks: 1, treasuries: 1, gold: 1, creditFunds: 1 });
+});
+
+test('buildSolanaRwaCatalog counts every match but caps items at 60, sorted by market cap then volume', () => {
+  const stocks = Array.from({ length: 83 }, (_, i) => coin(`s${i}`, `s${i}`, 1_000 + i, i));
+  const tie = [coin('tie-low', 'tl', 5e6, 10), coin('tie-high', 'th', 5e6, 99)];
+  const addresses = Object.fromEntries([...stocks, ...tie].map((c) => [c.id, `mint-${c.id}`]));
+  const catalog = buildSolanaRwaCatalog(
+    [
+      { bucket: 'stocks', rows: stocks },
+      { bucket: 'credit-funds', rows: tie },
+    ],
+    addresses,
+  );
+  assert.equal(catalog.totalCount, 85);
+  assert.deepEqual(catalog.countsByBucket, { stocks: 83, treasuries: 0, gold: 0, creditFunds: 2 });
+  assert.equal(catalog.items.length, SOLANA_CATALOG_MAX_ITEMS);
+  assert.deepEqual(catalog.items.slice(0, 3).map((i) => i.id), ['tie-high', 'tie-low', 's82']);
+  for (let i = 1; i < catalog.items.length; i++) assert.ok(catalog.items[i - 1].marketCapUsd >= catalog.items[i].marketCapUsd);
+});
+
+test('buildSolanaRwaCatalog zeroes bad numbers and keeps a null 24h change', () => {
+  const catalog = buildSolanaRwaCatalog(
+    [{ bucket: 'gold', rows: [{ id: 'xaut0', symbol: 'xaut0', current_price: null, market_cap: Number.NaN, total_volume: -5, price_change_percentage_24h: null }] }],
+    { xaut0: 'X' },
+  );
+  assert.deepEqual(
+    { ...catalog.items[0], geckoTerminalUrl: undefined },
+    { id: 'xaut0', symbol: 'XAUT0', name: 'xaut0', bucket: 'gold', mint: 'X', priceUsd: 0, marketCapUsd: 0, volume24hUsd: 0, change24hPct: null, geckoTerminalUrl: undefined },
+  );
 });

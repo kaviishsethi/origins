@@ -93,10 +93,10 @@ function LabEmbed({ dex }: { dex: DexSurvivalReport['dexId'] | null }) {
   return <EmbedFrame open={open}>{d ? <DexDetail lab={data} d={d} /> : <AllDexes lab={data} />}</EmbedFrame>;
 }
 
-function EmbedHead({ kicker, title, sub }: { kicker: string; title: string; sub: string }) {
+function EmbedHead({ kicker, title, sub }: { kicker?: string; title: string; sub: string }) {
   return (
     <header className="embed-head">
-      <p className="embed-kicker">{kicker}</p>
+      {kicker && <p className="embed-kicker">{kicker}</p>}
       <h1>{title}</h1>
       <p className="embed-sub">{sub}</p>
     </header>
@@ -208,7 +208,7 @@ function RwaEmbed() {
     .slice(0, 3);
   return (
     <EmbedFrame open={open} accent="#7a92ff" className="embed-rwa">
-      <EmbedHead kicker="RWAs vs. TradFi · First Cities · live" title="Wall Street sleeps. Solana doesn’t." sub={rwaHeadline(data)} />
+      <EmbedHead title="Wall Street sleeps. Solana doesn’t." sub={rwaHeadline(data)} />
       <ul className="embed-rwa-scale">
         {data.tradfiScale.map((s) => (
           <li key={s.id}>
