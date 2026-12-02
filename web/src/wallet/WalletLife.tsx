@@ -521,9 +521,13 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
     [n, reducedMotion],
   );
   useWheelStep(trackRef, (dir) => goTo(Math.round(targetRef.current) + dir), true);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const ledgerOpenRef = useRef(ledgerOpen);
+  ledgerOpenRef.current = ledgerOpen;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (ledgerOpenRef.current) return; // the drawer owns the keyboard while it is open
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
@@ -554,7 +558,7 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
           )}
 
           <InspectCard creature={inspected} />
-          <LedgerDock life={life} onPick={onPick} />
+          <LedgerDock life={life} onPick={onPick} open={ledgerOpen} onOpenChange={setLedgerOpen} />
 
           <StoryStepper
             index={m.activeIndex}
@@ -587,9 +591,13 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
   const n = m.stops.length;
   const prev = () => setIndex((i) => clamp(i - 1, 0, n - 1));
   const next = () => setIndex((i) => clamp(i + 1, 0, n - 1));
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const ledgerOpenRef = useRef(ledgerOpen);
+  ledgerOpenRef.current = ledgerOpen;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (ledgerOpenRef.current) return; // the drawer owns the keyboard while it is open
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
       if (e.key === 'ArrowRight') setIndex((i) => clamp(i + 1, 0, n - 1));
@@ -638,7 +646,7 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
       )}
 
       <InspectCard creature={inspected} />
-      <LedgerDock life={life} onPick={onPick} />
+      <LedgerDock life={life} onPick={onPick} open={ledgerOpen} onOpenChange={setLedgerOpen} />
       <p className="origins-mobile-attribution"><Attribution variant="compact" /></p>
     </div>
   );
@@ -700,9 +708,18 @@ function MobileTop({
 // --- HUD pieces -------------------------------------------------------------------------------
 
 /** The bottom-right utility dock: one frosted pill that opens the Specimen Ledger & Compare drawer. */
-function LedgerDock({ life, onPick }: { life: WalletLifeData; onPick: (address: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+function LedgerDock({
+  life,
+  onPick,
+  open,
+  onOpenChange: setOpen,
+}: {
+  life: WalletLifeData;
+  onPick: (address: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const close = useCallback(() => setOpen(false), [setOpen]);
   return (
     <div className="wallet-dock">
       <button type="button" className="origins-pill origins-pill-sm wallet-dock-ledger" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>

@@ -493,7 +493,10 @@ function AssetCard({ s, hours }: { s: SolanaRwaAsset; hours: OffHoursAsset | und
       <div className="lab-rwa-asset-foot">
         {s.topDex && <span className="lab-rwa-dex">Top DEX · {dexLabel(s.topDex)}</span>}
         <a href={`https://www.geckoterminal.com/solana/tokens/${s.mint}`} target="_blank" rel="noopener noreferrer">
-          GeckoTerminal ↗
+          GeckoTerminal
+          <svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 3h6v6M11 3L3.5 10.5" />
+          </svg>
         </a>
       </div>
     </div>

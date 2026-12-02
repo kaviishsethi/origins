@@ -52,7 +52,10 @@ An overworld archipelago map; pick an island and the camera dives into a walkabl
    Day 1, 7, 30 and Today with 95% margins. A pool is alive today only with $1k+ liquidity **and** $100+ traded in
    24 h, so locked-liquidity zombies count as dead. Beside survival sits each venue's live 24 h onchain usage (swaps,
    traders*, volume, buy/sell split), a countable 60-egg survival grid per venue, and a *Survival vs. 24 h Activity*
-   lens. A weekly snapshot builds the survival history.
+   lens. A **Waves** tab sets that core cohort beside two more launch vintages, 14–21 and 60–75 days old (up to 700
+   pools across all three), each scored on the same alive-today rule, and a graduation bridge contrasts Pump.fun's
+   bonding-curve cohort with PumpSwap's graduated one on survival and live 24 h activity. A weekly snapshot builds
+   the survival history.
    <br>*Traders are pool-level: a wallet trading in two pools counts in both.
 2. **First Cities** (RWAs vs. TradFi · 24/7 onchain).
    - **Vault Towers:** tokenized gold, stocks and stablecoins against the TradFi markets they mirror.
@@ -72,7 +75,8 @@ three pre-warmed sample wallets. Your egg lands on Solana's ground on the day of
 walks **11 stops** to today: your first creature, the chapters you lived through, your habitat, best and worst trades
 (matched-price ROI), your graveyard (each fossil verified onchain), your hold time, your species and what's alive
 today. It closes with a **Wallet vs. Solana Launch Survival** benchmark, a 1080×1350 PNG share card and a full CSV
-export.
+export. A **Ledger & compare** drawer slides over any stop: a searchable ledger of every living and fossil token, each
+linked to GeckoTerminal, and a side-by-side comparison against the three sample-wallet archetypes.
 
 ## Open data, embeds and exports
 

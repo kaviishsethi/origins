@@ -2970,3 +2970,91 @@ textarea {
     padding: 9px 14px;
   }
 }
+
+/* Short landscape phones (e.g. 844×390) get the desktop layout with a third of its height. The bars
+   ride higher and tighter, the corner HUD becomes one compact pill on the top bar's row, and the story
+   card is capped between the top bar (ends ~52px) and the stepper (starts ~334px), with zero overlap. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .origins-topbar,
+  .wallet-brand {
+    top: 10px;
+    left: 16px;
+    gap: 10px;
+  }
+  .origins-brand-mark {
+    width: 28px;
+    height: 18px;
+  }
+  .origins-brand-name {
+    font-size: 16px;
+  }
+  .origins-switch button {
+    padding: 7px 10px;
+    min-height: 30px;
+    font-size: 12px;
+  }
+  .origins-topbar .origins-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .wallet-switch .origins-pill {
+    min-height: 34px;
+    padding: 0 12px;
+  }
+
+  .origins-corner {
+    top: 10px;
+    right: 16px;
+    gap: 0;
+    padding: 6px 12px 7px;
+    border-radius: 16px;
+  }
+  .origins-corner-rule {
+    display: none;
+  }
+  .origins-corner-era {
+    font-size: 18px;
+  }
+  .origins-corner-meta {
+    font-size: 12px;
+  }
+
+  .story-card {
+    top: 60px;
+    left: 16px;
+    width: min(340px, 36vw);
+    max-width: min(340px, 36vw);
+    max-height: calc(100dvh - 130px);
+    overflow: hidden;
+    padding: 12px 16px 14px;
+    border-radius: 18px;
+  }
+  .story-card-kicker {
+    font-size: 11px;
+  }
+  .story-card-big {
+    margin-top: 6px;
+    font-size: clamp(1.6rem, 6vh, 2.4rem);
+  }
+  .story-card-label {
+    margin-top: 4px;
+    font-size: 14px;
+  }
+  .story-card-body {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+  .story-card-cta {
+    margin-top: 10px;
+  }
+  .story-card-hint {
+    margin-top: 8px;
+  }
+
+  .story-stepper {
+    left: 16px;
+    bottom: 12px;
+    padding: 4px;
+  }
+}

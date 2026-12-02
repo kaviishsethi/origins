@@ -5,7 +5,7 @@
 // rail (the lower sheet on phones) holds the countable 60-egg cohort, the survival bars with their 95%
 // margins, the live 24 h usage strip and the real pools.
 
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CohortDecayWave, DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, GraduationBridge } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
@@ -242,17 +242,37 @@ function HatcheryStage({
   const lowest = n - 1;
   const arrivePose = (i: number): GeckoPose => (i === leader ? 'cheer' : i === lowest ? 'startled' : 'walk');
 
-  let cam = '';
-  let farShift = 0;
-  if (geo) {
-    const [ax, ay] = geo.stops[index] ?? [0, 0];
-    const tx = split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : (geo.openR / 2 - ax) * 0.08;
-    cam = cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : LANDING_ZOOM);
-    farShift = tx * 0.3;
-  }
+  // On a phone the viewport is narrower than a long walk, so the camera follows the gecko's live feet
+  // (written straight to the DOM before each paint) instead of easing ahead of it to the destination.
+  const follow = split && !reducedMotion;
+  const camRef = useRef<SVGGElement>(null);
+  const farRef = useRef<SVGGElement>(null);
+  const shot = (ax: number, ay: number) => {
+    const tx = geo && split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : geo ? (geo.openR / 2 - ax) * 0.08 : 0;
+    return { cam: cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : LANDING_ZOOM), far: `translateX(${f1(tx * 0.3)}px)` };
+  };
+  const shotRef = useRef(shot);
+  shotRef.current = shot;
+  const feetRef = useRef<[number, number] | null>(null);
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const aim = () => {
+    const feet = feetRef.current;
+    if (!followRef.current || !feet || !camRef.current || !farRef.current) return;
+    const s = shotRef.current(feet[0], feet[1]);
+    camRef.current.style.transform = s.cam;
+    farRef.current.style.transform = s.far;
+  };
+  const onStep = (x: number, y: number) => {
+    feetRef.current = [x, y];
+    aim();
+  };
+  // Entering follow mode or a resized stage re-aims on the gecko's last feet (React just dropped the style).
+  useLayoutEffect(aim, [follow, geo]);
+  const still = geo && !follow ? shot(...(geo.stops[index] ?? [0, 0])) : null;
 
   return (
-    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}`}>
+    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}${follow ? ' is-follow' : ''}`}>
       {geo && (
         <svg className="lab-stage-svg" viewBox={`0 0 ${w} ${h}`} width={w} height={h}>
           <g dangerouslySetInnerHTML={{ __html: ATMOSPHERE_DEFS }} />
@@ -274,13 +294,13 @@ function HatcheryStage({
           <SkyLayer id="hx" pal={PAL} w={w} h={h} horizon={h * 0.5} starCount={split ? 40 : 80} />
           <Moon id="hx" cx={split ? w * 0.82 : geo.openR * 0.62} cy={h * (split ? 0.3 : 0.17)} r={Math.min(62, h * 0.07)} kind="lava" />
 
-          <g className="lab-cam" style={{ transform: `translateX(${f1(farShift)}px)` }}>
+          <g ref={farRef} className="lab-cam" style={still ? { transform: still.far } : undefined}>
             <path d={ridgeBand(geo.far, -w, geo.worldW + w, h)} fill={PAL.far} />
             {PAL.smoke && <g className="lab-bd-plume" dangerouslySetInnerHTML={{ __html: plume(geo.worldW * 0.86, h * 0.5, Math.max(0.6, geo.k * 1.4), PAL.smoke) }} />}
             <path d={ridgeBand(geo.mid, -w, geo.worldW + w, h)} fill={PAL.mid} />
           </g>
 
-          <g className="lab-cam" style={{ transform: cam }}>
+          <g ref={camRef} className="lab-cam" style={still ? { transform: still.cam } : undefined}>
             {PAL.ground.map((c, i) => (
               <path key={i} d={groundBand(geo.terrain.profile, -w, geo.worldW + w, h + 60, [0, 10, 56, 130, 230][i] * geo.k)} fill={c} />
             ))}
@@ -320,7 +340,7 @@ function HatcheryStage({
                 />
               );
             })}
-            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={geo.geckoScale} reducedMotion={reducedMotion} />
+            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={geo.geckoScale} reducedMotion={reducedMotion} onStep={onStep} />
           </g>
           <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
         </svg>
@@ -710,6 +730,12 @@ function HabitatInspector({
   );
 }
 
+/** The wave's honest age span as a pill ("31–45 days old" → "31–45d"), never rounded to one day mark. */
+const waveTag = (w: CohortDecayWave) => {
+  const m = /^(\d+)\s*[–-]\s*(\d+)\s*days?/.exec(w.label);
+  return m ? `${m[1]}–${m[2]}d` : w.ageDaysLabel;
+};
+
 /** Three independent launch waves of the active DEX, each scored today on the alive-today rule. */
 function VintageDecay({ d, waves, lab }: { d: DexSurvivalReport; waves: CohortDecayWave[]; lab: ExtinctionLabData }) {
   const rows = waves.map((w) => ({ w, p: w.dexes.find((x) => x.dexId === d.dexId) }));
@@ -724,7 +750,7 @@ function VintageDecay({ d, waves, lab }: { d: DexSurvivalReport; waves: CohortDe
           return (
             <li key={w.id}>
               <span className="lab-vintage-label">
-                <b>{w.ageDaysLabel}</b> {w.label}
+                <b>{waveTag(w)}</b> {w.label}
               </span>
               {p ? (
                 <>
@@ -736,7 +762,7 @@ function VintageDecay({ d, waves, lab }: { d: DexSurvivalReport; waves: CohortDe
                     <strong>{pct0(p.aliveTodayPct)}</strong> {margin(p.marginPct)}
                   </span>
                   <span className="lab-vintage-meta">
-                    {p.aliveToday} / {p.sampleSize} alive · median {fmtCompactUsd(p.medianVolume24hUsd)} 24h vol
+                    {p.aliveToday} / {p.sampleSize} alive · {p.medianVolume24hUsd < 0.01 ? 'no trades in 24 h' : `median ${fmtCompactUsd(p.medianVolume24hUsd)} 24h vol`}
                   </span>
                 </>
               ) : (
@@ -753,7 +779,11 @@ function VintageDecay({ d, waves, lab }: { d: DexSurvivalReport; waves: CohortDe
   );
 }
 
-const fmtMultiple = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)}×`;
+/** "7×", "3.8×", "12×": a whole multiple never carries a trailing ".0", matching the server summary. */
+const fmtMultiple = (n: number) => {
+  const r = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;
+  return `${Number.isInteger(r) ? r : r.toFixed(1)}×`;
+};
 
 /** Pump.fun's bonding-curve nest next to PumpSwap's graduated reef: survival and live 24 h activity. */
 function BridgeCard({ b, active, ranked, onJump }: { b: GraduationBridge; active: DexId; ranked: DexSurvivalReport[]; onJump: (id: DexId) => void }) {

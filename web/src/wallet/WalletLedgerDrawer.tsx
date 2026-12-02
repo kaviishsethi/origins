@@ -45,12 +45,37 @@ const ticker = (s: string) => `$${s.toUpperCase()}`;
 const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const pct = (n: number) => `${n < 0 ? '−' : '+'}${Math.abs(n) >= 10 ? Math.round(Math.abs(n)).toLocaleString('en-US') : Math.abs(n).toFixed(1)}%`;
 const signedUsd = (n: number) => (n >= 0 ? `+${fmtCompactUsd(n)}` : fmtCompactUsd(n));
+/** Inline 14px icons: Outfit has no close or arrow glyphs, and a system-font fallback forces a layout pass on first open. */
+const ICON = { width: 14, height: 14, viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+const CloseIcon = () => (
+  <svg {...ICON}>
+    <path d="M3 3l8 8M11 3l-8 8" />
+  </svg>
+);
+const ExternalIcon = () => (
+  <svg {...ICON} className="ledger-icon-inline">
+    <path d="M5 3h6v6M11 3L3.5 10.5" />
+  </svg>
+);
+const ArrowIcon = () => (
+  <svg {...ICON} className="ledger-icon-inline">
+    <path d="M2.5 7h9M8 3.5L11.5 7 8 10.5" />
+  </svg>
+);
 const geckoTerminalUrl = (mint: string) => `https://www.geckoterminal.com/solana/tokens/${encodeURIComponent(mint)}`;
 
-/** Every real token in the life, one row per mint (else per ticker), richest and biggest results first. */
+/**
+ * Every real token in the life, one row per mint (else per ticker), richest and biggest results first.
+ * A row is a Fossil only when the server buried it in `graveyard.fossils`, so the ledger's fossil count
+ * agrees with the share card and Compare. Unbought dust (dead or sub-cent holdings with no trade of the
+ * wallet's own) is airdropped spam, not a specimen, and stays out of the ledger.
+ */
 function buildLedger(life: WalletLife): LedgerRow[] {
   const rows = new Map<string, LedgerRow>();
   const keyOf = (mint: string | undefined, symbol: string) => (mint ? `m:${mint}` : `s:${symbol.toUpperCase()}`);
+  const buriedMints = new Set(life.graveyard.fossils.map((f) => f.address).filter(Boolean));
+  const buriedSymbols = new Set(life.graveyard.fossils.map((f) => f.symbol.toUpperCase()));
+  const isBuried = (mint: string | undefined, symbol: string) => (mint ? buriedMints.has(mint) : false) || buriedSymbols.has(symbol.toUpperCase());
   const upsert = (mint: string | undefined, symbol: string, name: string, patch: Partial<LedgerRow>) => {
     if (!symbol) return;
     // A ticker-only entry (no mint) merges into the row that already carries that ticker.
@@ -58,7 +83,7 @@ function buildLedger(life: WalletLife): LedgerRow[] {
     const key = bySymbol?.key ?? keyOf(mint, symbol);
     const prev = rows.get(key) ?? { key, symbol, name, mint, status: 'sold' as Status };
     const next: LedgerRow = { ...prev, ...patch, mint: prev.mint ?? mint, name: prev.name || name };
-    // Fossil outranks living, living outranks sold: a token dead anywhere in the record is a fossil.
+    // Fossil outranks living, living outranks sold; only the graveyard ever grants Fossil.
     const rank = { sold: 0, living: 1, fossil: 2 } as const;
     next.status = rank[patch.status ?? 'sold'] > rank[prev.status] ? patch.status! : prev.status;
     rows.set(key, next);
@@ -66,7 +91,14 @@ function buildLedger(life: WalletLife): LedgerRow[] {
 
   for (const h of life.aliveToday.holdings) {
     if (h.isStablecoin) continue; // money, not a specimen
-    upsert(h.address || undefined, h.symbol, h.name, { status: h.isFossil ? 'fossil' : 'living', valueUsd: fin(h.balanceUsd) ? h.balanceUsd : undefined });
+    const mint = h.address || undefined;
+    if (isBuried(mint, h.symbol)) {
+      upsert(mint, h.symbol, h.name, { status: 'fossil', valueUsd: fin(h.balanceUsd) ? h.balanceUsd : undefined });
+      continue;
+    }
+    const dust = h.isFossil || !fin(h.balanceUsd) || h.balanceUsd < 0.01;
+    if (dust) continue; // dead or sub-cent and never buried: spam dust, or a traded token its trade row covers
+    upsert(mint, h.symbol, h.name, { status: 'living', valueUsd: h.balanceUsd });
   }
   for (const f of life.graveyard.fossils) {
     upsert(f.address || undefined, f.symbol, f.name, { status: 'fossil', athChangePct: fin(f.athChangePct) ? f.athChangePct : undefined, diedDate: f.diedDate });
@@ -76,9 +108,9 @@ function buildLedger(life: WalletLife): LedgerRow[] {
   const b = life.bestTrade;
   if (b) upsert(b.address || undefined, b.symbol, b.name, { trade: { pnlUsd: b.pnlUsd, roiPct: b.roiPct, mode: b.roiMode } });
   const w = life.worstTrade;
-  if (w) upsert(w.address || undefined, w.symbol, w.name, { trade: { pnlUsd: w.pnlUsd, roiPct: w.roiPct, mode }, ...(w.isDead ? { status: 'fossil' as Status } : {}) });
+  if (w) upsert(w.address || undefined, w.symbol, w.name, { trade: { pnlUsd: w.pnlUsd, roiPct: w.roiPct, mode } });
   const first = life.firstCreature;
-  if (first) upsert(undefined, first.symbol, first.name, {});
+  if (first) upsert(undefined, first.symbol, first.name, {}); // its first buy: a real specimen
 
   const activity = (r: LedgerRow) => (r.trade && fin(r.trade.pnlUsd) ? Math.abs(r.trade.pnlUsd) : 0);
   return [...rows.values()].sort(
@@ -174,12 +206,14 @@ function CompareCard({ a, b, aName, bName, onWalk }: { a: WalletLife; b: WalletL
       ))}
       <div className="ledger-compare-foot">
         <button type="button" className="origins-pill origins-pill-sm ledger-walk" onClick={onWalk}>
-          Walk this wallet →
+          Walk this wallet <ArrowIcon />
         </button>
       </div>
     </div>
   );
 }
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // --- The drawer -----------------------------------------------------------------------------------
 
@@ -196,7 +230,9 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
 
   const ledger = useMemo(() => buildLedger(life), [life]);
   const living = ledger.filter((r) => r.status === 'living').length;
-  const fossils = ledger.filter((r) => r.status === 'fossil').length;
+  // The server's count (the share card's and Compare's); the graveyard list itself is capped at 20.
+  const fossils = life.graveyard.totalBuried;
+  const fossilRows = ledger.filter((r) => r.status === 'fossil').length;
   const q = query.trim().toLowerCase();
   const shown = ledger.filter(
     (r) => (filter === 'all' || r.status === filter) && (!q || r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.mint?.toLowerCase() === q),
@@ -222,9 +258,9 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
     };
   }, [open, onClose]);
 
-  // The sample list loads once, the first time Compare opens.
+  // The sample list loads once, on first open: it names a sample wallet and feeds Compare.
   useEffect(() => {
-    if (!open || tab !== 'compare' || samples !== null) return;
+    if (!open || samples !== null) return;
     let cancelled = false;
     fetch('/api/samples', { headers: { accept: 'application/json' } })
       .then((r) => {
@@ -233,9 +269,8 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
       })
       .then((list) => {
         if (cancelled) return;
-        const others = list.filter((s) => s.address !== life.address);
-        setSamples(others);
-        setPicked((p) => p ?? others[0]?.address ?? null);
+        setSamples(list);
+        setPicked((p) => p ?? list.find((s) => s.address !== life.address)?.address ?? null);
       })
       .catch((err: unknown) => {
         if (!cancelled) setSamplesError(err instanceof Error ? err.message : 'Could not load sample wallets.');
@@ -243,11 +278,11 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
     return () => {
       cancelled = true;
     };
-  }, [open, tab, samples, life.address]);
+  }, [open, samples, life.address]);
 
-  // A picked sample's life is fetched on demand and kept for the drawer's lifetime.
+  // A picked sample's life is fetched once Compare is open, and kept for the drawer's lifetime.
   useEffect(() => {
-    if (!picked || fetched[picked]) return;
+    if (tab !== 'compare' || !picked || fetched[picked]) return;
     const address = picked;
     setFetched((f) => ({ ...f, [address]: {} }));
     fetch(`/api/wallet/${encodeURIComponent(address)}`, { headers: { accept: 'application/json' } })
@@ -259,17 +294,34 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
       .catch((err: unknown) => {
         setFetched((f) => ({ ...f, [address]: { error: err instanceof Error ? err.message : 'Could not read this wallet.' } }));
       });
-  }, [picked, fetched]);
+  }, [tab, picked, fetched]);
 
   if (!open) return null;
 
-  // Keys typed in the drawer stay in it: the walk behind never steps while you read.
+  // Keys typed in the drawer stay in it, and Tab cycles inside it: focus never reaches the walk behind.
   const contain = (e: ReactKeyboardEvent) => {
-    if (e.key !== 'Escape') e.stopPropagation();
+    if (e.key === 'Escape') return;
+    e.stopPropagation();
+    if (e.key !== 'Tab' || !panelRef.current) return;
+    const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (!first) e.preventDefault();
+    else if (e.shiftKey && (active === first || active === panelRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
   };
-  const sample = samples?.find((s) => s.address === picked) ?? null;
+  const others = samples?.filter((s) => s.address !== life.address) ?? null;
+  const sample = others?.find((s) => s.address === picked) ?? null;
   const other = picked ? fetched[picked] : undefined;
-  const youName = life.label ?? `This wallet · ${shortAddr(life.address)}`;
+  // A sample wallet keeps its friendly name, including after "Walk this wallet".
+  const sampleName = life.label ?? samples?.find((s) => s.address === life.address)?.label;
+  const youName = `${sampleName ?? 'This wallet'} · ${shortAddr(life.address)}`;
 
   return createPortal(
     <div className="ledger-scrim" role="presentation" onClick={onClose}>
@@ -289,7 +341,7 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
             <h2>{youName}</h2>
           </div>
           <button type="button" className="origins-icon-btn" onClick={onClose} aria-label="Close ledger">
-            ✕
+            <CloseIcon />
           </button>
         </header>
 
@@ -306,6 +358,7 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
             <p className="ledger-summary">
               {living} living · {fossils} {fossils === 1 ? 'fossil' : 'fossils'}
               {benchLine && <> · {benchLine}</>}
+              {fossils > fossilRows && <> · largest {fossilRows} fossils listed</>}
             </p>
             <div className="ledger-controls">
               <input
@@ -344,7 +397,7 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
                           <>
                             {' · '}
                             <a href={geckoTerminalUrl(r.mint)} target="_blank" rel="noopener noreferrer">
-                              GeckoTerminal ↗
+                              GeckoTerminal <ExternalIcon />
                             </a>
                           </>
                         )}
@@ -364,19 +417,19 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
           <div className="ledger-body" role="tabpanel">
             <p className="ledger-summary">Set this wallet beside one of the three sample wallets.</p>
             <div className="ledger-chips" role="group" aria-label="Compare with">
-              {(samples ?? []).map((s) => (
+              {(others ?? []).map((s) => (
                 <button key={s.address} type="button" aria-pressed={picked === s.address} className={picked === s.address ? 'is-on' : ''} onClick={() => setPicked(s.address)}>
                   {s.label}
                 </button>
               ))}
             </div>
-            {samples === null && !samplesError && <p className="ledger-note">Finding the sample wallets…</p>}
+            {others === null && !samplesError && <p className="ledger-note">Finding the sample wallets…</p>}
             {samplesError && <p className="ledger-note">{samplesError}</p>}
-            {samples?.length === 0 && <p className="ledger-note">No other sample wallets to compare.</p>}
+            {others?.length === 0 && <p className="ledger-note">No other sample wallets to compare.</p>}
             {sample && other?.error && <p className="ledger-note">{other.error}</p>}
             {sample && other && !other.life && !other.error && <p className="ledger-note">Reading {sample.label}…</p>}
             {sample && other?.life && (
-              <CompareCard a={life} b={other.life} aName={life.label ?? shortAddr(life.address)} bName={sample.label} onWalk={() => onWalk(sample.address)} />
+              <CompareCard a={life} b={other.life} aName={sampleName ?? shortAddr(life.address)} bName={sample.label} onWalk={() => onWalk(sample.address)} />
             )}
           </div>
         )}

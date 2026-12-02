@@ -779,8 +779,8 @@ function withHeroGiant(
   if (!token) return cast;
 
   const [minX, , artW, artH] = ART.grazer.viewBox.split(/\s+/).map(Number);
-  const extL = -minX; // art units left of its anchor (the head, unmirrored)
-  const extR = artW + minX; // art units right of it (the tail)
+  const extL = -minX; // art units left of its anchor (the tail, unmirrored: the master faces right)
+  const extR = artW + minX; // art units right of it (the neck and head)
   const phone = !o.desktop && !o.tablet;
   const sc = o.desktop ? 1 : 1.3;
   const frame = visibleFrame(o.desktop, o.vw, o.vh, o.reducedMotion);
@@ -824,8 +824,11 @@ function withHeroGiant(
     const copyPx = Math.max(o.copyBottomPx ?? 0, (o.tablet ? TABLET_COPY_FRAC : 0.46) * o.vh);
     const clearY = frame.sceneY(copyPx) + 24 / frame.fit;
     s = Math.max(HERO_GIANT.minScale, Math.min(s, (groundY - clearY) / artH));
-    flipX = true; // mirrored: head toward the gecko, tail toward the frame edge
-    x = hi - extL * s;
+    // Unmirrored (the master faces right): it stands left of the gecko, so its head turns inward to the
+    // gecko and its tail to the frame edge, the way an edge giant opens into the frame. Same box as before:
+    // its right edge stays pinned at `hi`, so its size and its clearance of the "$250" tag are unchanged.
+    flipX = false;
+    x = hi - extR * s;
   }
   const left = x - (flipX ? extR : extL) * s;
   const right = x + (flipX ? extL : extR) * s;

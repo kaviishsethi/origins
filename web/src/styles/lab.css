@@ -2194,6 +2194,9 @@
 }
 .lab-rwa-asset-foot a {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
   color: var(--solana-end);
   text-decoration: none;
@@ -2373,6 +2376,10 @@
 }
 
 /* --- Reduced motion: instant cuts, a calm world ------------------------------------------- */
+/* Phone: the camera rides the gecko frame for frame (HatcheryStage), so an eased CSS pan would only lag it. */
+.lab-stage.is-follow .lab-cam {
+  transition: none;
+}
 .is-still *,
 .lab-stage.is-still .lab-cam {
   animation: none !important;
