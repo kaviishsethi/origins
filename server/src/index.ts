@@ -1,29 +1,213 @@
+// The server: one process owns the CoinGecko key, the cache and the two lives (docs/VISION.md §3).
+// Everything the browser sees is JSON from this API, or the built site in production.
+
 import express from 'express';
-import { cgGet, configFromEnv } from './coingecko.ts';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { configFromEnv } from './coingecko.ts';
+import type { CoinGeckoConfig } from './coingecko.ts';
+import { getSolLivePrice, getWorldData } from './world.ts';
+import { getWalletLife, InvalidWalletAddressError, isValidSolanaAddress, WalletNotFoundError } from './wallet.ts';
+import { SAMPLE_WALLETS } from './samples.ts';
+import { formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
+import { getFieldDispatch } from './dispatch.ts';
+import type { SampleWalletMeta } from '../../shared/types.ts';
+
+export function createApp(cfg: CoinGeckoConfig): express.Express {
+  const app = express();
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, coingecko: { plan: cfg.plan, keySet: Boolean(cfg.apiKey) } });
+  });
+
+  // The corner label: SOL's live price and 24 h change.
+  app.get('/api/sol/price', async (_req, res) => {
+    try {
+      const live = await getSolLivePrice(cfg);
+      res.json({ usd: live.usd, change24h: live.change24hPct, source: 'CoinGecko' });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // Solana's life: the ground, the detected eras, the creatures, the fossils and the survival study.
+  app.get('/api/world', async (_req, res) => {
+    try {
+      res.json(await getWorldData(cfg));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // The Extinction Lab: one launch cohort per DEX, Day 1 → Today, with 95% margins and weekly history.
+  app.get('/api/extinction-lab', async (_req, res) => {
+    try {
+      res.json(await getExtinctionLab(cfg));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // The Weekly Field Dispatch, written deterministically from the world and the lab.
+  app.get('/api/dispatch', async (_req, res) => {
+    try {
+      const [world, lab] = await Promise.all([getWorldData(cfg), getExtinctionLab(cfg)]);
+      res.json(await getFieldDispatch(cfg, world, lab));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // Open data: the lab as CSV and the whole world as JSON, as downloads.
+  app.get('/api/survival.csv', async (_req, res) => {
+    try {
+      const csv = formatSurvivalCsv(await getExtinctionLab(cfg));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="origins-solana-extinction-lab.csv"');
+      res.send(csv);
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/world.json', async (_req, res) => {
+    try {
+      const world = await getWorldData(cfg);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="origins-solana-world.json"');
+      res.send(JSON.stringify(world));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // The three sample wallets judges can paste (docs/VISION.md §3).
+  app.get('/api/samples', (_req, res) => {
+    const samples: SampleWalletMeta[] = SAMPLE_WALLETS.map((wallet) => ({
+      id: wallet.archetype,
+      address: wallet.address,
+      label: wallet.label,
+      blurb: wallet.tagline,
+    }));
+    res.json(samples);
+  });
+
+  // Your wallet's life, as one JSON object.
+  app.get('/api/wallet/:address', async (req, res) => {
+    const address = req.params.address;
+    if (!isValidSolanaAddress(address)) {
+      res.status(400).json({ error: new InvalidWalletAddressError(address).message });
+      return;
+    }
+    try {
+      const world = await getWorldData(cfg);
+      res.json(await getWalletLife(cfg, address, world));
+    } catch (err) {
+      res.status(errorStatus(err)).json({ error: (err as Error).message });
+    }
+  });
+
+  // The same life as Server-Sent Events: progress while it hatches, then the result (stop 00, the
+  // incubating scene). Reading is read-only; nothing is signed (VISION §5).
+  app.get('/api/wallet/:address/stream', async (req, res) => {
+    const address = req.params.address;
+    if (!isValidSolanaAddress(address)) {
+      res.status(400).json({ error: new InvalidWalletAddressError(address).message });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write('retry: 3000\n\n');
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+    const send = (event: string, data: unknown): void => {
+      if (closed) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      send('progress', { stage: 'hatching', message: 'Waking the world…', percent: 5 });
+      const world = await getWorldData(cfg);
+      send('progress', { stage: 'hatching', message: 'Finding your place in Solana’s life…', percent: 10 });
+      const life = await getWalletLife(cfg, address, world, (event) => send('progress', event));
+      send('result', life);
+    } catch (err) {
+      send('error', {
+        error: (err as Error).message,
+        status: errorStatus(err),
+      });
+    } finally {
+      if (!closed) res.end();
+    }
+  });
+
+  // Production: serve the built site and let the SPA own every non-API route.
+  const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
+  if (existsSync(join(webDist, 'index.html'))) {
+    app.use(express.static(webDist));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api')) {
+        next();
+        return;
+      }
+      res.sendFile(join(webDist, 'index.html'));
+    });
+  }
+
+  return app;
+}
+
+function errorStatus(err: unknown): number {
+  if (err instanceof InvalidWalletAddressError) return 400;
+  if (err instanceof WalletNotFoundError) return 404;
+  return 502;
+}
+
+/** Wallet lives cache for 15 minutes; re-warm just inside that so a sample never loads cold. */
+const PREWARM_EVERY_MS = 14 * 60_000;
+
+/**
+ * Warm the world and the three sample wallets, then the Extinction Lab and the dispatch, in the
+ * background, so the first visitor (a judge) gets cache hits instead of cold multi-second scans.
+ * Failures only log: a cold path still works on demand.
+ */
+async function prewarm(cfg: CoinGeckoConfig): Promise<void> {
+  const started = Date.now();
+  try {
+    const world = await getWorldData(cfg);
+    const results = await Promise.allSettled(SAMPLE_WALLETS.map((wallet) => getWalletLife(cfg, wallet.address, world)));
+    const failed = results.filter((result) => result.status === 'rejected').length;
+    console.log(`Pre-warmed the world and ${results.length - failed}/${results.length} sample wallets in ${Date.now() - started} ms`);
+  } catch (err) {
+    console.warn(`Pre-warm failed: ${(err as Error).message}`);
+    return;
+  }
+  const labStarted = Date.now();
+  try {
+    const [world, lab] = await Promise.all([getWorldData(cfg), getExtinctionLab(cfg)]);
+    await getFieldDispatch(cfg, world, lab);
+    console.log(`Pre-warmed the Extinction Lab (${lab.totalSampledPools} pools) and the dispatch in ${Date.now() - labStarted} ms`);
+  } catch (err) {
+    console.warn(`Extinction Lab pre-warm failed: ${(err as Error).message}`);
+  }
+}
 
 const cfg = configFromEnv();
-const app = express();
-
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, coingecko: { plan: cfg.plan, keySet: Boolean(cfg.apiKey) } });
-});
-
-// Smoke test for the key and the corner label: SOL's live price and 24 h change.
-app.get('/api/sol/price', async (_req, res) => {
-  try {
-    const body = await cgGet<{ solana: { usd: number; usd_24h_change: number } }>(
-      cfg,
-      '/simple/price',
-      { ids: 'solana', vs_currencies: 'usd', include_24hr_change: true },
-      30_000,
-    );
-    res.json({ usd: body.solana.usd, change24h: body.solana.usd_24h_change, source: 'CoinGecko' });
-  } catch (err) {
-    res.status(502).json({ error: (err as Error).message });
-  }
-});
-
 const port = Number(process.env.PORT ?? 8792);
-app.listen(port, '127.0.0.1', () => {
-  console.log(`Origins API on http://127.0.0.1:${port} (CoinGecko ${cfg.plan}, key ${cfg.apiKey ? 'set' : 'missing'})`);
+// Loopback by default so local dev is never exposed; HOST=0.0.0.0 for a public host (Fly.io, Render, Railway).
+const host = process.env.HOST ?? '127.0.0.1';
+createApp(cfg).listen(port, host, () => {
+  console.log(
+    `Origins API on http://${host}:${port} (CoinGecko ${cfg.plan}, key ${cfg.apiKey ? 'set' : 'missing'})`,
+  );
+  void prewarm(cfg);
+  setInterval(() => void prewarm(cfg), PREWARM_EVERY_MS).unref();
 });

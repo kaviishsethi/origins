@@ -1,0 +1,225 @@
+// The Weekly Field Dispatch: a short note written deterministically from computed CoinGecko facts (the
+// current chapter, the Extinction Lab and sector moves). No LLM, no free text: every number in a
+// sentence is a field of WorldData, ExtinctionLabData or /coins/categories.
+
+import { cgGetUncached } from './coingecko.ts';
+import type { CoinGeckoConfig } from './coingecko.ts';
+import { extinctionCache, mondayOf, rankDexes } from './extinction.ts';
+import type {
+  DexSurvivalReport,
+  ExtinctionHistoryPoint,
+  ExtinctionLabData,
+  FieldDispatchData,
+  SectorPulse,
+  WorldData,
+} from '../../shared/types.ts';
+
+/** The tracked CoinGecko categories, each as a habitat. */
+export const TRACKED_SECTORS: ReadonlyArray<{ id: string; habitatName: string }> = [
+  { id: 'solana-meme-coins', habitatName: 'Tide Pools' },
+  { id: 'decentralized-finance-defi', habitatName: 'Coral Reef' },
+  { id: 'ai-agents', habitatName: 'Kelp Forest' },
+  { id: 'depin', habitatName: 'Mycelium Network' },
+  { id: 'real-world-assets-rwa', habitatName: 'Bedrock' },
+  { id: 'liquid-staking', habitatName: 'Estuary' },
+];
+
+export const ATTRIBUTION = 'Data provided by CoinGecko (coingecko.com/en/api)';
+const TWEET_MAX = 280;
+const SECTORS_TTL_MS = 60 * 60_000;
+const DISPATCH_TTL_MS = 60 * 60_000;
+
+export interface RawCategory {
+  id?: string;
+  name?: string;
+  market_cap?: number | null;
+  market_cap_change_24h?: number | null;
+  volume_24h?: number | null;
+}
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+const MINUS = '−';
+
+/** '+3.2%' / '−1.4%'. */
+export function signedPct(v: number, digits = 1): string {
+  const body = Math.abs(v).toFixed(digits);
+  return `${v < 0 ? MINUS : '+'}${body}%`;
+}
+
+/** '$70.2B', '$688M', '$12.4K'. */
+export function compactUsd(v: number): string {
+  const abs = Math.abs(v);
+  const [div, unit] = abs >= 1e12 ? [1e12, 'T'] : abs >= 1e9 ? [1e9, 'B'] : abs >= 1e6 ? [1e6, 'M'] : abs >= 1e3 ? [1e3, 'K'] : [1, ''];
+  const scaled = v / div;
+  return `$${scaled >= 100 || unit === '' ? Math.round(scaled).toLocaleString('en-US') : scaled.toFixed(1)}${unit}`;
+}
+
+const priceUsd = (v: number): string =>
+  `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** The tracked sectors with real numbers, in TRACKED_SECTORS order. Categories without a market cap are skipped. */
+export function buildSectorPulse(categories: RawCategory[]): SectorPulse[] {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const rows = TRACKED_SECTORS.flatMap((s) => {
+    const c = byId.get(s.id);
+    if (!c || typeof c.market_cap !== 'number' || !Number.isFinite(c.market_cap)) return [];
+    return [{ meta: s, c, marketCap: c.market_cap }];
+  });
+  const total = rows.reduce((sum, r) => sum + r.marketCap, 0);
+  return rows.map(({ meta, c, marketCap }) => ({
+    id: meta.id,
+    name: c.name ?? meta.id,
+    habitatName: meta.habitatName,
+    marketCapUsd: Math.round(marketCap),
+    change24hPct: round1(c.market_cap_change_24h ?? 0),
+    volume24hUsd: Math.round(c.volume_24h ?? 0),
+    shareOfTrackedPct: total > 0 ? round1((marketCap / total) * 100) : 0,
+  }));
+}
+
+/** The most recent snapshot from an earlier week than `weekOf`, if any. */
+export function priorWeek(history: ExtinctionHistoryPoint[], weekOf: string): ExtinctionHistoryPoint | undefined {
+  return [...history].filter((h) => h.weekOf < weekOf).sort((a, b) => a.weekOf.localeCompare(b.weekOf)).at(-1);
+}
+
+/** Cut to `max` characters on a word boundary, with an ellipsis, only if needed. */
+export function fitTweet(text: string, max = TWEET_MAX): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+const r0 = (v: number): string => `${Math.round(v)}%`;
+
+/** Pure: the whole dispatch from already-computed inputs. Same inputs, same words. */
+export function buildFieldDispatch(
+  world: WorldData,
+  lab: ExtinctionLabData,
+  sectors: SectorPulse[],
+  nowMs: number,
+): FieldDispatchData {
+  const weekOf = mondayOf(nowMs);
+  const weekLabel = `Week of ${weekOf}`;
+  const era = world.eras[world.eras.length - 1];
+  const ranked = rankDexes(lab.dexes);
+  const hi: DexSurvivalReport | undefined = ranked[0];
+  const lo: DexSurvivalReport | undefined = ranked[ranked.length - 1];
+  const sol = world.livePrice;
+  const mover = [...sectors].sort((a, b) => Math.abs(b.change24hPct) - Math.abs(a.change24hPct))[0];
+  const prior = priorWeek(lab.weeklyHistory, weekOf);
+  const eraName = era ? era.earthEra : 'Unknown';
+
+  const venue = (r: DexSurvivalReport): string => `${r.name}'s ${r.habitatLabel}`;
+
+  const headline =
+    hi && lo && hi !== lo
+      ? `${r0(hi.day30RatePct)} of ${hi.name} launches still trade at day 30; ${lo.name}: ${r0(lo.day30RatePct)}`
+      : hi
+        ? `${r0(hi.day30RatePct)} of ${hi.name} launches still trade at day 30`
+        : `Solana is in its ${eraName} chapter`;
+
+  const eraBullet = era
+    ? `Chapter: Solana is in the ${era.earthEra} chapter (${era.regime}) since ${era.startDate}. ${era.triggerReason}`
+    : 'Chapter: no chapter detected.';
+
+  const survivalBullet =
+    hi && lo
+      ? `Launchpads: ${venue(hi)} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} pools trading to day 30 (±${hi.day30MarginPct} pts); ` +
+        `${venue(lo)} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts). Cohort launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}.`
+      : 'Launchpads: no pools could be sampled this week.';
+
+  const sectorBullet = mover
+    ? `Sectors: ${mover.name} moved ${signedPct(mover.change24hPct)} in 24 h to ${compactUsd(mover.marketCapUsd)} market cap ` +
+      `(${mover.shareOfTrackedPct}% of the ${sectors.length} tracked sectors), the largest move among them.`
+    : 'Sectors: category data unavailable.';
+
+  let deltaBullet: string;
+  if (prior) {
+    const deltas = ranked.flatMap((r) => {
+      const before = prior.ratesByDex[r.dexId];
+      return before ? [`${r.name} ${signedPct(r.day30RatePct - before.day30Pct, 1).replace('%', '')}`] : [];
+    });
+    deltaBullet = deltas.length
+      ? `Week over week (vs. ${prior.weekOf}), day-30 survival in pts: ${deltas.join(', ')}.`
+      : `Week over week: no DEX was measured in both this week and ${prior.weekOf}.`;
+  } else {
+    deltaBullet = `Baseline: this is the lab's first weekly snapshot (${lab.totalSampledPools} pools across ${ranked.length} venues); week-over-week shifts start next week.`;
+  }
+
+  const summaryParagraph = [
+    `SOL trades at ${priceUsd(sol.usd)} (${signedPct(sol.change24hPct)} in 24 h)` +
+      (era ? ` in the ${era.earthEra} chapter (${era.regime}).` : '.'),
+    hi && lo && hi !== lo
+      ? `Across ${lab.totalSampledPools} Solana pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo} on ${ranked.length} venues, ` +
+        `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ` +
+        `${r0(lo.todayRatePct)} and ${r0(hi.todayRatePct)} are alive today.`
+      : '',
+    mover ? `${mover.name} had the largest 24 h move of the tracked sectors (${signedPct(mover.change24hPct)}).` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const venueLines = ranked.map((r) => `${r.name} ${r0(r.day30RatePct)} (±${r.day30MarginPct}, n=${r.sampleSize})`);
+  const xThread = [
+    fitTweet(`Solana Field Dispatch, ${weekLabel.toLowerCase()} 🧵\n\n${headline}.\n\nSOL ${priceUsd(sol.usd)} (${signedPct(sol.change24hPct)} 24h).`),
+    fitTweet(era ? `1/ Chapter: ${era.earthEra} (${era.regime}), since ${era.startDate}.\n\n${era.triggerReason}` : '1/ Chapter: none detected.'),
+    fitTweet(
+      venueLines.length
+        ? `2/ Of pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}, still trading at day 30 (±95% margin):\n\n${venueLines.join('\n')}`
+        : '2/ No pools could be sampled this week.',
+    ),
+    `${fitTweet(
+      mover
+        ? `3/ Biggest sector move: ${mover.name} ${signedPct(mover.change24hPct)} in 24h, ${compactUsd(mover.marketCapUsd)} market cap.`
+        : '3/ Sector data unavailable.',
+      TWEET_MAX - ATTRIBUTION.length - 2,
+    )}\n\n${ATTRIBUTION}`,
+  ];
+
+  return {
+    generatedAt: new Date(nowMs).toISOString(),
+    weekLabel,
+    currentEraId: era?.id ?? 'hadean',
+    currentEraName: eraName,
+    solPriceUsd: sol.usd,
+    solChange24hPct: round1(sol.change24hPct),
+    headline,
+    summaryParagraph,
+    bullets: [eraBullet, survivalBullet, sectorBullet, deltaBullet],
+    sectorPulse: sectors,
+    xThread,
+  };
+}
+
+async function getSectorPulse(cfg: CoinGeckoConfig): Promise<SectorPulse[]> {
+  // The full category list is large; cache only the six reduced rows.
+  return extinctionCache().getOrFetch(
+    'origins:sectors:v1',
+    SECTORS_TTL_MS,
+    async () => buildSectorPulse(await cgGetUncached<RawCategory[]>(cfg, '/coins/categories', { order: 'market_cap_desc' })),
+    { allowStaleOnError: true },
+  );
+}
+
+let dispatchMemo: { key: string; at: number; value: FieldDispatchData } | null = null;
+
+/** The dispatch, cached 1 h in memory and rebuilt sooner when a new lab run lands. */
+export async function getFieldDispatch(
+  cfg: CoinGeckoConfig,
+  world: WorldData,
+  lab: ExtinctionLabData,
+): Promise<FieldDispatchData> {
+  const key = lab.generatedAt;
+  const now = Date.now();
+  if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
+  let sectors: SectorPulse[];
+  try {
+    sectors = await getSectorPulse(cfg);
+  } catch {
+    sectors = []; // the dispatch still reads true without sectors
+  }
+  const value = buildFieldDispatch(world, lab, sectors, now);
+  dispatchMemo = { key, at: now, value };
+  return value;
+}

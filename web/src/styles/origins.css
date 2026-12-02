@@ -1,0 +1,2654 @@
+/* Origins — Phase 2A base styles.
+   Calm, minimal chrome so the Kurzgesagt world carries all the colour.
+   Darkest ink is #15122a (docs/CHARACTER.md §3): never pure black or grey.
+   Imported by the renderer in Phase 2B (e.g. `import './styles/origins.css'`). */
+
+:root {
+  color-scheme: dark;
+
+  /* ink & surfaces */
+  --ink: #15122a; /* darkest ink — never #000 */
+  --bg: #0e0b22; /* deep indigo base, matches index.html */
+
+  /* text */
+  --paper: #f2f0fa;
+  --mute: #a9a6c0;
+
+  /* glassmorphic HUD */
+  --glass-bg: rgba(20, 16, 40, 0.42);
+  --glass-brd: rgba(242, 240, 250, 0.12);
+  --glass-blur: 18px;
+
+  /* brand accents */
+  --gecko: #7cc63a;
+  --solana-start: #9945ff;
+  --solana-end: #14f195;
+
+  --font: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--paper);
+  font-family: var(--font);
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(124, 198, 58, 0.35);
+  color: #fff;
+}
+
+/* Subtle custom scrollbar — keeps the world's colour front and centre. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(242, 240, 250, 0.16);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 240, 250, 0.28);
+  background-clip: content-box;
+}
+
+/* Glassmorphic HUD panel. */
+.glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  border-radius: 16px;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+}
+
+/* Reduced motion: the world still reads, it just never flings. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* =============================================================================
+   Origins — Phase 2B components
+   ============================================================================= */
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--solana-end);
+  outline-offset: 2px;
+}
+
+/* Shared buttons and pills ---------------------------------------------------- */
+.origins-btn {
+  appearance: none;
+  cursor: pointer;
+  font: 700 15px/1 var(--font);
+  border-radius: 999px;
+  padding: 14px 22px;
+  min-height: 48px;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.origins-btn:hover {
+  transform: translateY(-1px);
+}
+.origins-btn-primary {
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+  color: #0b0a24;
+}
+.origins-btn-ghost {
+  background: rgba(20, 16, 40, 0.5);
+  border-color: var(--glass-brd);
+  color: var(--paper);
+}
+.origins-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-brd);
+  background: var(--glass-bg);
+  color: var(--paper);
+  cursor: pointer;
+  font-size: 16px;
+  flex: none;
+}
+
+.origins-pill {
+  appearance: none;
+  cursor: pointer;
+  font: 600 14px/1 var(--font);
+  color: var(--paper);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  border-radius: 999px;
+  padding: 10px 16px;
+  min-height: 40px;
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.origins-pill:hover {
+  background: rgba(20, 16, 40, 0.6);
+}
+.origins-pill-active {
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+  border-color: transparent;
+  color: #0b0a24;
+}
+.origins-pill-sm {
+  padding: 8px 12px;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+/* App frame ------------------------------------------------------------------- */
+.origins-app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.origins-world {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Desktop scroll track --------------------------------------------------------- */
+.origins-scroll {
+  position: relative;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.origins-scroll::-webkit-scrollbar {
+  display: none;
+}
+.origins-sticky {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* HUD -------------------------------------------------------------------------- */
+.origins-brand {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.origins-brand-mark {
+  width: 34px;
+  height: 22px;
+  object-fit: contain;
+}
+.origins-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.origins-brand-name {
+  font: 700 20px/1 var(--font);
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(10, 5, 32, 0.55);
+}
+.origins-brand-src {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+  text-shadow: 0 1px 6px rgba(10, 5, 32, 0.55);
+}
+.origins-live-badge {
+  margin-left: 8px;
+  font: 600 13px/1 var(--font);
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  color: var(--paper);
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+}
+
+.origins-corner {
+  position: absolute;
+  top: 26px;
+  right: 26px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.origins-corner-rule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.origins-corner-circle {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+.origins-corner-line {
+  position: relative;
+  width: 110px;
+  height: 2px;
+  background: #fff;
+}
+/* Solana's ruler: the open circle rides the line to show progress through the chapter. */
+.origins-corner-line > .origins-corner-circle {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(21, 18, 42, 0.35);
+  transition: left 0.12s linear;
+}
+.origins-corner-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.origins-corner-era {
+  font: 700 34px/1.05 var(--font);
+  color: #fff;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 2px rgba(21, 18, 42, 0.5), 0 2px 10px rgba(10, 5, 32, 0.55);
+}
+.origins-corner-meta {
+  font: 500 15px/1.2 var(--font);
+  color: rgba(242, 240, 250, 0.95);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(21, 18, 42, 0.6), 0 1px 8px rgba(10, 5, 32, 0.6);
+}
+/* Over the light Today fog the corner gets a soft ink backing so it never washes out. */
+.origins-sticky > .origins-corner::before {
+  content: '';
+  position: absolute;
+  inset: -26px -26px -30px -80px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(21, 18, 42, 0.32), rgba(21, 18, 42, 0));
+}
+
+/* Incubating & wallet slot ------------------------------------------------------ */
+.origins-incubating {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: radial-gradient(120% 90% at 50% 18%, #1a1050 0%, #06041a 55%, #0e0b22 100%);
+}
+.origins-incubating-egg {
+  width: 140px;
+  height: 140px;
+  animation: origins-pulse 2.4s ease-in-out infinite;
+}
+.origins-incubating-text {
+  font: 700 22px/1.2 var(--font);
+  color: #fff;
+  margin: 0;
+}
+.origins-incubating-sub {
+  font: 500 14px/1.3 var(--font);
+  color: var(--mute);
+  margin: 0;
+  max-width: 60ch;
+  text-align: center;
+}
+
+.origins-wallet-slot {
+  position: fixed;
+  inset: 0;
+}
+.origins-wallet-panel {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(92vw, 460px);
+  height: max-content;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 40px 32px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  border-radius: 20px;
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+}
+.origins-wallet-title {
+  font: 800 clamp(28px, 4vw, 40px) / 1.05 var(--font);
+  color: #fff;
+}
+.origins-wallet-sub {
+  font: 500 16px/1.4 var(--font);
+  color: var(--mute);
+  max-width: 40ch;
+  margin: 0;
+}
+
+/* Drawer / modal / panel --------------------------------------------------------- */
+.origins-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(10, 5, 32, 0.5);
+  display: flex;
+  justify-content: flex-end;
+}
+.origins-scrim-center {
+  align-items: center;
+  justify-content: center;
+}
+.origins-scrim-left {
+  justify-content: flex-start;
+}
+.origins-drawer {
+  width: min(92vw, 420px);
+  height: 100%;
+  background: rgba(21, 17, 45, 0.94);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-left: 1px solid var(--glass-brd);
+  padding: 28px 24px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: origins-slide-in 0.28s ease-out;
+}
+.origins-panel {
+  background: rgba(21, 17, 45, 0.94);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  padding: 28px 24px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.origins-panel-left {
+  width: min(92vw, 420px);
+  height: 100%;
+  border-right: 1px solid var(--glass-brd);
+  animation: origins-slide-in-left 0.28s ease-out;
+}
+.origins-modal {
+  width: min(92vw, 520px);
+  max-height: 86vh;
+  overflow-y: auto;
+  background: rgba(21, 17, 45, 0.96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-brd);
+  border-radius: 20px;
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: origins-pop-in 0.26s ease-out;
+}
+.origins-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.origins-drawer-head h2 {
+  font-size: 26px;
+  color: #fff;
+}
+.origins-kicker {
+  font: 600 13px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+  margin: 0 0 4px;
+}
+.origins-sub {
+  font: 500 14px/1.4 var(--font);
+  color: var(--mute);
+  margin: 0;
+}
+.origins-rule {
+  font: 500 15px/1.4 var(--font);
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0;
+}
+.origins-lede {
+  font: 500 16px/1.45 var(--font);
+  color: var(--paper);
+  margin: 0;
+}
+.origins-attribution {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+  margin: 0;
+}
+.origins-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0;
+}
+.origins-stat {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.origins-stat dt {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+}
+.origins-stat dd {
+  font: 700 18px/1.1 var(--font);
+  color: #fff;
+  margin: 6px 0 0;
+}
+
+/* Survival study ------------------------------------------------------------------ */
+.origins-cohorts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.origins-cohort-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.origins-cohort-age {
+  font: 600 15px/1 var(--font);
+  color: #fff;
+}
+.origins-cohort-rate {
+  font: 700 15px/1 var(--font);
+  color: var(--gecko);
+}
+.origins-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.origins-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+}
+.origins-cohort-meta {
+  font: 500 12px/1.3 var(--font);
+  color: var(--mute);
+  margin: 4px 0 0;
+}
+
+/* Show-the-rules sliders ----------------------------------------------------------- */
+.origins-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.origins-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.origins-slider-head {
+  display: flex;
+  justify-content: space-between;
+  font: 500 13px/1 var(--font);
+  color: var(--paper);
+}
+.origins-slider-val {
+  font: 600 13px/1 var(--font);
+  color: var(--gecko);
+}
+.origins-slider input[type='range'] {
+  width: 100%;
+  accent-color: #14f195;
+  min-height: 44px;
+}
+
+/* Intro ---------------------------------------------------------------------------- */
+.origins-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #06041a;
+}
+.origins-landing,
+.origins-shot {
+  position: absolute;
+  inset: 0;
+}
+.origins-cosmic {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.origins-landing-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  padding: 24px;
+}
+.origins-landing-mark {
+  width: 120px;
+  height: 80px;
+}
+.origins-landing-title {
+  font: 800 clamp(40px, 7vw, 88px) / 0.95 var(--font);
+  color: #fff;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.origins-landing-sub {
+  font: 500 17px/1.4 var(--font);
+  color: rgba(242, 240, 250, 0.85);
+  max-width: 52ch;
+  margin: 0;
+}
+.origins-landing-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  width: min(92vw, 320px);
+}
+.origins-landing-attribution {
+  margin-top: 18px;
+}
+.origins-shot {
+  overflow: hidden;
+}
+.origins-shot-center {
+  position: absolute;
+  top: 32%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 900px);
+  text-align: center;
+  animation: origins-fade-up 0.7s ease-out;
+}
+.origins-shot-center-lower {
+  top: 50%;
+}
+.origins-shot-title {
+  font: 800 clamp(30px, 5vw, 64px) / 1.02 var(--font);
+  color: #fff;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.origins-shot-sub {
+  font: 500 17px/1.4 var(--font);
+  color: rgba(242, 240, 250, 0.85);
+  margin: 8px 0 0;
+}
+.origins-shot-big {
+  font: 800 clamp(44px, 8vw, 96px) / 1 var(--font);
+  color: #fff;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.origins-intro-controls {
+  position: absolute;
+  bottom: 28px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+.origins-dots {
+  display: flex;
+  gap: 8px;
+}
+.origins-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+}
+.origins-dot-on {
+  background: #fff;
+}
+.origins-egg {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  transform: translate(-50%, 0);
+  animation: origins-egg-descend 1.6s ease-out;
+}
+.origins-egg-still {
+  animation: none;
+}
+
+/* Mobile (Harmony Period Recap) ---------------------------------------------------- */
+.origins-mobile {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.origins-mobile-world {
+  position: absolute;
+  inset: 0;
+}
+.origins-mobile-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 4;
+}
+.origins-progress {
+  display: flex;
+  gap: 6px;
+}
+.origins-progress span {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.origins-progress .origins-progress-on {
+  background: #fff;
+}
+.origins-mobile-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: auto;
+}
+.origins-mobile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(21, 18, 42, 0.5);
+  border-radius: 999px;
+  padding: 8px 12px;
+}
+.origins-mobile-actions {
+  display: flex;
+  gap: 6px;
+}
+.origins-mobile-era {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.origins-mobile-era span:first-child {
+  font: 700 18px/1 var(--font);
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(10, 5, 32, 0.55);
+}
+.origins-mobile-era-meta {
+  font: 500 12px/1.2 var(--font);
+  color: rgba(242, 240, 250, 0.85);
+  text-shadow: 0 1px 6px rgba(10, 5, 32, 0.55);
+}
+.origins-mobile-hero {
+  position: absolute;
+  top: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  width: 90%;
+  pointer-events: none;
+  z-index: 2;
+}
+.origins-mobile-big {
+  display: block;
+  font: 800 clamp(44px, 11vw, 72px) / 1 var(--font);
+  color: #fff;
+  letter-spacing: -0.02em;
+  margin-top: 4px;
+  text-shadow: 0 3px 10px rgba(10, 5, 32, 0.5);
+}
+.origins-mobile-sub {
+  display: block;
+  font: 500 15px/1.3 var(--font);
+  color: rgba(242, 240, 250, 0.85);
+  margin-top: 8px;
+  text-shadow: 0 1px 6px rgba(10, 5, 32, 0.55);
+}
+.origins-mobile-body {
+  margin: 10px auto 0;
+  max-width: 34ch;
+  font: 500 15px/1.4 var(--font);
+  color: rgba(255, 255, 255, 0.94);
+  text-wrap: pretty;
+  text-shadow: 0 1px 6px rgba(10, 5, 32, 0.6);
+}
+.origins-mobile-hero .story-card-cta {
+  margin-top: 14px;
+}
+.origins-mobile-tap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.origins-tap-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: auto;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+/* Edge strips only, so the creatures in the middle of the frame stay tappable. */
+.origins-tap-zone:first-child {
+  left: 0;
+  width: 22%;
+}
+.origins-tap-zone:last-child {
+  right: 0;
+  width: 22%;
+}
+.origins-tap-zone:disabled {
+  cursor: default;
+}
+.origins-mobile-attribution {
+  position: absolute;
+  left: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  font: 500 12px/1 var(--font);
+  color: rgba(242, 240, 250, 0.7);
+  margin: 0;
+}
+
+/* =============================================================================
+   Origins — Track B2: the living world and Solana's life HUD
+   ============================================================================= */
+
+/* The scene: sky SVG · star canvas · world SVG · weather canvas, stacked. */
+.origins-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.origins-scene-cam {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.origins-scene-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Ambient loops (transform/opacity only, so idle frames stay at 60fps). */
+.ws-drift {
+  animation: ws-drift 300s linear infinite;
+}
+@keyframes ws-drift {
+  to {
+    transform: translateX(var(--ws-drift, -3000px));
+  }
+}
+.ws-shafts {
+  transform-box: view-box;
+  transform-origin: 50% 0;
+  animation: ws-sway 9s ease-in-out infinite alternate;
+}
+@keyframes ws-sway {
+  from {
+    transform: skewX(-3deg);
+    opacity: 0.75;
+  }
+  to {
+    transform: skewX(3deg);
+    opacity: 1;
+  }
+}
+.ws-smoke {
+  animation: ws-smoke 7s ease-in-out infinite;
+}
+@keyframes ws-smoke {
+  0% {
+    transform: translateY(0) scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(-26px) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.9;
+  }
+}
+.ws-crack {
+  animation: ws-glow 3s ease-in-out infinite;
+}
+@keyframes ws-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.ws-sun-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ws-breathe 6s ease-in-out infinite;
+}
+@keyframes ws-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+}
+
+/* Top-left: brand · Solana | Your wallet · sound. */
+.origins-topbar {
+  position: absolute;
+  top: 22px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  z-index: 5;
+}
+.origins-topbar .origins-brand {
+  position: static;
+}
+.origins-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+}
+.origins-switch button {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  font: 600 13px/1 var(--font);
+  color: var(--paper);
+  background: transparent;
+  border-radius: 999px;
+  padding: 9px 14px;
+  min-height: 34px;
+}
+.origins-switch button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.origins-switch .origins-switch-on {
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+  color: #0b0a24;
+  cursor: default;
+}
+.origins-sound {
+  display: inline-grid;
+  place-items: center;
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+}
+.origins-sound[aria-pressed='true'] {
+  color: var(--solana-end);
+}
+
+/* Story card: the stop's kicker, number and plain-words story, upper-left. The column stays clear of
+   the gecko (60% across) and the corner HUD; a frosted ink backing keeps white type legible over the
+   bright Ice-age and Cambrian skies. */
+.story-card {
+  position: absolute;
+  top: max(96px, 14vh);
+  left: clamp(24px, 5vw, 88px);
+  width: min(460px, 36vw);
+  padding: 22px 26px 24px;
+  border-radius: 22px;
+  color: #fff;
+  background: linear-gradient(160deg, rgba(14, 11, 34, 0.54), rgba(14, 11, 34, 0.36));
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: 0 18px 50px rgba(10, 5, 32, 0.25);
+  pointer-events: none;
+  z-index: 3;
+  animation: origins-card-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s both;
+}
+.story-card-kicker {
+  margin: 0;
+  font: 600 12px/1.35 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(242, 240, 250, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+.story-card-big {
+  margin: 12px 0 0;
+  font: 800 clamp(40px, 4.2vw, 64px) / 1 var(--font);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.story-card-label {
+  margin: 6px 0 0;
+  font: 600 16px/1.3 var(--font);
+  color: rgba(242, 240, 250, 0.9);
+}
+.story-card-body {
+  margin: 14px 0 0;
+  font: 500 17px/1.45 var(--font);
+  color: rgba(255, 255, 255, 0.95);
+  text-wrap: pretty;
+}
+.story-card-cta {
+  margin-top: 18px;
+  pointer-events: auto;
+}
+.story-card-hint {
+  margin: 16px 0 0;
+  font: 600 13px/1.2 var(--font);
+  color: rgba(242, 240, 250, 0.78);
+  animation: wallet-breathe 2.6s ease-in-out infinite;
+}
+@keyframes origins-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Desktop scroll: one screen per stop, and a mandatory snap that stops on every one. */
+.story-scroll {
+  scroll-snap-type: y mandatory;
+}
+.story-track {
+  position: relative;
+  /* Painted after the sticky stage: let clicks reach the stage's buttons and creatures. */
+  pointer-events: none;
+}
+.story-snap {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 100dvh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  pointer-events: none;
+}
+
+/* Bottom corners: the stop stepper (left) and the three tool pills (right), nothing else. */
+.story-stepper {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+}
+.story-stepper-arrow {
+  appearance: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+.story-stepper-arrow:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.story-stepper-arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.story-stepper-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 210px;
+  padding: 0 10px;
+}
+.story-stepper-label {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font: 600 14px/1 var(--font);
+  white-space: nowrap;
+}
+.story-stepper-count {
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+.story-stepper-name {
+  color: #fff;
+}
+.story-stepper-dots {
+  list-style: none;
+  margin: 0 0 0 -3px;
+  padding: 0;
+  display: flex;
+}
+.story-stepper-dots button {
+  appearance: none;
+  display: block;
+  border: 0;
+  padding: 4px 3px;
+  background: transparent;
+  cursor: pointer;
+}
+.story-stepper-dots button::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  transition: width 0.25s ease, background-color 0.25s ease;
+}
+.story-stepper-dots button:hover::before,
+.story-stepper-dots .is-past::before {
+  background: rgba(255, 255, 255, 0.7);
+}
+.story-stepper-dots .is-active::before {
+  width: 18px;
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+}
+.origins-sticky > .origins-actions {
+  position: absolute;
+  right: 24px;
+  bottom: 30px;
+  z-index: 4;
+}
+.origins-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.origins-actions .origins-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.origins-pill-on {
+  border-color: var(--solana-end);
+  color: var(--solana-end);
+}
+.origins-btn-sm {
+  min-height: 40px;
+  padding: 10px 16px;
+  font-size: 14px;
+  align-self: flex-start;
+}
+
+/* Show the rules: a floating dock, no backdrop — the world keeps scrolling. */
+.origins-rules {
+  position: fixed;
+  top: 84px;
+  left: 24px;
+  bottom: 96px;
+  z-index: 30;
+  width: min(92vw, 340px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 20px 18px;
+  border-radius: 18px;
+  background: rgba(21, 17, 45, 0.88);
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  animation: origins-slide-in-left 0.24s ease-out;
+}
+.origins-rules h2 {
+  font-size: 22px;
+  color: #fff;
+}
+.origins-rules .origins-sliders {
+  gap: 4px;
+}
+.origins-rules-legend {
+  list-style: none;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--glass-brd);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: 500 13px/1.2 var(--font);
+  color: var(--paper);
+}
+.origins-rules-legend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.origins-swatch {
+  flex: none;
+  width: 24px;
+  height: 12px;
+  border-radius: 4px;
+}
+.origins-swatch-line {
+  height: 0;
+  border-top: 2.5px dashed currentColor;
+  border-radius: 0;
+}
+.origins-swatch-dot {
+  height: 0;
+  border-top: 2px dotted currentColor;
+  border-radius: 0;
+}
+
+/* Field notes hero stat. */
+.origins-hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.origins-hero-stat-value {
+  font: 800 44px/1 var(--font);
+  color: #fff;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.origins-hero-stat-label {
+  font: 500 14px/1.3 var(--font);
+  color: var(--mute);
+}
+
+/* Survival study: absolute 0–100% bars with a margin-of-error band. */
+.origins-bar {
+  position: relative;
+}
+.origins-bar-moe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.7);
+  border-right: 1px solid rgba(255, 255, 255, 0.7);
+}
+.origins-cohort-moe {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+}
+.origins-bar-axis {
+  display: flex;
+  justify-content: space-between;
+  font: 500 11px/1 var(--font);
+  color: var(--mute);
+  margin-top: -6px;
+}
+
+/* Tap-to-inspect creature card. */
+.origins-creature-card {
+  position: fixed;
+  z-index: 35;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(21, 18, 42, 0.9);
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px rgba(10, 5, 32, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: origins-card-in 0.18s ease-out;
+}
+.origins-creature-card.is-above {
+  transform: translateY(-100%);
+  animation-name: origins-card-in-above;
+}
+@keyframes origins-card-in-above {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-100% + 8px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-100%);
+  }
+}
+.origins-creature-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: #fff;
+  font: 700 16px/1.2 var(--font);
+}
+.origins-creature-card-sym {
+  font: 600 12px/1 var(--font);
+  color: var(--mute);
+  letter-spacing: 0.06em;
+}
+.origins-creature-card-row {
+  margin: 0;
+  font: 500 13px/1.35 var(--font);
+  color: var(--paper);
+}
+.origins-creature-card .is-up {
+  color: var(--solana-end);
+}
+.origins-creature-card .is-down {
+  color: #ff8a7a;
+}
+
+/* Portrait: bottom tools row. */
+.origins-mobile-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 4;
+}
+.origins-mobile-bottom .origins-mobile-attribution {
+  position: static;
+}
+.origins-mobile-actions .origins-sound {
+  width: 36px;
+  height: 36px;
+}
+@media (max-aspect-ratio: 1/1), (max-width: 767px) {
+  .origins-rules {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: 52vh;
+  }
+}
+
+/* Intro: one 10s shot on a CSS timeline (IntroSequence.tsx). */
+.origins-intro {
+  --intro: 10s;
+}
+.origins-intro > .intro-hadean,
+.origins-intro > .intro-cosmos {
+  position: absolute;
+  inset: 0;
+}
+.intro-hadean {
+  animation: intro-push var(--intro) cubic-bezier(0.3, 0.1, 0.2, 1) both;
+}
+.intro-cosmos {
+  background: radial-gradient(120% 90% at 50% 30%, #1a1050 0%, #06041a 60%, #04030f 100%);
+  animation: intro-cosmos var(--intro) ease-in both;
+}
+.intro-orb {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: min(70vw, 720px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 140, 60, 0.7), rgba(153, 69, 255, 0.35) 55%, rgba(153, 69, 255, 0));
+  animation: ws-breathe 4s ease-in-out infinite;
+}
+.intro-copy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.intro-copy > * {
+  grid-area: 1 / 1;
+}
+.intro-line {
+  margin: 0;
+  font: 700 clamp(22px, 3vw, 38px) / 1.15 var(--font);
+  color: #fff;
+  max-width: 24ch;
+  text-shadow: 0 3px 14px rgba(10, 5, 32, 0.55);
+}
+.intro-line-1 {
+  animation: intro-line-1 var(--intro) ease both;
+}
+.intro-line-2 {
+  animation: intro-line-2 var(--intro) ease both;
+}
+.intro-counter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  animation: intro-counter var(--intro) ease both;
+}
+.intro-counter-day {
+  font: 800 clamp(48px, 9vw, 120px) / 1 var(--font);
+  color: #fff;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 4px 20px rgba(10, 5, 32, 0.5);
+}
+.intro-counter-date {
+  font: 600 18px/1 var(--font);
+  color: rgba(255, 240, 210, 0.92);
+  font-variant-numeric: tabular-nums;
+}
+.intro-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+  animation: intro-title var(--intro) ease both;
+}
+.intro-title h1 {
+  margin: 0;
+  font: 800 clamp(32px, 6vw, 80px) / 1 var(--font);
+  letter-spacing: -0.015em;
+  color: #fff;
+  text-shadow: 0 4px 22px rgba(10, 5, 32, 0.5);
+}
+.intro-title-dot {
+  color: var(--solana-end);
+}
+.intro-mark {
+  width: 84px;
+  height: 56px;
+}
+.intro-title-sub {
+  margin: 0;
+  max-width: 48ch;
+  font: 500 17px/1.4 var(--font);
+  color: rgba(242, 240, 250, 0.9);
+  text-shadow: 0 1px 8px rgba(10, 5, 32, 0.6);
+}
+.intro-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 6px;
+}
+.intro-skip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  animation: intro-skip var(--intro) ease both;
+}
+.intro-scan {
+  display: none;
+}
+.origins-intro.is-leaving {
+  animation: intro-wipe 0.72s cubic-bezier(0.6, 0, 0.3, 1) forwards;
+  pointer-events: none;
+}
+.origins-intro.is-leaving .intro-scan {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: #fff;
+  box-shadow: 0 0 18px 6px rgba(20, 241, 149, 0.7), 0 0 60px 14px rgba(153, 69, 255, 0.45);
+  animation: intro-scan 0.72s cubic-bezier(0.6, 0, 0.3, 1) forwards;
+}
+@keyframes intro-wipe {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+@keyframes intro-scan {
+  from {
+    top: 0;
+  }
+  to {
+    top: 100%;
+  }
+}
+@keyframes intro-cosmos {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  40%,
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+    visibility: hidden;
+  }
+}
+@keyframes intro-push {
+  0%,
+  20% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes intro-line-1 {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  6%,
+  22% {
+    opacity: 1;
+    transform: none;
+  }
+  28%,
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes intro-line-2 {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  33% {
+    opacity: 1;
+    transform: none;
+  }
+  40%,
+  100% {
+    opacity: 0;
+    transform: translateY(-80px) scale(0.8);
+  }
+}
+@keyframes intro-counter {
+  0%,
+  33% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  39%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  76%,
+  100% {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.92);
+  }
+}
+@keyframes intro-title {
+  0%,
+  74% {
+    opacity: 0;
+    transform: translateY(18px);
+    visibility: hidden;
+  }
+  82%,
+  100% {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+  }
+}
+@keyframes intro-skip {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  70% {
+    opacity: 1;
+    visibility: visible;
+  }
+  76%,
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* Keyframes ------------------------------------------------------------------------ */
+@keyframes origins-fade-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 22px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes origins-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes origins-egg-descend {
+  from {
+    transform: translate(-50%, -42vh);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+@keyframes origins-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+@keyframes origins-slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes origins-slide-in-left {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* =============================================================================
+   Origins — Phase 3: your wallet's life
+   Same calm chrome as Solana's life: the world carries the colour, text floats in
+   the sky with an ink shadow, and every control is a ≥44px target.
+   ============================================================================= */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Wallet picker ------------------------------------------------------------------ */
+.wallet-picker {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.wallet-picker::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(80% 70% at 50% 45%, rgba(21, 18, 42, 0.18), rgba(21, 18, 42, 0.5));
+  pointer-events: none;
+}
+.wallet-picker-shell {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(calc(100vw - 32px), 520px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 32px 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: rgba(21, 17, 45, 0.78);
+  border: 1px solid var(--glass-brd);
+  border-radius: 24px;
+  box-shadow: 0 30px 80px rgba(21, 18, 42, 0.45);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  backdrop-filter: blur(20px) saturate(1.2);
+  animation: wallet-rise 0.4s ease-out;
+}
+.wallet-picker-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-brd);
+  background: rgba(21, 18, 42, 0.4);
+  color: var(--paper);
+  font: 500 24px/1 var(--font);
+  cursor: pointer;
+}
+.wallet-picker-close:hover {
+  background: rgba(21, 18, 42, 0.7);
+}
+.wallet-picker-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 18px/1 var(--font);
+  color: #fff;
+}
+.wallet-picker-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.wallet-picker-mark img {
+  width: 28px;
+  height: 20px;
+  object-fit: contain;
+}
+.wallet-picker-kicker {
+  font: 600 13px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gecko);
+  margin: 8px 0 0;
+}
+.wallet-picker-shell h1 {
+  font: 700 clamp(28px, 4vw, 38px) / 1.05 var(--font);
+  color: #fff;
+  text-wrap: balance;
+}
+.wallet-picker-lede {
+  font: 500 16px/1.45 var(--font);
+  color: rgba(242, 240, 250, 0.82);
+  margin: 0;
+}
+.wallet-address-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.wallet-address-form label,
+.wallet-picker-label {
+  font: 600 12px/1 var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.wallet-address-row {
+  display: flex;
+  gap: 8px;
+}
+.wallet-address-row input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-brd);
+  background: rgba(10, 8, 30, 0.55);
+  color: #fff;
+  font: 500 15px/1 var(--font);
+  text-overflow: ellipsis;
+}
+.wallet-address-row input::placeholder {
+  color: rgba(169, 166, 192, 0.8);
+}
+.wallet-address-row input:focus-visible {
+  outline: 2px solid var(--solana-end);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.wallet-picker-error {
+  margin: -4px 0 0;
+  font: 500 14px/1.35 var(--font);
+  color: #ffb0a6;
+}
+.wallet-picker-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(242, 240, 250, 0.08);
+}
+.wallet-sample-list {
+  display: grid;
+  gap: 8px;
+}
+.wallet-sample {
+  appearance: none;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 56px;
+  padding: 11px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-brd);
+  background: rgba(255, 255, 255, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.wallet-sample:hover {
+  background: rgba(124, 198, 58, 0.1);
+  border-color: rgba(196, 240, 122, 0.45);
+  transform: translateY(-1px);
+}
+.wallet-sample strong {
+  font: 600 15px/1.2 var(--font);
+  color: #fff;
+}
+.wallet-sample span {
+  font: 500 13px/1.35 var(--font);
+  color: var(--mute);
+}
+.wallet-connect-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wallet-connect-row .origins-btn {
+  min-height: 44px;
+  padding: 12px 18px;
+}
+.wallet-picker-note {
+  margin: 0;
+  font: 500 13px/1.4 var(--font);
+  color: var(--mute);
+}
+.wallet-picker-attribution {
+  margin: 4px 0 0;
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+}
+
+/* Wallet walk: desktop frame --------------------------------------------------- */
+.wallet-scroll {
+  scroll-snap-type: y mandatory;
+}
+.wallet-track {
+  position: relative;
+  /* Painted after the sticky stage: let clicks reach the stage's buttons and creatures. */
+  pointer-events: none;
+}
+.wallet-snap {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 100dvh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  pointer-events: none;
+}
+
+.wallet-brand {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wallet-switch {
+  display: flex;
+  gap: 6px;
+  margin-left: 10px;
+}
+.wallet-switch .origins-pill {
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+.wallet-corner {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  top: 30px;
+  right: 40px;
+}
+.wallet-corner-rule {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.wallet-corner-rule .origins-corner-line {
+  width: clamp(160px, 16vw, 260px);
+}
+.wallet-corner .origins-corner-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Floating hero typography (walk-v2: kicker 40, number ≤124, sub 34 at 1600×900). */
+.wallet-hero {
+  position: absolute;
+  top: 12vh;
+  left: 50%;
+  z-index: 2;
+  width: min(92vw, 1240px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+.wallet-kicker,
+.wallet-big,
+.wallet-sub {
+  color: #fff;
+  margin: 0;
+  text-shadow: 0 3px 10px rgba(21, 18, 42, 0.45);
+}
+.wallet-kicker {
+  font: 600 min(2.5vw, 4.4vh) / 1.15 var(--font);
+}
+.wallet-big {
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  margin-top: 0.06em;
+}
+.wallet-sub {
+  font: 600 min(2.1vw, 3.8vh) / 1.2 var(--font);
+  color: rgba(255, 255, 255, 0.92);
+  margin-top: 0.4em;
+  max-width: 40ch;
+  text-wrap: balance;
+}
+
+.wallet-era-pills {
+  list-style: none;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 3.4vh 0 0;
+  padding: 0;
+}
+.wallet-era-pills li {
+  width: min(3.5vw, 56px);
+  height: 12px;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(21, 18, 42, 0.3);
+}
+
+.wallet-habitat {
+  margin-top: 3.4vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.wallet-habitat-bar {
+  display: flex;
+  gap: 6px;
+  width: min(44vw, 700px);
+}
+.wallet-habitat-bar span {
+  height: 14px;
+  min-width: 8px;
+  border-radius: 7px;
+  box-shadow: 0 2px 8px rgba(21, 18, 42, 0.3);
+}
+.wallet-habitat-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  font: 600 15px/1.2 var(--font);
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(21, 18, 42, 0.45);
+}
+.wallet-habitat-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.wallet-habitat-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.wallet-chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 2.6vh 0 0;
+  padding: 0;
+}
+.wallet-chips li {
+  font: 600 clamp(15px, 1.5vw, 22px) / 1 var(--font);
+  color: #fff;
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: rgba(21, 18, 42, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* Desktop stops: the copy owns the left column, the gecko walks at 60% of the width, so a stop on
+   a price peak never lifts the gecko into the headline (same split as Stop 11 and Solana's cards). */
+.wallet-hero:not(.wallet-hero-mobile) {
+  top: 16vh;
+  left: 6vw;
+  width: min(42vw, 680px);
+  align-items: flex-start;
+  text-align: left;
+}
+.wallet-hero:not(.wallet-hero-mobile) :is(.wallet-era-pills, .wallet-chips, .wallet-habitat-legend) {
+  justify-content: flex-start;
+}
+.wallet-hero:not(.wallet-hero-mobile) .wallet-habitat {
+  align-items: flex-start;
+}
+.wallet-hero:not(.wallet-hero-mobile) .wallet-habitat-bar {
+  width: 100%;
+}
+
+.wallet-incubate-bar {
+  width: min(340px, 60vw);
+  height: 4px;
+  margin-top: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.wallet-incubate-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+}
+
+.wallet-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  margin: 0;
+  font: 600 14px/1 var(--font);
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 2px 8px rgba(21, 18, 42, 0.5);
+  pointer-events: none;
+  animation: wallet-breathe 2.6s ease-in-out infinite;
+}
+
+/* Stop rail: one dot per stop, label on hover/focus. */
+.wallet-rail {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  z-index: 5;
+  transform: translateY(-50%);
+}
+.wallet-rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wallet-rail-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.wallet-rail-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 1px 6px rgba(21, 18, 42, 0.45);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.wallet-rail-dot.is-past::before {
+  background: rgba(255, 255, 255, 0.85);
+}
+.wallet-rail-dot.is-active::before {
+  background: #c4f07a;
+  box-shadow: 0 0 0 3px rgba(21, 18, 42, 0.55);
+  transform: scale(1.6);
+}
+.wallet-rail-dot:hover::before {
+  transform: scale(1.4);
+}
+.wallet-rail-dot.is-active:hover::before {
+  transform: scale(1.6);
+}
+.wallet-rail-label {
+  position: absolute;
+  right: 44px;
+  top: 50%;
+  transform: translate(6px, -50%);
+  white-space: nowrap;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(21, 17, 45, 0.82);
+  font: 600 13px/1 var(--font);
+  color: var(--paper);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.wallet-rail-label b {
+  color: #c4f07a;
+  margin-right: 4px;
+}
+.wallet-rail-dot:hover .wallet-rail-label,
+.wallet-rail-dot:focus-visible .wallet-rail-label {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+/* Stop 11: copy on the left over both geckos, the card on the right. */
+.wallet-share-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+.wallet-share-copy {
+  position: absolute;
+  top: 16vh;
+  left: 6vw;
+  width: min(40vw, 560px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.wallet-share-copy .wallet-kicker {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c4f07a;
+}
+.wallet-share-title {
+  font: 700 clamp(36px, 4.2vw, 68px) / 1.02 var(--font);
+  letter-spacing: -0.02em;
+  color: #fff;
+  margin-top: 10px;
+  text-shadow: 0 3px 10px rgba(21, 18, 42, 0.45);
+  text-wrap: balance;
+}
+.wallet-share-copy .wallet-sub {
+  font-size: clamp(16px, 1.4vw, 21px);
+  font-weight: 500;
+  margin-top: 14px;
+}
+.wallet-share-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+.wallet-share-card-slot {
+  position: absolute;
+  top: 112px;
+  right: max(8vw, 72px);
+  width: min(33vw, 480px, calc((100dvh - 216px) / 1.42));
+}
+
+/* Error ----------------------------------------------------------------------- */
+.wallet-error {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  width: min(calc(100vw - 32px), 480px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 36px 28px 28px;
+  background: rgba(21, 17, 45, 0.8);
+  border: 1px solid var(--glass-brd);
+  border-radius: 24px;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+.wallet-error h1 {
+  font: 700 clamp(26px, 3.4vw, 34px) / 1.08 var(--font);
+  color: #fff;
+}
+.wallet-error .wallet-kicker {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gecko);
+  text-shadow: none;
+}
+.wallet-error-msg {
+  margin: 0;
+  font: 500 15px/1.45 var(--font);
+  color: rgba(242, 240, 250, 0.82);
+  max-width: 42ch;
+}
+.wallet-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.wallet-mark-circle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(21, 18, 42, 0.55);
+  flex: none;
+}
+.wallet-mark-circle img {
+  width: 30px;
+  height: 20px;
+  object-fit: contain;
+}
+.wallet-mark-circle-lg {
+  width: 64px;
+  height: 64px;
+  background: var(--ink);
+}
+.wallet-mark-circle-lg img {
+  width: 44px;
+  height: 30px;
+}
+
+/* Wallet walk: phone (Harmony Period Recap) ----------------------------------------- */
+.wallet-mobile .origins-progress {
+  gap: 5px;
+}
+.wallet-mobile-top .origins-mobile-era {
+  margin-top: 4px;
+}
+.wallet-mobile-top .origins-mobile-era-meta {
+  font-variant-numeric: tabular-nums;
+}
+.wallet-mobile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.wallet-mobile-badge .origins-brand-name {
+  font-size: 19px;
+}
+.wallet-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(21, 18, 42, 0.35);
+  color: #fff;
+  cursor: pointer;
+}
+.wallet-close svg {
+  width: 22px;
+  height: 22px;
+}
+
+.wallet-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.wallet-tap button {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.wallet-tap button:disabled {
+  cursor: default;
+}
+.wallet-tap button:focus-visible {
+  outline-offset: -6px;
+}
+.wallet-tap-prev {
+  left: 0;
+  width: 35%;
+}
+.wallet-tap-next {
+  left: 35%;
+  width: 65%;
+}
+
+.wallet-hero-mobile {
+  top: 27%;
+  width: calc(100% - 32px);
+}
+.wallet-hero-mobile .wallet-kicker {
+  font-size: min(5.3vw, 2.9vh);
+}
+.wallet-hero-mobile .wallet-sub {
+  font-size: min(4.4vw, 2.5vh);
+  max-width: 30ch;
+}
+.wallet-hero-mobile .wallet-era-pills {
+  gap: 5px;
+  margin-top: 2.6vh;
+}
+.wallet-hero-mobile .wallet-era-pills li {
+  width: min(8vw, 40px);
+  height: 10px;
+}
+.wallet-hero-mobile .wallet-habitat-bar {
+  width: min(84vw, 420px);
+}
+.wallet-hero-mobile .wallet-habitat-legend {
+  font-size: 13px;
+}
+.wallet-hero-mobile .wallet-chips {
+  gap: 8px;
+}
+.wallet-hero-mobile .wallet-chips li {
+  font-size: 15px;
+  padding: 11px 18px;
+}
+
+.wallet-mobile-share {
+  position: absolute;
+  z-index: 3;
+  top: calc(env(safe-area-inset-top, 0px) + 150px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 32px), 420px, calc((100dvh - 290px) / 1.34));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.wallet-mobile-share .wallet-share-links {
+  margin-top: 0;
+  justify-content: center;
+}
+.wallet-mobile-share .origins-pill {
+  min-height: 44px;
+}
+
+/* Share card -------------------------------------------------------------------- */
+.share-card {
+  container-type: inline-size;
+  width: 100%;
+  padding: 4.5%;
+  border-radius: 28px;
+  border: 3px solid transparent;
+  background:
+    linear-gradient(#1a1640, #1a1640) padding-box,
+    linear-gradient(135deg, var(--solana-start), var(--solana-end)) border-box;
+  box-shadow:
+    0 0 120px rgba(184, 168, 255, 0.18),
+    0 30px 70px rgba(21, 18, 42, 0.55);
+  color: #fff;
+  text-align: center;
+}
+.share-card-head {
+  position: relative;
+  border-radius: 4.5cqw;
+  overflow: hidden;
+  aspect-ratio: 936 / 300;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.share-card-ground {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.share-card-brandline {
+  position: absolute;
+  top: 3.6cqw;
+  left: 4.2cqw;
+  right: 4.2cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+  font: 700 4.2cqw/1 var(--font);
+  text-shadow: 0 2px 6px rgba(21, 18, 42, 0.45);
+}
+.share-card-brandline svg {
+  width: 7cqw;
+  height: auto;
+}
+.share-card-address {
+  margin-left: auto;
+  font: 600 3.1cqw/1 var(--font);
+  color: #e6e2f4;
+  font-variant-numeric: tabular-nums;
+}
+.share-card-creature svg {
+  display: block;
+  width: 100%;
+  height: 33cqw;
+}
+.share-card h2 {
+  font: 700 8.4cqw/1 var(--font);
+  letter-spacing: -0.02em;
+  color: #fff;
+  margin-top: 0.6cqw;
+}
+.share-card-line {
+  margin: 1.6cqw 0 0;
+  font: 600 3.9cqw/1.25 var(--font);
+  color: #d8d4ea;
+}
+.share-card-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.4cqw 4cqw;
+  margin: 4cqw 0 0;
+}
+.share-card-stats dt {
+  font: 600 3.3cqw/1.2 var(--font);
+  color: #c8c4de;
+}
+.share-card-stats dd {
+  margin: 0.4cqw 0 0;
+  font: 700 6.8cqw/1.05 var(--font);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.share-card-date {
+  margin: 3.4cqw 0 0;
+  font: 600 2.8cqw/1.3 var(--font);
+  color: var(--mute);
+}
+.share-card-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.4cqw;
+  margin-top: 3.6cqw;
+}
+.share-action {
+  appearance: none;
+  cursor: pointer;
+  min-height: 44px;
+  height: 10cqw;
+  padding: 0 2cqw;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  font: 700 max(13px, 3.5cqw) / 1 var(--font);
+  white-space: nowrap;
+  transition: transform 0.12s ease, opacity 0.12s ease, background 0.15s ease;
+}
+.share-action:hover {
+  transform: translateY(-1px);
+}
+.share-action:disabled {
+  opacity: 0.65;
+  cursor: progress;
+  transform: none;
+}
+.share-action-x {
+  background: #fff;
+  color: var(--ink);
+}
+.share-action-save {
+  background: var(--solana-end);
+  color: #0b0a24;
+}
+.share-action-copy {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: #fff;
+}
+.share-card-error {
+  margin: 2.4cqw 0 0;
+  font: 500 3.2cqw/1.3 var(--font);
+  color: #ffb0a6;
+}
+.share-card-compact .share-card-creature svg {
+  height: 27cqw;
+}
+
+/* Keyframes & reduced motion ------------------------------------------------------- */
+@keyframes wallet-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 18px));
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+@keyframes wallet-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallet-hero {
+    transform: translateX(-50%) !important;
+  }
+  .wallet-hint {
+    animation: none;
+  }
+}
+
+/* Narrow desktops: keep the brand pills and the corner label apart. */
+@media (max-width: 1080px) and (min-width: 768px) {
+  .wallet-switch {
+    margin-left: 4px;
+  }
+  .wallet-brand .origins-brand-text {
+    display: none;
+  }
+  .wallet-share-copy {
+    width: 44vw;
+  }
+}
+
+/* Track B2 polish: compact dock rows on desktop (touch keeps 44px), legible portrait hero. */
+@media (min-aspect-ratio: 1/1) and (min-width: 768px) {
+  .origins-rules .origins-slider input[type='range'] {
+    min-height: 26px;
+  }
+}
+.origins-mobile-hero::before {
+  content: '';
+  position: absolute;
+  inset: -50px -30px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(21, 18, 42, 0.45), rgba(21, 18, 42, 0));
+}
+.origins-mobile-hero .origins-kicker {
+  color: rgba(242, 240, 250, 0.9);
+  text-shadow: 0 1px 6px rgba(10, 5, 32, 0.6);
+}
+
+/* Three-way view switch (components/ModeSwitch.tsx): phone top bars use short labels. */
+.origins-switch-compact button {
+  padding: 8px 10px;
+  min-height: 32px;
+  font-size: 12px;
+}
+.origins-mobile-actions .origins-switch,
+.wallet-mobile-actions .origins-switch {
+  pointer-events: auto;
+}
+
+/* Field notes: the chapter can leave the site as a PNG or an <iframe>. */
+.field-notes-share {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.field-notes-share .origins-pill:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}

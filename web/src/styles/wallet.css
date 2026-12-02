@@ -1,0 +1,280 @@
+/* Your wallet's life: styles owned by web/src/wallet/* (Track C). Base wallet classes live in
+   origins.css; everything here is new or a scoped override (.wallet-life …) so the two never fight. */
+
+/* Speaker toggle (top bar) ------------------------------------------------------- */
+.wallet-sound {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  padding: 0;
+}
+.wallet-sound svg {
+  width: 18px;
+  height: 18px;
+}
+.wallet-switch .wallet-sound {
+  width: 44px;
+  padding: 0;
+}
+.wallet-mobile-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.wallet-mobile-actions .wallet-sound {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+/* Stop 00: centred incubating copy ------------------------------------------------- */
+.wallet-incubate {
+  position: absolute;
+  top: 14vh;
+  left: 50%;
+  z-index: 2;
+  width: min(92vw, 720px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.wallet-incubate-title {
+  margin: 0;
+  font: 700 clamp(34px, 4.6vw, 72px) / 1.04 var(--font);
+  letter-spacing: -0.02em;
+  color: #fff;
+  text-shadow: 0 3px 12px rgba(21, 18, 42, 0.4);
+}
+.wallet-incubate-msg {
+  margin: 14px 0 0;
+  min-height: 1.4em;
+  font: 500 clamp(16px, 1.5vw, 21px) / 1.4 var(--font);
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 2px 8px rgba(21, 18, 42, 0.45);
+}
+.wallet-incubate .wallet-incubate-bar {
+  width: min(360px, 64vw);
+}
+.wallet-incubate-mobile {
+  top: calc(env(safe-area-inset-top, 0px) + 150px);
+}
+.wallet-incubate-mobile .wallet-incubate-title {
+  font-size: clamp(30px, 8.4vw, 44px);
+}
+
+/* Tap-to-inspect card -------------------------------------------------------------- */
+.wallet-inspect {
+  position: absolute;
+  left: 50%;
+  bottom: 112px;
+  z-index: 6;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: min(92vw, 420px);
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+  color: var(--paper);
+  text-align: center;
+  pointer-events: none;
+  animation: wallet-inspect-in 0.22s ease-out;
+}
+.wallet-inspect strong {
+  font: 700 16px/1.2 var(--font);
+}
+.wallet-inspect span {
+  font: 500 13px/1.3 var(--font);
+  color: var(--mute);
+}
+.wallet-mobile .wallet-inspect {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 48px);
+}
+@keyframes wallet-inspect-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+/* Labels that ride with characters in the scene (finale) ---------------------------- */
+.wallet-scene-pill text {
+  font-family: var(--font);
+  letter-spacing: 0.01em;
+}
+
+/* Stop 11: compact copy in the upper-left sky, clear of the brand bar above and of the
+   characters on the ground below (they stand at the lowest ground under it). */
+.wallet-life .wallet-share-copy {
+  top: clamp(92px, 12vh, 132px);
+  left: max(4vw, 32px);
+  width: min(42vw, 600px);
+}
+.wallet-life .wallet-share-title {
+  font-size: clamp(28px, 3.1vw, 52px);
+  margin-top: 8px;
+  text-wrap: balance;
+}
+.wallet-life .wallet-share-copy .wallet-sub {
+  font-size: clamp(15px, 1.2vw, 19px);
+  margin-top: 10px;
+  max-width: 34em;
+}
+.wallet-life .wallet-share-links {
+  margin-top: 18px;
+}
+.wallet-life .wallet-share-links .origins-btn {
+  min-height: 44px;
+  padding: 12px 20px;
+}
+/* Short desktops: tighten further so the copy always ends well above the ground line. */
+@media (min-width: 768px) and (max-height: 760px) {
+  .wallet-life .wallet-share-copy {
+    top: 88px;
+  }
+  .wallet-life .wallet-share-copy .wallet-sub {
+    display: none;
+  }
+}
+
+/* Picker: which named wallets are actually installed --------------------------------- */
+.wallet-connect-btn {
+  position: relative;
+}
+.wallet-connect-btn.is-detected::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--solana-end);
+}
+.wallet-connect-btn:not(.is-detected) {
+  opacity: 0.62;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet-inspect {
+    animation: none;
+  }
+}
+
+/* Stop label and plain-words note on every stop card ---------------------------------------- */
+.wallet-step {
+  margin: 0 0 12px;
+  font: 600 12px/1.35 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(242, 240, 250, 0.85);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 6px rgba(10, 5, 32, 0.6);
+}
+.wallet-note {
+  margin: 14px 0 0;
+  max-width: 42ch;
+  font: 500 17px/1.45 var(--font);
+  color: rgba(255, 255, 255, 0.94);
+  text-wrap: pretty;
+  text-shadow: 0 1px 8px rgba(10, 5, 32, 0.6);
+}
+.wallet-hero-mobile .wallet-step {
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.wallet-hero-mobile .wallet-note {
+  margin: 10px auto 0;
+  max-width: 34ch;
+  font-size: 14px;
+}
+
+/* Stop card: a frosted dark-ink backing (the Solana story card's look) so white type stays legible
+   over the bright sun, pale Ice-age skies and the glowing ground lip. Desktop: the card hugs its copy
+   and never passes 44vw, so it stays clear of the gecko at 60% across. The big number's inline size
+   needs up to ~36vw (WalletLife bigStyle), which this width always fits. */
+.wallet-life .wallet-hero {
+  padding: 24px 28px;
+  border-radius: 22px;
+  background: rgba(15, 12, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 16px 44px rgba(10, 7, 26, 0.42);
+}
+.wallet-life .wallet-hero:not(.wallet-hero-mobile) {
+  top: max(96px, 14vh);
+  left: clamp(24px, 5vw, 88px);
+  width: fit-content;
+  min-width: min(380px, 40vw);
+  max-width: 44vw;
+}
+.wallet-life .wallet-hero-mobile {
+  top: 25%;
+  width: calc(100% - 20px);
+  padding: 16px 14px 18px;
+  border-radius: 20px;
+}
+
+/* On ink, type needs no heavy glow; keep a hairline shadow only. */
+.wallet-life .wallet-hero :is(.wallet-step, .wallet-kicker, .wallet-big, .wallet-sub, .wallet-note, .wallet-habitat-legend) {
+  text-shadow: 0 1px 2px rgba(10, 5, 32, 0.35);
+}
+.wallet-life .wallet-hero .wallet-step {
+  color: rgba(242, 240, 250, 0.8);
+}
+.wallet-life .wallet-hero .wallet-kicker {
+  color: #fff;
+}
+.wallet-life .wallet-hero .wallet-sub {
+  color: rgba(242, 240, 250, 0.92);
+}
+.wallet-life .wallet-hero .wallet-note {
+  color: rgba(255, 255, 255, 0.9);
+}
+.wallet-life .wallet-hero .wallet-era-pills {
+  margin-top: 2.4vh;
+}
+.wallet-life .wallet-hero .wallet-era-pills li {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.wallet-life .wallet-hero .wallet-chips li {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* origins.css pins every .wallet-hero to translateX(-50%) under reduced motion, which is only right
+   for the centred mobile card; the desktop card is left-anchored. */
+@media (prefers-reduced-motion: reduce) {
+  .wallet-life .wallet-hero:not(.wallet-hero-mobile) {
+    transform: none !important;
+  }
+}
+
+/* Stop 03: each era is a labelled chip in its own colour (ink on bright chips, white on dark ones,
+   chosen per colour in WalletLife chipInk), so the six market eras read without a legend. */
+.wallet-era-pills {
+  flex-wrap: wrap;
+}
+.wallet-life .wallet-hero .wallet-era-pills li,
+.wallet-hero.wallet-hero-mobile .wallet-era-pills li {
+  width: auto;
+  height: auto;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font: 700 13px/1.1 var(--font);
+  white-space: nowrap;
+  text-shadow: none;
+}
+
+.wallet-switch {
+  align-items: center;
+}

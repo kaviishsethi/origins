@@ -39,7 +39,7 @@ a walk through your own eras.
 CoinGecko data  →  Rules                       →  One world                    →  Two lives
 price · pools ·    eras · fossils · personas      gecko · ground · creatures      Solana's life (Genesis → today)
 wallets                                                                          Your wallet's life (first tx → today)
-                                                                                       → Share card (image · Blink · cNFT)
+                                                                                       → Share card (1080×1350 PNG · embed)
 ```
 
 ### Two lives, one world
@@ -58,7 +58,7 @@ Both lives use the same world, era rules, chapters and layout: **scroll on deskt
 | Fossils | Dead Solana tokens and the survival study | Your graveyard of dead coins |
 | Field notes | Stats for each era | Your hold time and your persona |
 | Today | The live price, then fog | Your creatures still alive today |
-| Share | Any era's field-notes card (idea) | Your share card, Blink and cNFT |
+| Share | Embeddable `/embed/*` cards, CSV/JSON open data | Your 1080×1350 PNG share card |
 
 ### Every visual is a metric
 
@@ -95,8 +95,14 @@ Rules detect the eras; nothing is hand-picked. A new crash or high creates a new
 - Everything is computed from live API data on load (cached). No numbers are baked in.
 - The world stays live: the Today edge grows every day.
 - **Field notes** for each era: return, maximum drawdown, days, best and worst week, share of its tokens still alive.
-- **The original finding, a survival study:** of the tokens launched on Solana in a given week, how many still have
-  liquidity at 7 and 30 days.
+- **The original finding, a survival study:** of the pools launched on Solana 31–45 days ago, how many were still
+  trading on day 1, 7 and 30, and how many are alive today ($1k+ liquidity and $100+ traded in 24 h).
+- **The Extinction Lab:** the same study run per venue (Pump.fun, PumpSwap, Raydium, Meteora, Orca), about 60 pools
+  each with 95% margins, real alive and fossil pools, and a weekly snapshot so survival is tracked over time.
+- **The Weekly Field Dispatch:** a deterministic note (no LLM) built from the computed facts: the current chapter and
+  its rule, top vs. bottom launchpad survival, the biggest sector move from `/coins/categories`, the week-over-week
+  shift, and a four-post X thread ending with CoinGecko attribution.
+- **Open data:** the lab as CSV (`/api/survival.csv`) and the whole world as JSON (`/api/world.json`).
 - **Show the rules:** a toggle overlays the detection thresholds on the ground.
 
 ### Your wallet's life: the stops
@@ -114,7 +120,7 @@ Rules detect the eras; nothing is hand-picked. A new crash or high creates a new
 | 08 | Diamond or paper: typical hold time | Time between buy and sell |
 | 09 | Your species (persona reveal) | Persona rules |
 | 10 | Alive today | Balances endpoint |
-| 11 | Share card | All of the above, as image + Blink + cNFT |
+| 11 | Share card | All of the above, as a 1080×1350 PNG |
 
 **Personas** (thresholds in [shared/personas.ts](../shared/personas.ts), to be tuned on real wallets): Ancient One,
 Survivor, Fossil Collector, Hatchling Hunter, Fire Starter, Grazer, Shellback, Mayfly. Each scores 0 to 1; the
@@ -126,16 +132,18 @@ honour, never a roast.
 ## 4. CoinGecko and Solana
 
 - `/coins/solana/market_chart`: price, market cap, volume history (the ground, plants, weather)
-- `/coins/markets?category=solana-ecosystem`, `/coins/categories`: creatures and habitats
-- `/onchain/networks/solana/new_pools`, `/onchain/pools/megafilter`, pool OHLCV: launches, fires, fossils, survival
+- `/coins/markets?category=solana-ecosystem`: creatures and habitats
+- `/coins/categories`: the dispatch's sector pulse
+- `/onchain/networks/solana/new_pools`, `/onchain/pools/megafilter` (with `dexes=` per venue), pool OHLCV: launches,
+  fires, fossils, the survival study and the Extinction Lab
 - `/onchain/wallets/{address}/balances`: alive today
 - `/onchain/wallets/{address}/pnl`: best and worst trades
 - `/onchain/networks/solana/wallets/{address}/trades`: timeline, hatch date, hold times (30-day pages)
 - `/simple/price`: the live corner label
 - Maybe: `/tokens/{address}/top_holders`, `/tokens/{address}/top_traders` (beta; traders only after 1 Sep 2023)
 
-Solana: onchain data through CoinGecko's onchain API (network `solana`), read-only wallet connect, and a Blink
-(Solana Action) that mints the share card as a compressed NFT. CoinGecko attribution wherever data is shown.
+Solana: onchain data through CoinGecko's onchain API (network `solana`) across five venues, and read-only wallet
+connect (Phantom, Solflare, Backpack) or paste-address. CoinGecko attribution wherever data is shown.
 
 ## 5. Principles
 
@@ -146,7 +154,7 @@ Solana: onchain data through CoinGecko's onchain API (network `solana`), read-on
 3. **One engine, two lives.** Anything built for Solana's life should work for a wallet's life from a different start
    date.
 4. **The key stays on the server.** The browser never sees the CoinGecko key ([ADR 0001](adr/0001-the-key-stays-on-the-server.md)).
-5. **Read only.** Wallet connect never asks to sign anything except the user's own optional cNFT mint.
+5. **Read only.** Wallet connect never asks to sign anything.
 6. **Solana's life first, then the wallet's.** If time runs short, the wallet's life with paste-address only still counts.
 
 ## 6. Open questions
@@ -165,8 +173,9 @@ Tracked in Notion's Decisions database as "Open question":
 | --- | --- |
 | 1 · Data pipeline | Write the build spec · test the wallet endpoints with the key · fetch and cache pipeline · era detection into one `world.json` |
 | 2 · Solana's life | Renderer (scrolling world, gecko, ground, corner label) · Kurzgesagt-style intro (six shots) · field notes, survival study, show-the-rules |
-| 3 · Wallet's life | Wallet connect and paste-address · the stops · persona scoring and the eight creatures · share card, Blink, cNFT |
-| 4 · Submission | CoinGecko attribution · three sample wallets · README · live site and public repo · demo video (3 min or less) · submit by Dec 15 |
+| 3 · Wallet's life | Wallet connect and paste-address · the stops · persona scoring and the eight creatures · PNG share card |
+| 4 · Analytics & media | Extinction Lab per DEX · Weekly Field Dispatch · CSV/JSON open data · embeddable cards |
+| 5 · Submission | CoinGecko attribution · three sample wallets · README · live site and public repo · demo video (3 min or less) · submit by Dec 15 |
 
 ## 8. History
 

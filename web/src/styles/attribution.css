@@ -1,0 +1,65 @@
+/* CoinGecko attribution (components/Attribution.tsx). Inherits the slot's type and colour. */
+.cg-attribution {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  font-family: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  pointer-events: auto;
+  border-radius: 4px;
+  transition: color 0.15s ease;
+}
+.cg-attribution:hover {
+  color: #f2f0fa;
+  text-decoration-line: underline;
+}
+.cg-attribution:focus-visible {
+  outline: 2px solid #8dc63f;
+  outline-offset: 3px;
+}
+.cg-attribution-dot {
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: #8dc63f;
+  box-shadow: 0 0 0 0.12em rgba(141, 198, 63, 0.22);
+}
+
+/* compact: whisper-quiet HUD credit (top-left brand row, mobile corner). */
+.cg-attribution--compact {
+  opacity: 0.85;
+}
+.cg-attribution--compact:hover,
+.cg-attribution--compact:focus-visible {
+  opacity: 1;
+}
+
+/* pill: standalone credit on plain screens (loading). */
+.cg-attribution--pill {
+  padding: 0.45em 0.85em;
+  border-radius: 999px;
+  background: rgba(21, 18, 42, 0.72);
+  border: 1px solid rgba(242, 240, 250, 0.14);
+}
+.cg-attribution--pill:hover {
+  border-color: rgba(141, 198, 63, 0.55);
+  text-decoration-line: none;
+}
+.cg-attribution--pill:focus-visible {
+  outline-offset: 2px;
+}
+
+/* footer: closing line of cards, drawers and modals. */
+.cg-attribution--footer {
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-attribution {
+    transition: none;
+  }
+}

@@ -1,0 +1,526 @@
+// The Extinction Lab: the survival study, run per launchpad / DEX (docs/VISION.md §3). Each of the five
+// Solana venues is a habitat with its own launch cohort, followed from Day 1 to Today with the exact same
+// rules, so the habitats can be ranked honestly (with 95% margins) and tracked week over week.
+//
+// Sampling never sorts by volume (that would sample only the winners): each DEX's cohort is the newest
+// pools in four evenly spaced launch-hour slices 31–45 days back, deduplicated by address.
+
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { cgGet, cgGetUncached, CoinGeckoError } from './coingecko.ts';
+import type { CoinGeckoConfig } from './coingecko.ts';
+import { DiskCache } from './cache.ts';
+import type {
+  DexId,
+  DexPoolSample,
+  DexSurvivalReport,
+  ExtinctionHistoryPoint,
+  ExtinctionLabData,
+  SurvivalCohort,
+} from '../../shared/types.ts';
+
+export interface DexMeta {
+  id: DexId;
+  name: string;
+  habitatLabel: string;
+  habitatTag: string;
+}
+
+export const DEXES: readonly DexMeta[] = [
+  { id: 'pump-fun', name: 'Pump.fun', habitatLabel: 'Hatchery', habitatTag: 'Bonding curves' },
+  { id: 'pumpswap', name: 'PumpSwap', habitatLabel: 'Graduated Reef', habitatTag: 'Graduated launches' },
+  { id: 'raydium', name: 'Raydium', habitatLabel: 'Open Ocean', habitatTag: 'Classic AMM' },
+  { id: 'meteora', name: 'Meteora', habitatLabel: 'Currents', habitatTag: 'Dynamic pools' },
+  { id: 'orca', name: 'Orca', habitatLabel: 'Deep Lagoon', habitatTag: 'Concentrated AMM' },
+];
+
+/** A pool trades on a day only with at least this much volume; alive today also needs it in 24 h. */
+export const ACTIVE_VOLUME_USD = 100;
+/** Alive today needs this much liquidity (the same line as the world's fossil rule). */
+export const LIQUIDITY_USD = 1_000;
+export const CHECKPOINT_DAYS = [1, 7, 30] as const;
+
+/** Launched 31–45 days ago, in 4 evenly spaced slices; megafilter pages hold 20 pools. */
+export const COHORT = { hoursMin: 31 * 24, hoursMax: 45 * 24, slices: 4, target: 60 } as const;
+
+const DAY_MS = 86_400_000;
+const LAB_TTL_MS = 6 * 60 * 60_000;
+const POOL_TTL_MS = 6 * 60 * 60_000;
+const LAB_KEY = 'origins:extinction-lab:v1';
+const HISTORY_WEEKS = 52;
+const EXAMPLES = 5;
+/** 45-day-old pools need 46 daily candles to see their day 1; 50 leaves headroom. */
+const OHLCV_LIMIT = 50;
+
+const DATA_DIR = fileURLToPath(new URL('../data', import.meta.url));
+export const HISTORY_PATH = `${DATA_DIR}/extinction-history.json`;
+
+// The lab's ~300 per-pool OHLCV reductions get their own small cache so they never evict the world's
+// and wallets' entries from the shared one. Lazy, so offline tests never touch the disk.
+let labCache: DiskCache | undefined;
+export function extinctionCache(): DiskCache {
+  labCache ??= new DiskCache({ dir: `${DATA_DIR}/extinction-cache`, maxEntries: 500 });
+  return labCache;
+}
+
+// --- Raw CoinGecko shapes ---
+
+export interface RawLabPool {
+  attributes?: {
+    address?: string;
+    name?: string;
+    pool_created_at?: string;
+    reserve_in_usd?: string;
+    volume_usd?: { h24?: string };
+    base_token_price_usd?: string;
+  };
+}
+
+interface RawOhlcv {
+  data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } };
+}
+
+// --- Pure measurement (tested offline) ---
+
+/** One cohort pool: today's live numbers plus traded USD per day since launch (day 0 = launch day). */
+export interface MeasuredPool {
+  address: string;
+  name: string;
+  baseSymbol: string;
+  createdAt: string;
+  reserveUsd: number;
+  volume24hUsd: number;
+  priceUsd: number;
+  volumeByDay: Map<number, number>;
+}
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+export function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** 95% margin of error of a proportion p over n, in percentage points (one decimal). */
+export function marginOfErrorPct(p: number, n: number): number {
+  if (n <= 0) return 0;
+  return round1(1.96 * Math.sqrt((p * (1 - p)) / n) * 100);
+}
+
+/** Last day since launch with at least ACTIVE_VOLUME_USD traded; -1 if never. */
+export function lastActiveDay(pool: MeasuredPool): number {
+  let last = -1;
+  for (const [day, volume] of pool.volumeByDay) if (volume >= ACTIVE_VOLUME_USD && day > last) last = day;
+  return last;
+}
+
+export function activeDays(pool: MeasuredPool): number {
+  let count = 0;
+  for (const volume of pool.volumeByDay.values()) if (volume >= ACTIVE_VOLUME_USD) count++;
+  return count;
+}
+
+/** Alive today: real liquidity AND real trading, so locked-liquidity zombies with no volume are dead. */
+export function isAliveToday(pool: MeasuredPool): boolean {
+  return pool.reserveUsd >= LIQUIDITY_USD && pool.volume24hUsd >= ACTIVE_VOLUME_USD;
+}
+
+/** Day 1, 7, 30 and Today for ONE cohort: the same pools at every checkpoint. */
+export function evaluateCohort(pools: MeasuredPool[]): SurvivalCohort[] {
+  const n = pools.length;
+  const row = (
+    ageLabel: string,
+    day: number | null,
+    alive: (p: MeasuredPool) => boolean,
+    volumeOf: (p: MeasuredPool) => number,
+  ): SurvivalCohort => {
+    const survivors = pools.filter(alive);
+    const rate = n > 0 ? survivors.length / n : 0;
+    return {
+      label: day === null ? 'Alive today' : `Still trading on day ${day}`,
+      ageLabel,
+      day,
+      hoursMin: COHORT.hoursMin,
+      hoursMax: COHORT.hoursMax,
+      sampledPools: n,
+      alivePools: survivors.length,
+      fossilPools: n - survivors.length,
+      survivalRatePct: round1(rate * 100),
+      marginOfErrorPct: marginOfErrorPct(rate, n),
+      medianLiquidityUsd: round2(median(survivors.map((p) => p.reserveUsd))),
+      medianVolume24hUsd: round2(median(pools.map(volumeOf))),
+    };
+  };
+  return [
+    ...CHECKPOINT_DAYS.map((day) =>
+      row(`Day ${day}`, day, (p) => lastActiveDay(p) >= day, (p) => p.volumeByDay.get(day) ?? 0),
+    ),
+    row('Today', null, isAliveToday, (p) => p.volume24hUsd),
+  ];
+}
+
+function sampleOf(pool: MeasuredPool): DexPoolSample {
+  return {
+    address: pool.address,
+    name: pool.name,
+    baseSymbol: pool.baseSymbol,
+    createdAt: pool.createdAt,
+    liquidityUsd: round2(pool.reserveUsd),
+    volume24hUsd: round2(pool.volume24hUsd),
+    priceUsd: pool.priceUsd,
+    activeDays: activeDays(pool),
+    aliveToday: isAliveToday(pool),
+  };
+}
+
+export function buildDexReport(meta: DexMeta, pools: MeasuredPool[]): DexSurvivalReport {
+  const checkpoints = evaluateCohort(pools);
+  const [, day7, day30, today] = checkpoints;
+  const alive = pools.filter(isAliveToday).sort((a, b) => b.volume24hUsd - a.volume24hUsd);
+  const dead = pools
+    .filter((p) => !isAliveToday(p))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return {
+    dexId: meta.id,
+    name: meta.name,
+    habitatLabel: meta.habitatLabel,
+    habitatTag: meta.habitatTag,
+    sampleSize: pools.length,
+    checkpoints,
+    day7RatePct: day7.survivalRatePct,
+    day30RatePct: day30.survivalRatePct,
+    todayRatePct: today.survivalRatePct,
+    day30MarginPct: day30.marginOfErrorPct,
+    medianLiquidityUsd: round2(median(pools.map((p) => p.reserveUsd))),
+    medianVolume24hUsd: round2(median(pools.map((p) => p.volume24hUsd))),
+    aliveExamples: alive.slice(0, EXAMPLES).map(sampleOf),
+    fossilExamples: dead.slice(0, EXAMPLES).map(sampleOf),
+  };
+}
+
+/** Measured DEXes, best Day 30 survival first (ties: Today, then sample size, then fixed DEX order). */
+export function rankDexes(reports: DexSurvivalReport[]): DexSurvivalReport[] {
+  const order = new Map(DEXES.map((d, i) => [d.id, i]));
+  return reports
+    .filter((r) => r.sampleSize > 0)
+    .sort(
+      (a, b) =>
+        b.day30RatePct - a.day30RatePct ||
+        b.todayRatePct - a.todayRatePct ||
+        b.sampleSize - a.sampleSize ||
+        (order.get(a.dexId) ?? 0) - (order.get(b.dexId) ?? 0),
+    );
+}
+
+const pct = (v: number): string => `${Math.round(v)}%`;
+
+/** Two 95% intervals overlap: the ranking between them is not yet statistically settled. */
+export function marginsOverlap(a: DexSurvivalReport, b: DexSurvivalReport): boolean {
+  return Math.abs(a.day30RatePct - b.day30RatePct) <= a.day30MarginPct + b.day30MarginPct;
+}
+
+export function headlineFinding(ranked: DexSurvivalReport[], from: string, to: string): string {
+  if (ranked.length === 0) return 'The Extinction Lab could not sample any pools right now.';
+  const hi = ranked[0];
+  const lo = ranked[ranked.length - 1];
+  if (hi === lo) {
+    return (
+      `Of ${hi.sampleSize} ${hi.name} pools launched ${from} to ${to}, ${pct(hi.day30RatePct)} were still trading on day 30 ` +
+      `(±${hi.day30MarginPct} pts) and ${pct(hi.todayRatePct)} are alive today.`
+    );
+  }
+  const caveat = marginsOverlap(hi, lo) ? ' The gap is inside the 95% margins, so the ranking is provisional.' : '';
+  return (
+    `Of pools launched ${from} to ${to}, ${hi.name}'s ${hi.habitatLabel} kept ${pct(hi.day30RatePct)} trading to day 30 ` +
+    `(±${hi.day30MarginPct} pts, n=${hi.sampleSize}) and ${pct(hi.todayRatePct)} alive today; ` +
+    `${lo.name}'s ${lo.habitatLabel} kept ${pct(lo.day30RatePct)} (±${lo.day30MarginPct} pts, n=${lo.sampleSize}) ` +
+    `and ${pct(lo.todayRatePct)} alive today.${caveat}`
+  );
+}
+
+/** Round-robin across the launch-hour slices, deduplicated by address, so a thin slice is topped up evenly. */
+export function pickCohort(slices: RawLabPool[][], target: number = COHORT.target): RawLabPool[] {
+  const seen = new Set<string>();
+  const picked: RawLabPool[] = [];
+  const depth = Math.max(0, ...slices.map((s) => s.length));
+  for (let i = 0; i < depth && picked.length < target; i++) {
+    for (const slice of slices) {
+      const pool = slice[i];
+      const address = pool?.attributes?.address;
+      if (!address || seen.has(address)) continue;
+      seen.add(address);
+      picked.push(pool);
+      if (picked.length >= target) break;
+    }
+  }
+  return picked;
+}
+
+/** Fold daily candles ([tsSec, volume] pairs) into volume per day since launch. */
+export function volumeByLaunchDay(candles: Array<[number, number]>, createdMs: number): Map<number, number> {
+  const launchDay = Math.floor(createdMs / DAY_MS);
+  const byDay = new Map<number, number>();
+  for (const [tsSec, volume] of candles) {
+    if (!Number.isFinite(tsSec) || !Number.isFinite(volume)) continue;
+    const day = Math.floor((tsSec * 1000) / DAY_MS) - launchDay;
+    if (day < 0) continue;
+    byDay.set(day, (byDay.get(day) ?? 0) + volume);
+  }
+  return byDay;
+}
+
+export function toMeasuredPool(raw: RawLabPool, candles: Array<[number, number]>): MeasuredPool | null {
+  const a = raw.attributes;
+  const createdMs = Date.parse(a?.pool_created_at ?? '');
+  if (!a?.address || !Number.isFinite(createdMs)) return null;
+  const name = a.name ?? a.address;
+  return {
+    address: a.address,
+    name,
+    baseSymbol: name.split(' / ')[0]?.trim() || name,
+    createdAt: new Date(createdMs).toISOString(),
+    reserveUsd: Number(a.reserve_in_usd) || 0,
+    volume24hUsd: Number(a.volume_usd?.h24) || 0,
+    priceUsd: Number(a.base_token_price_usd) || 0,
+    volumeByDay: volumeByLaunchDay(candles, createdMs),
+  };
+}
+
+// --- Weekly history (a tiny JSON file in gitignored server/data) ---
+
+const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** Monday of the UTC week containing `ms`, 'YYYY-MM-DD'. */
+export function mondayOf(ms: number): string {
+  const day = new Date(ms).getUTCDay(); // 0 = Sunday
+  const back = (day + 6) % 7;
+  return isoDay(Math.floor(ms / DAY_MS) * DAY_MS - back * DAY_MS);
+}
+
+export function historyPointFor(reports: DexSurvivalReport[], nowMs: number): ExtinctionHistoryPoint {
+  const ratesByDex: ExtinctionHistoryPoint['ratesByDex'] = {};
+  for (const r of reports) {
+    if (r.sampleSize === 0) continue;
+    ratesByDex[r.dexId] = {
+      day7Pct: r.day7RatePct,
+      day30Pct: r.day30RatePct,
+      todayPct: r.todayRatePct,
+      sampleSize: r.sampleSize,
+    };
+  }
+  return { weekOf: mondayOf(nowMs), capturedAt: new Date(nowMs).toISOString(), ratesByDex };
+}
+
+/** Replace this week's entry in place (or append it), oldest first, keeping the last `maxWeeks`. */
+export function upsertWeeklyHistory(
+  history: ExtinctionHistoryPoint[],
+  point: ExtinctionHistoryPoint,
+  maxWeeks = HISTORY_WEEKS,
+): ExtinctionHistoryPoint[] {
+  const next = history.filter((h) => h.weekOf !== point.weekOf);
+  next.push(point);
+  next.sort((a, b) => a.weekOf.localeCompare(b.weekOf));
+  return next.slice(-maxWeeks);
+}
+
+export function readHistory(path: string = HISTORY_PATH): ExtinctionHistoryPoint[] {
+  if (!existsSync(path)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((h): h is ExtinctionHistoryPoint => typeof h?.weekOf === 'string' && typeof h?.ratesByDex === 'object')
+      : [];
+  } catch {
+    return []; // a corrupt history file restarts the series rather than breaking the lab
+  }
+}
+
+/** Read, upsert this week's point and write atomically. Returns the updated history. */
+export function recordWeeklySnapshot(
+  point: ExtinctionHistoryPoint,
+  path: string = HISTORY_PATH,
+): ExtinctionHistoryPoint[] {
+  const history = upsertWeeklyHistory(readHistory(path), point);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(tmp, JSON.stringify(history, null, 1));
+    renameSync(tmp, path);
+  } catch (err) {
+    console.warn(`Extinction history not saved: ${(err as Error).message}`);
+  }
+  return history;
+}
+
+// --- Assembly ---
+
+export function cohortWindow(nowMs: number): { from: string; to: string } {
+  return {
+    from: isoDay(nowMs - COHORT.hoursMax * 3_600_000),
+    to: isoDay(nowMs - COHORT.hoursMin * 3_600_000),
+  };
+}
+
+export function assembleLab(
+  reports: DexSurvivalReport[],
+  nowMs: number,
+  weeklyHistory: ExtinctionHistoryPoint[],
+): ExtinctionLabData {
+  const { from, to } = cohortWindow(nowMs);
+  const ranked = rankDexes(reports);
+  if (ranked.length === 0) throw new Error('The Extinction Lab could not sample any pools right now.');
+  return {
+    generatedAt: new Date(nowMs).toISOString(),
+    cohortLaunchedFrom: from,
+    cohortLaunchedTo: to,
+    liquidityThresholdUsd: LIQUIDITY_USD,
+    activeVolumeThresholdUsd: ACTIVE_VOLUME_USD,
+    method:
+      `For each DEX, up to ${COHORT.target} pools launched ${COHORT.hoursMin / 24}–${COHORT.hoursMax / 24} days ago: the newest pools in ` +
+      `${COHORT.slices} evenly spaced launch-hour slices (CoinGecko megafilter, sorted by creation time, never by volume), deduplicated by address. ` +
+      `The same pools are checked at every checkpoint. A pool is still trading on day N if its daily OHLCV shows $${ACTIVE_VOLUME_USD}+ traded ` +
+      `on day N or later; alive today needs $${LIQUIDITY_USD.toLocaleString('en-US')}+ liquidity and $${ACTIVE_VOLUME_USD}+ volume in the last 24 h. ` +
+      `Margins are 95% confidence (normal approximation).`,
+    headlineFinding: headlineFinding(ranked, from, to),
+    highestSurvivalDex: ranked[0].dexId,
+    lowestSurvivalDex: ranked[ranked.length - 1].dexId,
+    dexes: reports,
+    weeklyHistory,
+    totalSampledPools: reports.reduce((sum, r) => sum + r.sampleSize, 0),
+  };
+}
+
+// --- CSV (RFC 4180: CRLF rows, fields with comma, quote or newline are quoted, quotes doubled) ---
+
+export const CSV_HEADER = [
+  'dex_id',
+  'dex_name',
+  'cohort_from',
+  'cohort_to',
+  'sample_size',
+  'checkpoint',
+  'alive_pools',
+  'fossil_pools',
+  'survival_rate_pct',
+  'margin_of_error_95_pct',
+  'median_liquidity_usd',
+  'median_volume_24h_usd',
+  'generated_at',
+] as const;
+
+export function csvField(value: string | number): string {
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export function formatSurvivalCsv(lab: ExtinctionLabData): string {
+  const rows: Array<Array<string | number>> = [[...CSV_HEADER]];
+  for (const dex of lab.dexes) {
+    for (const c of dex.checkpoints) {
+      rows.push([
+        dex.dexId,
+        dex.name,
+        lab.cohortLaunchedFrom,
+        lab.cohortLaunchedTo,
+        dex.sampleSize,
+        c.ageLabel,
+        c.alivePools,
+        c.fossilPools,
+        c.survivalRatePct,
+        c.marginOfErrorPct,
+        c.medianLiquidityUsd,
+        c.medianVolume24hUsd,
+        lab.generatedAt,
+      ]);
+    }
+  }
+  return rows.map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n';
+}
+
+// --- Live fetching ---
+
+async function megafilterSlice(cfg: CoinGeckoConfig, dex: DexId, hourMin: number, hourMax: number): Promise<RawLabPool[]> {
+  try {
+    const body = await cgGet<{ data?: RawLabPool[] }>(
+      cfg,
+      '/onchain/pools/megafilter',
+      {
+        networks: 'solana',
+        dexes: dex,
+        pool_created_hour_min: hourMin,
+        pool_created_hour_max: hourMax,
+        sort: 'pool_created_at_desc',
+        page: 1,
+      },
+      POOL_TTL_MS,
+    );
+    return body.data ?? [];
+  } catch {
+    return []; // one failed slice thins the sample; it never fakes it
+  }
+}
+
+/** Daily candles reduced to [tsSec, volumeUsd], cached 6 h per pool. null when unmeasurable. */
+async function poolCandles(cfg: CoinGeckoConfig, address: string): Promise<Array<[number, number]> | null> {
+  try {
+    return await extinctionCache().getOrFetch(
+      `ohlcv:v1:${address}`,
+      POOL_TTL_MS,
+      async () => {
+        try {
+          const body = await cgGetUncached<RawOhlcv>(cfg, `/onchain/networks/solana/pools/${address}/ohlcv/day`, {
+            aggregate: 1,
+            limit: OHLCV_LIMIT,
+            currency: 'usd',
+          });
+          return (body.data?.attributes?.ohlcv_list ?? []).map((row): [number, number] => [row[0], row[5]]);
+        } catch (err) {
+          if (err instanceof CoinGeckoError && err.status === 404) return null;
+          throw err;
+        }
+      },
+      { allowStaleOnError: true },
+    );
+  } catch {
+    return null; // unmeasurable pools leave the sample rather than counting as dead
+  }
+}
+
+async function measureDex(cfg: CoinGeckoConfig, meta: DexMeta): Promise<DexSurvivalReport> {
+  const width = (COHORT.hoursMax - COHORT.hoursMin) / COHORT.slices;
+  const slices = await Promise.all(
+    Array.from({ length: COHORT.slices }, (_, i) => {
+      const lo = Math.round(COHORT.hoursMin + width * i);
+      return megafilterSlice(cfg, meta.id, lo, Math.round(lo + width));
+    }),
+  );
+  const cohort = pickCohort(slices);
+  const measured = await Promise.all(
+    cohort.map(async (raw) => {
+      const candles = await poolCandles(cfg, raw.attributes?.address ?? '');
+      return candles ? toMeasuredPool(raw, candles) : null;
+    }),
+  );
+  return buildDexReport(meta, measured.filter((p): p is MeasuredPool => p !== null));
+}
+
+/** The whole lab, cached 6 h; each fresh run upserts this week's point in the history file. */
+export async function getExtinctionLab(cfg: CoinGeckoConfig): Promise<ExtinctionLabData> {
+  return extinctionCache().getOrFetch(
+    LAB_KEY,
+    LAB_TTL_MS,
+    async () => {
+      const reports = await Promise.all(DEXES.map((meta) => measureDex(cfg, meta)));
+      const now = Date.now();
+      if (reports.every((r) => r.sampleSize === 0)) throw new Error('The Extinction Lab could not sample any pools right now.');
+      const history = recordWeeklySnapshot(historyPointFor(reports, now));
+      return assembleLab(reports, now, history);
+    },
+    { allowStaleOnError: true },
+  );
+}

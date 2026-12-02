@@ -3,7 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Origins</title>
+    <!-- Favicon: the gecko mark. Vite bundles it from the art folder and rewrites this href. -->
+    <link rel="icon" type="image/svg+xml" href="/src/art/gecko/mark.svg" />
+    <meta name="theme-color" content="#0e0b22" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <title>Origins — Solana, A Natural History</title>
+    <style>
+      /* Deep indigo base: the Kurzgesagt world carries all the colour (docs/CHARACTER.md §3). */
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #0e0b22;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

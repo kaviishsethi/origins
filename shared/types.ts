@@ -1,0 +1,522 @@
+// The shared data contracts for Origins (docs/VISION.md). Pure types only: no runtime imports beyond
+// the era/persona id unions, so this compiles under both server/tsconfig.json and web/tsconfig.json.
+//
+// Layering: eras.ts and personas.ts own their rule logic and id unions; this file owns the shapes the
+// two lives (Solana's and a wallet's) travel through. eras.ts/personas.ts import these types back, so the
+// `import type` edges here are type-only and safe to cycle.
+
+import type { EraId } from './eras.ts';
+import type { PersonaId } from './personas.ts';
+
+// --- The world (Solana's life) ---
+
+/** One day of SOL market history, aligned to a UTC calendar date. */
+export interface DailyPoint {
+  /** UTC date, 'YYYY-MM-DD'. */
+  date: string;
+  /** Epoch milliseconds of the day's sample. */
+  ts: number;
+  /** Closing price in USD. */
+  price: number;
+  /** Market cap in USD. */
+  marketCap: number;
+  /** 24h trading volume in USD. */
+  volume: number;
+}
+
+/**
+ * The tunable era thresholds. Mirrors `ERA_THRESHOLDS` in eras.ts, but every field is a plain `number`
+ * (not a literal) so the Show-the-rules UI can edit them live and re-run detection in the browser.
+ */
+export interface EraThresholds {
+  birthDays: number;
+  cambrianReturn90d: number;
+  /** Percentile of 30-day volatility that counts as a full storm (weather, not an era). */
+  devonianVolPercentile: number;
+  volWindowDays: number;
+  /** @deprecated Rank is never checked by any chapter rule; kept so older callers still type-check. */
+  giantsMaxRank: number;
+  /** @deprecated No longer read by the chapter rules. */
+  giantsNearHigh: number;
+  asteroidDrawdown: number;
+  asteroidWindowDays: number;
+  /** @deprecated No longer read by the chapter rules. */
+  asteroidStabilizeDays: number;
+  mammalsMultipleFromLow: number;
+  iceAgeBelowHigh: number;
+  iceAgeMinDays: number;
+  /** @deprecated No longer read by the chapter rules. */
+  summitCrestDays: number;
+  minEraDays: number;
+  /** A cycle peak is an all-time high no later day beats within this many days. */
+  cyclePeakConfirmDays: number;
+  /** Rebounds above the half-high line this short do not break a decline streak. */
+  reboundToleranceDays: number;
+}
+
+/** Where a chapter sits in a market cycle: rise → crest → decline. */
+export type ChapterPhase = 'hadean' | 'birth' | 'rise' | 'crest' | 'decline';
+
+/** A pinned moment inside a chapter (first price, all-time low, an asteroid impact, a summit, today). */
+export interface KeyMoment {
+  kind: 'first-price' | 'atl' | 'impact' | 'summit' | 'today';
+  date: string;
+  ts: number;
+  price: number;
+  label: string;
+  detail: string;
+  /** The chapter the moment falls in. */
+  eraId: EraId;
+  /** For an impact: the 60-day high the crash fell from. */
+  startDate?: string;
+  /** For an impact: the drawdown as a positive percent (73.8 for −73.8%). */
+  dropPct?: number;
+}
+
+/** One day of data-driven weather: storms from 30-day volatility, plant density from 24h volume. */
+export interface WeatherSignal {
+  date: string;
+  /** Annualized 30-day realized volatility (1.63 = 163%). */
+  vol30d: number;
+  /** Storm intensity 0..1: 0 at the median volatility, 1 at the storm percentile and above. */
+  storm: number;
+  /** Plant density 0..1: 24h volume on a log scale between its 5th and 95th percentile. */
+  volumeNorm: number;
+}
+
+/** One detected era: a contiguous stretch of days a rule classified into a named Earth era. */
+export interface DetectedEra {
+  id: EraId;
+  /** e.g. 'Cambrian', 'Ice age'. */
+  earthEra: string;
+  /** e.g. 'Explosive growth'. */
+  regime: string;
+  /** The human-readable rule text (from ERA_RULES). */
+  rule: string;
+  startDate: string;
+  endDate: string;
+  startTs: number;
+  endTs: number;
+  /** Index of the first day in `daily` (inclusive). -1 for the pre-market Hadean era. */
+  startIndex: number;
+  /** Index of the last day in `daily` (inclusive). -1 for the pre-market Hadean era. */
+  endIndex: number;
+  /** Why this era fired. Generated from the same wording table as `rule`, so the two never disagree. */
+  triggerReason: string;
+  /** The value that triggered it, when there is a single representative number. */
+  triggerValue?: number;
+  fieldNotes: EraFieldNotes;
+  phase: ChapterPhase;
+  /** Market cycle number (1-based); 0 for the Hadean and First life. */
+  cycle: number;
+  keyMoments: KeyMoment[];
+}
+
+/** The stats card for one era (docs/VISION.md §3): return, drawdown, days, best/worst week, survival. */
+export interface EraFieldNotes {
+  days: number;
+  startPrice: number;
+  endPrice: number;
+  /** Percent return from start to end. */
+  returnPct: number;
+  /** Maximum drawdown within the era, as a positive percent (e.g. 73.7 for -73.7%). */
+  maxDrawdownPct: number;
+  peakPrice: number;
+  peakDate: string;
+  troughPrice: number;
+  troughDate: string;
+  /** Best 7-day return, as a percent. */
+  bestWeekPct: number;
+  bestWeekDate: string;
+  /** Worst 7-day return, as a percent (negative). */
+  worstWeekPct: number;
+  worstWeekDate: string;
+  avgDailyVolumeUsd: number;
+  /** Mean 30-day realized volatility across the era (annualized). */
+  volatility30dAvg: number;
+  /** Share of ecosystem tokens born in this era that are still alive today (0..1), when known. */
+  aliveTokensShare?: number;
+  /** The one number that tells this chapter's story (peak price, crash depth, surge…). */
+  heroStat: { value: string; label: string };
+}
+
+/** 'bluechip' is reserved for verified top-100 market-cap coins; 'other' is the unranked long tail. */
+export type TokenCategory = 'meme' | 'defi' | 'infra' | 'bluechip' | 'other';
+export type CreatureKind = 'jellyfish' | 'trilobite' | 'shrew' | 'grazer';
+
+/** A Solana ecosystem token, drawn as an animal (docs/CHARACTER.md §5). */
+export interface EcosystemCreature {
+  id: string;
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  marketCapUsd: number;
+  volume24hUsd: number;
+  priceChange24hPct: number;
+  athUsd: number;
+  /** Percent below all-time high (negative). */
+  athChangePct: number;
+  athDate: string;
+  category: TokenCategory;
+  creatureKind: CreatureKind;
+  isFossil: boolean;
+  /** First priced day (CoinGecko market chart), or pool creation day for an onchain fossil. */
+  bornDate?: string;
+  /** The chapter the token was born in; its species follows from this. */
+  bornEraId?: EraId;
+  /** Onchain liquidity in USD, when known (fossils from pools). */
+  liquidityUsd?: number;
+}
+
+/**
+ * One checkpoint of the survival study. Every checkpoint measures the SAME launch cohort, so the
+ * curve is one group of pools followed over time, not different pools at different ages.
+ */
+export interface SurvivalCohort {
+  label: string;
+  /** e.g. 'Day 1', 'Day 7', 'Day 30', 'Today'. */
+  ageLabel: string;
+  /** Days after launch this checkpoint measures; null for the live "today" check. */
+  day: number | null;
+  hoursMin: number;
+  hoursMax: number;
+  sampledPools: number;
+  alivePools: number;
+  fossilPools: number;
+  survivalRatePct: number;
+  /** 95% margin of error on survivalRatePct, in percentage points. */
+  marginOfErrorPct: number;
+  /** Today's liquidity of the pools alive at this checkpoint (the API has no historical reserves). */
+  medianLiquidityUsd: number;
+  /** Median traded USD on this checkpoint's day (24h volume for the today check). */
+  medianVolume24hUsd: number;
+}
+
+/** The survival study: one launch cohort of Solana pools, followed from day 1 to today. */
+export interface SurvivalStudy {
+  generatedAt: string;
+  liquidityThresholdUsd: number;
+  /** A pool counts as trading on a day only with at least this much volume. */
+  activeVolumeThresholdUsd: number;
+  /** Pools in the cohort (every checkpoint uses the same pools). */
+  sampleSize: number;
+  /** 95% margin of error of the day-30 rate, in percentage points. */
+  marginOfErrorPct: number;
+  /** Launch window of the cohort, 'YYYY-MM-DD'. */
+  cohortLaunchedFrom: string;
+  cohortLaunchedTo: string;
+  /** One sentence on how alive/dead is measured. */
+  method: string;
+  cohorts: SurvivalCohort[];
+  headlineFinding: string;
+  /** Estimated launches per day, extrapolated from the latest /new_pools page (an estimate, not a count). */
+  newPoolsLast24h: number;
+  /** e.g. '~41,000 pools/day (est. from latest launches)'. */
+  newPoolsRateLabel: string;
+}
+
+/** The whole computed world: Solana's life, one object the server caches and the browser renders. */
+export interface WorldData {
+  generatedAt: string;
+  source: 'CoinGecko';
+  /** Solana Genesis (2020-03-16). */
+  genesisDate: string;
+  /** First day with a market price. */
+  firstMarketDate: string;
+  latestDate: string;
+  livePrice: { usd: number; change24hPct: number };
+  daily: DailyPoint[];
+  eras: DetectedEra[];
+  creatures: EcosystemCreature[];
+  fossils: EcosystemCreature[];
+  survivalStudy: SurvivalStudy;
+  /** Every pinned moment across the chapters, in date order. */
+  keyMoments: KeyMoment[];
+  /** One weather signal per `daily` point. */
+  weather: WeatherSignal[];
+  /**
+   * The one all-time high used everywhere. `basis` says whether it is CoinGecko's intraday high or the
+   * highest daily close; `dailyClose` is the series' own peak when the two differ.
+   */
+  ath: { price: number; date: string; basis: 'intraday' | 'daily-close'; dailyClose?: { price: number; date: string } };
+  atl: { price: number; date: string; basis: 'intraday' | 'daily-close'; dailyClose?: { price: number; date: string } };
+}
+
+// --- The wallet's life ---
+
+/** A token the wallet still holds today (stop 10). */
+export interface WalletHolding {
+  symbol: string;
+  name: string;
+  address: string;
+  balanceUsd: number;
+  priceUsd: number;
+  isFossil: boolean;
+  /** Money, not a creature: counted in the total value, never drawn as an animal. */
+  isStablecoin: boolean;
+}
+
+/** A single buy or sell, used for the timeline and hold-time math (stop 08). */
+export interface WalletTradeSummary {
+  address: string;
+  symbol: string;
+  name: string;
+  date: string;
+  side: 'buy' | 'sell';
+  priceUsd: number;
+  valueUsd: number;
+}
+
+/** One slice of a wallet's habitat: trades grouped by token category (stop 04). */
+export interface WalletHabitatSlice {
+  category: TokenCategory;
+  /** e.g. 'Meme Plains', 'DeFi Reef', 'Blue-Chip Savanna' (top-100 only), 'Long Tail'. */
+  habitatName: string;
+  tradeCount: number;
+  /** Share of the wallet's trades, 0..100. */
+  sharePct: number;
+}
+
+/** A token the wallet held that is now a fossil (stop 07). */
+export interface WalletFossil {
+  symbol: string;
+  name: string;
+  address: string;
+  boughtDate: string;
+  diedDate?: string;
+  athChangePct?: number;
+}
+
+/** One persona's 0..1 score. */
+export interface PersonaScore {
+  id: PersonaId;
+  name: string;
+  score: number;
+}
+
+/** A short human-readable tag shown next to the reveal, e.g. '23 fossils'. */
+export interface TraitChip {
+  id: PersonaId;
+  name: string;
+  label: string;
+}
+
+/** The persona reveal (stop 09): the strongest species plus two trait chips. */
+export interface WalletPersonaResult {
+  primary: PersonaScore;
+  traits: TraitChip[];
+  /** All eight scores, descending, for show-the-rules and debugging. */
+  scores: PersonaScore[];
+}
+
+/** A progress update while a wallet's life is being computed (stop 00, the incubating scene). */
+export interface WalletProgressEvent {
+  stage: 'hatching' | 'trades' | 'pnl' | 'balances' | 'scoring' | 'done';
+  message: string;
+  /** 0..100. */
+  percent: number;
+}
+
+/** Metadata for one of the three sample wallets the judges can paste (docs/VISION.md §3). */
+export interface SampleWalletMeta {
+  id: string;
+  address: string;
+  label: string;
+  blurb: string;
+}
+
+/** A wallet's whole life, carrying everything stops 01–11 need. */
+export interface WalletLife {
+  address: string;
+  label?: string;
+  generatedAt: string;
+  /** The wallet's first transaction (its hatch date), 'YYYY-MM-DD'. */
+  hatchDate: string;
+  hatchEraId: EraId;
+  hatchEraName: string;
+  daysAlive: number;
+  /** The wallet's first token (stop 02). */
+  firstCreature: {
+    symbol: string;
+    name: string;
+    date: string;
+    priceUsd: number;
+    category: TokenCategory;
+  } | null;
+  /** The Solana eras the wallet lived through (stop 03). */
+  erasSurvived: {
+    eraId: EraId;
+    earthEra: string;
+    startDate: string;
+    endDate: string;
+    active: boolean;
+  }[];
+  /** Asteroid impacts the wallet was alive for: hatched before the crash began and active or holding after. */
+  extinctionsSurvived: number;
+  habitats: WalletHabitatSlice[];
+  primaryHabitatName: string;
+  /** The wallet's best trade (stop 05). */
+  bestTrade: {
+    symbol: string;
+    name: string;
+    address: string;
+    pnlUsd: number;
+    /** Matched-price return: (avg sell − avg buy) / avg buy. */
+    roiPct: number;
+    /** 'usd' when most sold tokens arrived by transfer: show pnlUsd, not a % that has no cost basis. */
+    roiMode: 'pct' | 'usd';
+    date?: string;
+    avgBuyUsd?: number;
+    avgSellUsd?: number;
+  } | null;
+  /** The wallet's worst trade (stop 06). */
+  worstTrade: {
+    symbol: string;
+    name: string;
+    address: string;
+    pnlUsd: number;
+    roiPct: number;
+    date?: string;
+    isDead: boolean;
+    /** A scratch (under $5 or under 5%): not worth an asteroid. */
+    isMinor: boolean;
+  } | null;
+  /** The tokens the wallet held that died (stop 07). */
+  graveyard: {
+    totalBuried: number;
+    diedWithinWeek: number;
+    fossils: WalletFossil[];
+  };
+  /** Hold-time stats (stop 08). */
+  holdStats: {
+    medianHoldDays: number;
+    heldOverMonthPct: number;
+    totalTrades: number;
+    busiestMonthTrades: number;
+    diamondLabel: string;
+  };
+  persona: WalletPersonaResult;
+  /** What the wallet holds today (stop 10). */
+  aliveToday: {
+    totalValueUsd: number;
+    holdingsCount: number;
+    holdings: WalletHolding[];
+  };
+  dataCoverage: {
+    tradesCount: number;
+    transfersCount: number;
+    windowsScanned: number;
+    oldestActivityDate: string;
+  };
+}
+
+// --- The Extinction Lab (survival by launchpad / DEX) ---
+
+/** The five Solana launchpads and DEXes the Extinction Lab follows (CoinGecko onchain `dexes` slugs). */
+export type DexId = 'pump-fun' | 'pumpswap' | 'raydium' | 'meteora' | 'orca';
+
+/** One real pool from a DEX's launch cohort, as shown in its alive or fossil examples. */
+export interface DexPoolSample {
+  address: string;
+  /** Pool name as CoinGecko reports it, e.g. 'BONK / SOL'. */
+  name: string;
+  baseSymbol: string;
+  /** Pool creation time, ISO 8601. */
+  createdAt: string;
+  liquidityUsd: number;
+  volume24hUsd: number;
+  priceUsd: number;
+  /** Days since launch with at least the active-volume threshold traded. */
+  activeDays: number;
+  /** Alive today: liquidity and 24 h volume both at or above the lab's thresholds. */
+  aliveToday: boolean;
+}
+
+/** One DEX's habitat: the same launch cohort measured at Day 1, Day 7, Day 30 and Today. */
+export interface DexSurvivalReport {
+  dexId: DexId;
+  /** Display name, e.g. 'Pump.fun'. */
+  name: string;
+  /** Natural-history habitat, e.g. 'Hatchery'. */
+  habitatLabel: string;
+  /** What the venue is, e.g. 'Bonding curves'. */
+  habitatTag: string;
+  /** Pools in this DEX's cohort (every checkpoint uses the same pools). */
+  sampleSize: number;
+  /** Day 1, Day 7, Day 30 and Today, in that order. */
+  checkpoints: SurvivalCohort[];
+  day7RatePct: number;
+  day30RatePct: number;
+  todayRatePct: number;
+  /** 95% margin of error of the day-30 rate, in percentage points. */
+  day30MarginPct: number;
+  /** Today's median liquidity across the whole cohort. */
+  medianLiquidityUsd: number;
+  /** Today's median 24 h volume across the whole cohort. */
+  medianVolume24hUsd: number;
+  /** Up to 5 pools alive today, highest 24 h volume first. */
+  aliveExamples: DexPoolSample[];
+  /** Up to 5 pools dead today, newest launch first. */
+  fossilExamples: DexPoolSample[];
+}
+
+/** One weekly snapshot of every DEX's survival rates, keyed by the week's Monday (UTC). */
+export interface ExtinctionHistoryPoint {
+  /** Monday of the snapshot's UTC week, 'YYYY-MM-DD'. */
+  weekOf: string;
+  /** When this week's latest snapshot was taken, ISO 8601. */
+  capturedAt: string;
+  ratesByDex: Partial<Record<DexId, { day7Pct: number; day30Pct: number; todayPct: number; sampleSize: number }>>;
+}
+
+/** The Extinction Lab: per-DEX launch-cohort survival, plus its weekly history. */
+export interface ExtinctionLabData {
+  generatedAt: string;
+  /** Launch window of every DEX's cohort, 'YYYY-MM-DD'. */
+  cohortLaunchedFrom: string;
+  cohortLaunchedTo: string;
+  liquidityThresholdUsd: number;
+  activeVolumeThresholdUsd: number;
+  /** How pools are sampled and how alive/dead is measured. */
+  method: string;
+  headlineFinding: string;
+  /** Ranked by Day 30 survival (ties broken by Today). */
+  highestSurvivalDex: DexId;
+  lowestSurvivalDex: DexId;
+  dexes: DexSurvivalReport[];
+  /** Oldest first, at most 52 weeks. */
+  weeklyHistory: ExtinctionHistoryPoint[];
+  totalSampledPools: number;
+}
+
+// --- The Weekly Field Dispatch ---
+
+/** One tracked CoinGecko category, as a habitat in the dispatch. */
+export interface SectorPulse {
+  /** CoinGecko category id, e.g. 'solana-meme-coins'. */
+  id: string;
+  name: string;
+  habitatName: string;
+  marketCapUsd: number;
+  change24hPct: number;
+  volume24hUsd: number;
+  /** This sector's share of the tracked sectors' combined market cap. */
+  shareOfTrackedPct: number;
+}
+
+/** The deterministic weekly note: every sentence is assembled from computed CoinGecko facts. */
+export interface FieldDispatchData {
+  generatedAt: string;
+  /** e.g. 'Week of 2026-11-30'. */
+  weekLabel: string;
+  currentEraId: EraId;
+  currentEraName: string;
+  solPriceUsd: number;
+  solChange24hPct: number;
+  headline: string;
+  summaryParagraph: string;
+  bullets: string[];
+  sectorPulse: SectorPulse[];
+  /** Four posts, each at most 280 characters, the last carrying CoinGecko attribution. */
+  xThread: string[];
+}

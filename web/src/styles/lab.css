@@ -1,0 +1,1006 @@
+/* The Extinction Lab (web/src/lab/*) and its bare embeds (web/src/embed/*).
+   The terrain is the Kurzgesagt world; data sits on the same frosted ink cards as the story card. */
+
+.lab-app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: var(--paper);
+  background: var(--bg);
+}
+
+/* --- Backdrop ------------------------------------------------------------------------------ */
+.lab-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: lab-fade 0.5s ease both;
+}
+.lab-backdrop-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.lab-backdrop canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A soft ink wash at the top keeps the headline legible on bright skies. */
+.lab-backdrop-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(14, 11, 34, 0.55) 0%, rgba(14, 11, 34, 0.12) 38%, rgba(14, 11, 34, 0) 60%);
+}
+@keyframes lab-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.lab-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
+
+/* --- Top bar (same brand row as the two lives) --------------------------------------------- */
+.lab-topbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 24px 0;
+}
+.lab-topbar .lab-brand {
+  position: static;
+}
+.lab-topbar .origins-sound {
+  margin-left: auto;
+}
+
+/* --- Layout -------------------------------------------------------------------------------- */
+.lab-main {
+  width: min(1180px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 7vh 0 28vh;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.lab-hero h1 {
+  margin: 6px 0 0;
+  font: 800 clamp(34px, 4.4vw, 60px) / 1.02 var(--font);
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 18px rgba(10, 5, 32, 0.45);
+}
+.lab-hero-terrain {
+  font-weight: 600;
+  color: rgba(242, 240, 250, 0.72);
+}
+.lab-eyebrow,
+.lab-kicker {
+  margin: 0;
+  font: 700 12px/1.35 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(242, 240, 250, 0.78);
+}
+.lab-eyebrow {
+  color: var(--solana-end);
+  text-shadow: 0 1px 8px rgba(10, 5, 32, 0.6);
+}
+.lab-hero-blurb {
+  margin: 10px 0 0;
+  max-width: 60ch;
+  font: 500 18px/1.45 var(--font);
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 1px 10px rgba(10, 5, 32, 0.6);
+}
+.lab-muted {
+  margin: 0;
+  color: var(--mute);
+  font: 500 14px/1.45 var(--font);
+}
+.lab-footnote {
+  margin: 4px 0 0;
+  color: var(--mute);
+  font: 500 13px/1.45 var(--font);
+}
+
+/* Frosted ink card: the story card's look, a touch denser for tables. */
+.lab-card {
+  padding: 22px 24px;
+  border-radius: 22px;
+  background: rgba(15, 12, 34, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow: 0 16px 44px rgba(10, 7, 26, 0.36);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.lab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: lab-fade 0.35s ease both;
+}
+.lab-state {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.lab-state p {
+  margin: 0;
+  font: 600 16px/1.4 var(--font);
+}
+.lab-inline-error {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* --- Biome switcher ------------------------------------------------------------------------ */
+.lab-biomes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  border-radius: 20px;
+  background: rgba(15, 12, 34, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.lab-biome {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 56px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--paper);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.lab-biome:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.lab-biome.is-on {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: color-mix(in srgb, var(--biome) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--biome) 35%, transparent), 0 0 22px color-mix(in srgb, var(--biome) 30%, transparent);
+}
+.lab-biome-badge {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  padding: 3px;
+  background: color-mix(in srgb, var(--biome) 40%, transparent);
+  box-sizing: border-box;
+}
+.lab-biome.is-on .lab-biome-badge {
+  background: var(--biome);
+  box-shadow: 0 0 14px var(--biome);
+}
+.lab-biome-badge span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+.lab-biome-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lab-biome-label {
+  font: 700 14px/1.15 var(--font);
+}
+.lab-biome-terrain {
+  font: 500 12px/1.2 var(--font);
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- Launchpads ---------------------------------------------------------------------------- */
+.lab-finding-text {
+  margin: 10px 0 0;
+  max-width: 62ch;
+  font: 700 clamp(20px, 2vw, 26px) / 1.3 var(--font);
+  text-wrap: pretty;
+}
+.lab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.lab-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  min-height: 42px;
+}
+.lab-action:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.lab-action-accent {
+  border-color: rgba(20, 241, 149, 0.5);
+}
+
+.lab-dexes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.lab-dex {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 16px 16px 14px;
+  text-align: left;
+  color: var(--paper);
+  font-family: var(--font);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.lab-dex:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.lab-dex.is-selected {
+  border-color: var(--solana-end);
+  box-shadow: 0 0 0 1px var(--solana-end), 0 16px 44px rgba(10, 7, 26, 0.36);
+}
+.lab-dex-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lab-dex-rank {
+  font: 700 12px/1 var(--font);
+  color: var(--solana-end);
+}
+.lab-dex-name {
+  font: 700 17px/1.2 var(--font);
+}
+.lab-dex-habitat {
+  flex-basis: 100%;
+  font: 500 13px/1.2 var(--font);
+  color: var(--mute);
+}
+.lab-dex-tag {
+  font: 500 12px/1.3 var(--font);
+  color: var(--mute);
+}
+.lab-dex-big {
+  margin-top: 10px;
+  font: 800 36px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-dex-margin {
+  font: 600 13px/1 var(--font);
+  color: var(--mute);
+}
+.lab-dex-sub {
+  font: 500 12px/1.3 var(--font);
+  color: var(--mute);
+}
+.lab-dex-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font: 500 13px/1.3 var(--font);
+  color: rgba(242, 240, 250, 0.9);
+}
+.lab-dex-foot strong {
+  color: #ffd27a;
+}
+.lab-dex-open {
+  color: var(--solana-end);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Survival columns: one hue for the trading checkpoints (Day 30, the ranked one, at full strength),
+   amber for "alive today" (a stricter test); the ±95% margin is a translucent band with a whisker. */
+.lab-bars {
+  width: 100%;
+  height: auto;
+  margin: 8px 0 2px;
+  overflow: visible;
+}
+.lab-bars-grid {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-dasharray: 2 4;
+}
+.lab-bars-axis,
+.lab-bars-label {
+  fill: var(--mute);
+  font: 500 10px var(--font);
+}
+.lab-bars-label {
+  font-size: 11px;
+  font-weight: 600;
+}
+.lab-bars-bar {
+  fill: #14f195;
+  opacity: 0.55;
+}
+.is-key .lab-bars-bar {
+  opacity: 1;
+}
+.is-today .lab-bars-bar {
+  fill: #ffd27a;
+  opacity: 0.95;
+}
+.lab-bars-band {
+  fill: #fff;
+  opacity: 0.16;
+}
+.lab-bars-whisker {
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1.5;
+}
+.lab-bars-value {
+  fill: #fff;
+  font: 700 12px var(--font);
+}
+
+/* Specimen drawer */
+.lab-inspector {
+  animation: lab-fade 0.3s ease both;
+  scroll-margin: 24px;
+}
+.lab-inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.lab-inspector-head h2 {
+  margin: 4px 0 4px;
+  font: 800 30px/1.1 var(--font);
+}
+.lab-inspector-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+}
+.lab-inspector-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 18px;
+}
+.lab-pools h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font: 700 15px/1.3 var(--font);
+}
+.lab-pools h3 .lab-muted {
+  font-size: 13px;
+}
+.lab-pools-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #14f195;
+}
+.lab-pools-fossil .lab-pools-dot {
+  background: #c8a88a;
+}
+.lab-pools table,
+.embed-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 14px/1.3 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-pools th,
+.lab-pools td,
+.embed-table th,
+.embed-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  white-space: nowrap;
+}
+.lab-pools thead th,
+.embed-table thead th {
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-pools .num,
+.embed-table .num {
+  text-align: right;
+}
+.lab-pools a {
+  color: inherit;
+  text-decoration: none;
+}
+.lab-pools a:hover .lab-ticker {
+  border-color: var(--solana-end);
+}
+.lab-ticker {
+  display: inline-block;
+  max-width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #15122a;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font: 700 13px/1.1 var(--font);
+  white-space: nowrap;
+}
+
+/* --- Dispatch ------------------------------------------------------------------------------ */
+.lab-dispatch {
+  scroll-margin: 24px;
+}
+.lab-dispatch:focus {
+  outline: none;
+}
+.lab-dispatch-headline {
+  margin: 10px 0 0;
+  font: 800 clamp(24px, 2.6vw, 34px) / 1.15 var(--font);
+  letter-spacing: -0.01em;
+}
+.lab-dispatch-summary {
+  margin: 12px 0 0;
+  max-width: 75ch;
+  font: 500 17px/1.5 var(--font);
+  color: rgba(255, 255, 255, 0.92);
+}
+.lab-dispatch-bullets {
+  margin: 14px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 85ch;
+  font: 500 15px/1.5 var(--font);
+  color: rgba(242, 240, 250, 0.9);
+}
+.lab-dispatch-bullets strong {
+  color: #fff;
+}
+.lab-thread-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.lab-thread-head h3 {
+  margin: 0;
+  font: 700 16px/1.2 var(--font);
+}
+.lab-btn {
+  min-height: 44px;
+  padding: 12px 20px;
+}
+.lab-thread {
+  list-style: none;
+  margin: 12px 0 10px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.lab-thread li {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.lab-thread p {
+  margin: 0;
+  white-space: pre-line;
+  font: 500 14px/1.45 var(--font);
+}
+.lab-thread-count {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-method p {
+  margin: 8px 0 0;
+  max-width: 95ch;
+  font: 500 14px/1.55 var(--font);
+  color: rgba(242, 240, 250, 0.88);
+}
+.lab-method .lab-muted {
+  margin-top: 10px;
+}
+
+/* --- Sector biomes ------------------------------------------------------------------------- */
+.lab-pulses {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.lab-pulses.is-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lab-pulse h2 {
+  margin: 6px 0 14px;
+  font: 800 26px/1.15 var(--font);
+}
+.lab-pulse-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.lab-pulse-stats dt {
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-pulse-stats dd {
+  margin: 6px 0 0;
+  font: 800 24px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-share-bar {
+  height: 8px;
+  margin-top: 16px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.lab-share-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+}
+.lab-honesty {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 210, 122, 0.1);
+  border: 1px solid rgba(255, 210, 122, 0.3);
+  font: 500 13px/1.45 var(--font);
+  color: #ffe6b5;
+}
+.is-up {
+  color: #7dffa0;
+}
+.is-down {
+  color: #ff8a8a;
+}
+
+.lab-tokens-head h2 {
+  margin: 0 0 4px;
+  font: 800 24px/1.15 var(--font);
+}
+.lab-token-list {
+  list-style: none;
+  margin: 14px 0 6px;
+  padding: 0;
+}
+.lab-token {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-token-row {
+  appearance: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 110px 100px 80px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font: 500 15px/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.lab-token-row:hover,
+.lab-token.is-open .lab-token-row {
+  background: rgba(255, 255, 255, 0.06);
+}
+.lab-token-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lab-token-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.lab-token-detail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 6px 6px 14px;
+}
+.lab-token-detail dt {
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-token-detail dd {
+  margin: 4px 0 0;
+  font: 600 15px/1.3 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Narrow screens ------------------------------------------------------------------------ */
+@media (max-width: 1100px) {
+  .lab-dexes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .lab-thread {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .lab-topbar {
+    padding: 14px 16px 0;
+    gap: 8px;
+  }
+  .lab-topbar .origins-brand-text {
+    display: none;
+  }
+  .lab-main {
+    width: calc(100% - 32px);
+    padding-top: 4vh;
+    gap: 14px;
+  }
+  .lab-hero-blurb {
+    font-size: 16px;
+  }
+  .lab-card {
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+  .lab-biomes {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lab-biomes::-webkit-scrollbar {
+    display: none;
+  }
+  .lab-biome {
+    flex: none;
+  }
+  .lab-dexes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .lab-dex {
+    padding: 14px 12px 12px;
+  }
+  .lab-dex-big {
+    font-size: 30px;
+  }
+  .lab-dex-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .lab-inspector-head {
+    flex-direction: column;
+  }
+  .lab-inspector-cols,
+  .lab-pulses.is-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-pools {
+    overflow-x: auto;
+  }
+  .lab-thread {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-pulse-stats,
+  .lab-token-detail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lab-token-row {
+    grid-template-columns: 96px minmax(0, 1fr) 70px;
+  }
+  .lab-token-name,
+  .lab-token-mc {
+    display: none;
+  }
+}
+
+/* =============================================================================================
+   Embeds: bare, frameless, fluid (600×420 and 800×480 iframes)
+   ============================================================================================= */
+.embed {
+  --embed-accent: #14f195;
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #15122a;
+  color: var(--paper);
+  font-family: var(--font);
+  overflow: hidden;
+}
+.embed-body {
+  flex: 1;
+  padding: 20px 22px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.embed-state {
+  margin: auto;
+  text-align: center;
+  font: 600 15px/1.4 var(--font);
+  color: var(--mute);
+}
+.embed-head h1 {
+  margin: 4px 0 2px;
+  font: 800 clamp(20px, 3.6vw, 28px) / 1.15 var(--font);
+  letter-spacing: -0.01em;
+}
+.embed-kicker {
+  margin: 0;
+  font: 700 11px/1.3 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--embed-accent);
+}
+.embed-sub {
+  margin: 0;
+  font: 500 13px/1.4 var(--font);
+  color: var(--mute);
+}
+.embed-muted {
+  color: var(--mute);
+  font-size: 12px;
+}
+.embed-legend {
+  display: flex;
+  gap: 16px;
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+}
+.embed-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.embed-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #14f195;
+}
+.embed-legend i.is-today {
+  background: #ffd27a;
+}
+.embed-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.embed-rows li {
+  display: grid;
+  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 12px;
+}
+.embed-row-name,
+.embed-row-num {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.embed-row-name strong {
+  font: 700 15px/1.15 var(--font);
+}
+.embed-row-name span,
+.embed-row-num span {
+  font: 500 12px/1.2 var(--font);
+  color: var(--mute);
+}
+.embed-row-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.embed-row-num strong {
+  font: 800 20px/1 var(--font);
+}
+.embed-row-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.embed-hbar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.embed-hbar.is-today {
+  height: 8px;
+}
+.embed-hbar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: #14f195;
+}
+.embed-hbar.is-today .embed-hbar-fill {
+  background: #ffd27a;
+}
+.embed-hbar-band {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.22);
+  border-left: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-sizing: border-box;
+}
+.embed-dex {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+.embed-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 22px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font: 500 13px/1.2 var(--font);
+  color: var(--mute);
+}
+.embed-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #fff;
+}
+.embed-brand img {
+  width: 26px;
+  height: 17px;
+}
+.embed-open {
+  margin-left: auto;
+  color: var(--embed-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.embed-open:hover {
+  text-decoration: underline;
+}
+
+/* Era embed: the chapter's sky over its real ground, then the numbers on ink. */
+.embed-era-sky {
+  position: relative;
+  margin: -20px -22px 0;
+  height: clamp(150px, 42vh, 220px);
+  overflow: hidden;
+}
+.embed-era-ground {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.embed-era-title {
+  position: absolute;
+  left: 18px;
+  top: 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(15, 12, 34, 0.66);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  max-width: calc(100% - 36px);
+  box-sizing: border-box;
+}
+.embed-era-title h1 {
+  margin: 2px 0 0;
+  font: 800 clamp(22px, 4vw, 32px) / 1.05 var(--font);
+}
+.embed-era-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 18px;
+  align-items: center;
+  padding-top: 4px;
+}
+.embed-era-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.embed-era-hero strong {
+  font: 800 clamp(30px, 6vw, 44px) / 1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.embed-era-hero span {
+  font: 500 13px/1.3 var(--font);
+  color: var(--mute);
+}
+.embed-era-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.embed-era-metrics dt {
+  font: 600 10px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.embed-era-metrics dd {
+  margin: 4px 0 0;
+  font: 800 20px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  .embed-dex,
+  .embed-era-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .embed-rows li {
+    grid-template-columns: 92px minmax(0, 1fr) 56px;
+    gap: 8px;
+  }
+}

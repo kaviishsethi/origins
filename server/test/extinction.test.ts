@@ -1,0 +1,305 @@
+// Offline tests for the Extinction Lab and the Weekly Field Dispatch. No API key, no network: every pool
+// and category here is synthetic, so the survival rules, CSV and dispatch wording are tested, not CoinGecko.
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  assembleLab,
+  buildDexReport,
+  CSV_HEADER,
+  csvField,
+  DEXES,
+  evaluateCohort,
+  formatSurvivalCsv,
+  historyPointFor,
+  isAliveToday,
+  marginOfErrorPct,
+  mondayOf,
+  pickCohort,
+  rankDexes,
+  readHistory,
+  recordWeeklySnapshot,
+  toMeasuredPool,
+  upsertWeeklyHistory,
+} from '../src/extinction.ts';
+import type { MeasuredPool, RawLabPool } from '../src/extinction.ts';
+import { ATTRIBUTION, buildFieldDispatch, buildSectorPulse } from '../src/dispatch.ts';
+import type { DetectedEra, DexId, ExtinctionHistoryPoint, ExtinctionLabData, WorldData } from '../../shared/types.ts';
+
+const NOW = Date.parse('2026-12-02T12:00:00Z'); // a Wednesday
+
+let seq = 0;
+/** A pool that traded `volume` on each of `activeDays` (days since launch), with today's live numbers. */
+function pool(activeDays: number[], today: { reserve: number; vol24h: number }, volume = 500): MeasuredPool {
+  seq++;
+  return {
+    address: `Pool${seq}`,
+    name: `TOK${seq} / SOL`,
+    baseSymbol: `TOK${seq}`,
+    createdAt: new Date(NOW - (35 + (seq % 5)) * 86_400_000).toISOString(),
+    reserveUsd: today.reserve,
+    volume24hUsd: today.vol24h,
+    priceUsd: 0.001,
+    volumeByDay: new Map(activeDays.map((d) => [d, volume])),
+  };
+}
+
+const DEAD = { reserve: 50, vol24h: 0 };
+const ALIVE = { reserve: 5_000, vol24h: 2_000 };
+
+function cohortOf(spec: { day30: number; today: number; day1Only: number; never: number }): MeasuredPool[] {
+  return [
+    ...Array.from({ length: spec.today }, () => pool([0, 1, 7, 30, 34], ALIVE)),
+    ...Array.from({ length: spec.day30 - spec.today }, () => pool([0, 1, 7, 30], DEAD)),
+    ...Array.from({ length: spec.day1Only }, () => pool([0, 1], DEAD)),
+    ...Array.from({ length: spec.never }, () => pool([0], DEAD, 50)),
+  ];
+}
+
+test('cohort survival: the same pools are measured at day 1, 7, 30 and today', () => {
+  const pools = cohortOf({ day30: 6, today: 3, day1Only: 4, never: 10 }); // n = 20
+  const [d1, d7, d30, today] = evaluateCohort(pools);
+  assert.deepEqual(
+    [d1, d7, d30, today].map((c) => [c.ageLabel, c.sampledPools, c.alivePools, c.fossilPools]),
+    [
+      ['Day 1', 20, 10, 10],
+      ['Day 7', 20, 6, 14],
+      ['Day 30', 20, 6, 14],
+      ['Today', 20, 3, 17],
+    ],
+  );
+  assert.equal(d1.survivalRatePct, 50);
+  assert.equal(d30.survivalRatePct, 30);
+  assert.equal(today.survivalRatePct, 15);
+  assert.equal(today.medianLiquidityUsd, 5_000);
+});
+
+test('day N counts a pool active on day N or any later day', () => {
+  const late = pool([0, 12], DEAD); // quiet on day 7 itself, but traded after it
+  const [d1, d7, d30] = evaluateCohort([late]);
+  assert.equal(d1.alivePools, 1);
+  assert.equal(d7.alivePools, 1);
+  assert.equal(d30.alivePools, 0);
+});
+
+test('95% margin of error is 1.96·√(p(1−p)/n), in points', () => {
+  assert.equal(marginOfErrorPct(0.5, 60), Math.round(1.96 * Math.sqrt(0.25 / 60) * 1000) / 10);
+  assert.equal(marginOfErrorPct(0.5, 60), 12.7);
+  assert.equal(marginOfErrorPct(0.1, 100), 5.9);
+  assert.equal(marginOfErrorPct(0, 60), 0);
+  assert.equal(marginOfErrorPct(0.3, 0), 0);
+  const [, , d30] = evaluateCohort(cohortOf({ day30: 6, today: 3, day1Only: 4, never: 10 }));
+  assert.equal(d30.marginOfErrorPct, marginOfErrorPct(0.3, 20));
+});
+
+test('locked-liquidity zombies with under $100 of 24 h volume are dead today', () => {
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 250_000, vol24h: 0 })), false);
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 250_000, vol24h: 99.99 })), false);
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 999, vol24h: 50_000 })), false);
+  assert.equal(isAliveToday(pool([0, 34], { reserve: 1_000, vol24h: 100 })), true);
+});
+
+test('dex report: alive examples by 24 h volume, fossils newest first, at most 5 each', () => {
+  const pools = [
+    ...[300, 9_000, 1_200, 400, 700, 5_000].map((v) => pool([0, 30], { reserve: 2_000, vol24h: v })),
+    ...Array.from({ length: 7 }, () => pool([0], DEAD)),
+  ];
+  const report = buildDexReport(DEXES[0], pools);
+  assert.equal(report.sampleSize, 13);
+  assert.deepEqual(report.aliveExamples.map((p) => p.volume24hUsd), [9_000, 5_000, 1_200, 700, 400]);
+  assert.equal(report.fossilExamples.length, 5);
+  const created = report.fossilExamples.map((p) => Date.parse(p.createdAt));
+  assert.deepEqual(created, [...created].sort((a, b) => b - a));
+  assert.ok(report.fossilExamples.every((p) => !p.aliveToday));
+  assert.equal(report.habitatLabel, 'Hatchery');
+});
+
+test('cohort picking round-robins slices, dedupes addresses and caps at the target', () => {
+  const raw = (a: string): RawLabPool => ({ attributes: { address: a } });
+  const full = (p: string): RawLabPool[] => Array.from({ length: 20 }, (_, i) => raw(`${p}${i}`));
+  assert.equal(pickCohort([full('a'), full('b'), full('c'), full('d')]).length, 60);
+  // A thin slice is topped up from the others, and duplicates across slices count once.
+  const picked = pickCohort([full('a'), [raw('a0'), raw('x')], [], full('d')], 60);
+  const addresses = picked.map((p) => p.attributes?.address);
+  assert.equal(new Set(addresses).size, addresses.length);
+  assert.equal(picked.length, 41); // 20 + 1 new ('x') + 20
+  assert.equal(pickCohort([[raw('a')], []]).length, 1);
+});
+
+test('OHLCV candles fold into days since launch', () => {
+  const created = Date.parse('2026-10-25T18:00:00Z');
+  const day = (iso: string): number => Date.parse(iso) / 1000;
+  const p = toMeasuredPool(
+    { attributes: { address: 'A', name: 'WIF / SOL', pool_created_at: '2026-10-25T18:00:00Z', reserve_in_usd: '1234.5', volume_usd: { h24: '99' } } },
+    [
+      [day('2026-10-24T00:00:00Z'), 1_000], // before launch: ignored
+      [day('2026-10-25T00:00:00Z'), 300],
+      [day('2026-11-24T00:00:00Z'), 150],
+    ],
+  );
+  assert.ok(p);
+  assert.equal(p.baseSymbol, 'WIF');
+  assert.deepEqual([...p.volumeByDay], [[0, 300], [30, 150]]);
+  assert.equal(p.createdAt, new Date(created).toISOString());
+  assert.equal(isAliveToday(p), false); // $99 in 24 h is a zombie
+});
+
+function labFixture(history: ExtinctionHistoryPoint[] = []): ExtinctionLabData {
+  const specs: Record<DexId, { day30: number; today: number; day1Only: number; never: number }> = {
+    'pump-fun': { day30: 2, today: 1, day1Only: 8, never: 50 },
+    pumpswap: { day30: 12, today: 9, day1Only: 20, never: 28 },
+    raydium: { day30: 15, today: 10, day1Only: 15, never: 30 },
+    meteora: { day30: 20, today: 12, day1Only: 10, never: 30 },
+    orca: { day30: 27, today: 18, day1Only: 10, never: 23 },
+  };
+  const reports = DEXES.map((meta) => buildDexReport(meta, cohortOf(specs[meta.id])));
+  return assembleLab(reports, NOW, history);
+}
+
+test('lab ranks by day-30 survival and states both ends with margins', () => {
+  const lab = labFixture();
+  assert.equal(lab.highestSurvivalDex, 'orca');
+  assert.equal(lab.lowestSurvivalDex, 'pump-fun');
+  assert.equal(lab.totalSampledPools, 300);
+  assert.equal(lab.cohortLaunchedFrom, '2026-10-18');
+  assert.equal(lab.cohortLaunchedTo, '2026-11-01');
+  assert.match(lab.headlineFinding, /Orca's Deep Lagoon kept 45% trading to day 30 \(±12\.6 pts, n=60\) and 30% alive today/);
+  assert.match(lab.headlineFinding, /Pump\.fun's Hatchery kept 3% \(±4\.5 pts, n=60\) and 2% alive today\.$/);
+  // Unmeasured DEXes never win or lose the ranking.
+  const empty = buildDexReport(DEXES[2], []);
+  assert.deepEqual(rankDexes([empty, ...lab.dexes]).map((r) => r.dexId), ['orca', 'meteora', 'raydium', 'pumpswap', 'pump-fun']);
+});
+
+test('lab flags a ranking whose gap is inside the 95% margins', () => {
+  const close = DEXES.slice(0, 2).map((meta, i) => buildDexReport(meta, cohortOf({ day30: 10 + i, today: 5, day1Only: 0, never: 30 })));
+  assert.match(assembleLab(close, NOW, []).headlineFinding, /ranking is provisional/);
+});
+
+test('CSV export is RFC 4180: header, CRLF rows, quoting and escaping', () => {
+  const lab = labFixture();
+  const csv = formatSurvivalCsv(lab);
+  assert.ok(csv.endsWith('\r\n'));
+  const rows = csv.trimEnd().split('\r\n');
+  assert.equal(rows[0], CSV_HEADER.join(','));
+  assert.equal(rows[0], 'dex_id,dex_name,cohort_from,cohort_to,sample_size,checkpoint,alive_pools,fossil_pools,survival_rate_pct,margin_of_error_95_pct,median_liquidity_usd,median_volume_24h_usd,generated_at');
+  assert.equal(rows.length, 1 + 5 * 4);
+  assert.equal(rows[3], 'pump-fun,Pump.fun,2026-10-18,2026-11-01,60,Day 30,2,58,3.3,4.5,2525,0,2026-12-02T12:00:00.000Z');
+  assert.equal(csvField('plain'), 'plain');
+  assert.equal(csvField('a,b'), '"a,b"');
+  assert.equal(csvField('say "hi"'), '"say ""hi"""');
+  assert.equal(csvField('two\nlines'), '"two\nlines"');
+  const weird = { ...lab, dexes: [{ ...lab.dexes[0], name: 'Pump, "fun"' }] };
+  assert.match(formatSurvivalCsv(weird).split('\r\n')[1], /^pump-fun,"Pump, ""fun""",2026/);
+});
+
+test('weekly history: keyed by UTC Monday, updated in place, capped at 52 weeks', () => {
+  assert.equal(mondayOf(NOW), '2026-11-30');
+  assert.equal(mondayOf(Date.parse('2026-11-30T00:00:00Z')), '2026-11-30');
+  assert.equal(mondayOf(Date.parse('2026-12-06T23:59:59Z')), '2026-11-30');
+  assert.equal(mondayOf(Date.parse('2026-12-07T00:00:00Z')), '2026-12-07');
+
+  const dir = mkdtempSync(join(tmpdir(), 'origins-history-'));
+  try {
+    const path = join(dir, 'nested', 'extinction-history.json');
+    assert.deepEqual(readHistory(path), []);
+    const lab = labFixture();
+    const first = recordWeeklySnapshot(historyPointFor(lab.dexes, NOW), path);
+    assert.equal(first.length, 1);
+    // A second run the same week replaces that week's entry rather than appending.
+    const later = historyPointFor(lab.dexes.slice(0, 2), NOW + 2 * 86_400_000);
+    const second = recordWeeklySnapshot(later, path);
+    assert.equal(second.length, 1);
+    assert.deepEqual(Object.keys(second[0].ratesByDex), ['pump-fun', 'pumpswap']);
+    assert.deepEqual(readHistory(path), second);
+    // Next week appends.
+    const third = recordWeeklySnapshot(historyPointFor(lab.dexes, NOW + 7 * 86_400_000), path);
+    assert.deepEqual(third.map((h) => h.weekOf), ['2026-11-30', '2026-12-07']);
+    // A corrupt file restarts the series instead of throwing.
+    writeFileSync(path, '{not json');
+    assert.deepEqual(readHistory(path), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  let history: ExtinctionHistoryPoint[] = [];
+  for (let w = 0; w < 60; w++) {
+    history = upsertWeeklyHistory(history, { weekOf: mondayOf(NOW + w * 7 * 86_400_000), capturedAt: '', ratesByDex: {} });
+  }
+  assert.equal(history.length, 52);
+  assert.equal(history[0].weekOf, mondayOf(NOW + 8 * 7 * 86_400_000));
+});
+
+function worldFixture(): WorldData {
+  const era = {
+    id: 'ice-age',
+    earthEra: 'Ice age',
+    regime: 'Long winter',
+    startDate: '2026-02-01',
+    triggerReason: 'SOL closed 52% below its cycle high for 90+ days.',
+  } as unknown as DetectedEra;
+  return { eras: [era], livePrice: { usd: 142.5, change24hPct: -2.345 } } as unknown as WorldData;
+}
+
+const CATEGORIES = [
+  { id: 'solana-meme-coins', name: 'Solana Meme', market_cap: 2e9, market_cap_change_24h: 4.21, volume_24h: 7e8 },
+  { id: 'decentralized-finance-defi', name: 'DeFi', market_cap: 5e10, market_cap_change_24h: -1.2, volume_24h: 3e9 },
+  { id: 'ai-agents', name: 'AI Agents', market_cap: 3e9, market_cap_change_24h: -6.04, volume_24h: 2e8 },
+  { id: 'depin', name: 'DePIN', market_cap: 5e9, market_cap_change_24h: 0.4, volume_24h: 3e8 },
+  { id: 'liquid-staking', name: 'Liquid Staking', market_cap: null, market_cap_change_24h: null, volume_24h: null },
+  { id: 'bitcoin-ecosystem', name: 'Not tracked', market_cap: 1e12, market_cap_change_24h: 99, volume_24h: 1 },
+];
+
+test('sector pulse keeps only tracked categories with a market cap, with shares of the tracked total', () => {
+  const pulse = buildSectorPulse(CATEGORIES);
+  assert.deepEqual(pulse.map((s) => s.id), ['solana-meme-coins', 'decentralized-finance-defi', 'ai-agents', 'depin']);
+  assert.equal(pulse[0].shareOfTrackedPct, 3.3); // 2 / 60
+  assert.equal(pulse[1].shareOfTrackedPct, 83.3);
+  assert.equal(pulse[2].change24hPct, -6);
+  assert.equal(pulse[0].habitatName, 'Tide Pools');
+});
+
+test('field dispatch is deterministic and only restates computed numbers', () => {
+  const sectors = buildSectorPulse(CATEGORIES);
+  const lab = labFixture();
+  const a = buildFieldDispatch(worldFixture(), lab, sectors, NOW);
+  const b = buildFieldDispatch(worldFixture(), lab, sectors, NOW);
+  assert.deepEqual(a, b);
+  assert.equal(a.weekLabel, 'Week of 2026-11-30');
+  assert.equal(a.currentEraId, 'ice-age');
+  assert.equal(a.solChange24hPct, -2.3);
+  assert.equal(a.headline, '45% of Orca launches still trade at day 30; Pump.fun: 3%');
+  assert.equal(a.bullets.length, 4);
+  assert.match(a.bullets[0], /^Chapter: Solana is in the Ice age chapter \(Long winter\) since 2026-02-01\. SOL closed 52%/);
+  assert.match(a.bullets[1], /Orca's Deep Lagoon kept 45% of 60 pools trading to day 30 \(±12\.6 pts\)/);
+  assert.match(a.bullets[2], /^Sectors: AI Agents moved −6\.0% in 24 h to \$3\.0B market cap/);
+  assert.match(a.bullets[3], /^Baseline: this is the lab's first weekly snapshot \(300 pools across 5 venues\)/);
+  assert.match(a.summaryParagraph, /^SOL trades at \$142\.50 \(−2\.3% in 24 h\) in the Ice age chapter/);
+});
+
+test('field dispatch reports week-over-week deltas against the latest earlier week', () => {
+  const prior: ExtinctionHistoryPoint = {
+    weekOf: '2026-11-23',
+    capturedAt: '2026-11-24T00:00:00Z',
+    ratesByDex: { orca: { day7Pct: 50, day30Pct: 40, todayPct: 25, sampleSize: 60 }, 'pump-fun': { day7Pct: 5, day30Pct: 5, todayPct: 1, sampleSize: 60 } },
+  };
+  const thisWeek: ExtinctionHistoryPoint = { weekOf: '2026-11-30', capturedAt: '', ratesByDex: {} };
+  const d = buildFieldDispatch(worldFixture(), labFixture([prior, thisWeek]), [], NOW);
+  assert.equal(d.bullets[3], 'Week over week (vs. 2026-11-23), day-30 survival in pts: Orca +5.0, Pump.fun −1.7.');
+  assert.equal(d.bullets[2], 'Sectors: category data unavailable.');
+});
+
+test('X thread: four posts within 280 characters, ending with CoinGecko attribution', () => {
+  const d = buildFieldDispatch(worldFixture(), labFixture(), buildSectorPulse(CATEGORIES), NOW);
+  assert.equal(d.xThread.length, 4);
+  for (const post of d.xThread) assert.ok(post.length <= 280, `${post.length}: ${post}`);
+  assert.ok(d.xThread[3].endsWith(ATTRIBUTION));
+  assert.equal(ATTRIBUTION, 'Data provided by CoinGecko (coingecko.com/en/api)');
+  assert.match(d.xThread[2], /Orca 45% \(±12\.6, n=60\)\nMeteora 33%/);
+  // Even an absurdly long era reason stays inside the limit.
+  const world = worldFixture();
+  world.eras[0].triggerReason = 'word '.repeat(200);
+  assert.ok(buildFieldDispatch(world, labFixture(), [], NOW).xThread.every((p) => p.length <= 280));
+});
