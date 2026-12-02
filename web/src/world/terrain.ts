@@ -150,6 +150,17 @@ export const SAFE = {
 /** The 5 strata offsets (lip, surface, band, band, deep), in gecko units × scene scale. */
 export const STRATA_OFFSETS = [0, 11, 62, 140, 250] as const;
 
+/**
+ * Subterranean bedrock below the deep stratum: flat ribbons that follow the surface's curve, each a
+ * shade further toward ink (`ink` = mix toward INK), so a high-ground frame's lower half reads as
+ * layered rock instead of one flat fill. Offsets in gecko units × scene scale.
+ */
+export const DEEP_STRATA = [
+  { dy: 360, ink: 0.1 },
+  { dy: 480, ink: 0.18 },
+  { dy: 630, ink: 0.26 },
+] as const;
+
 /** Where the gecko stands across the frame by default (fraction of W). */
 export const FOCUS_FRAC = { desktop: 0.6, portrait: 0.55 } as const;
 

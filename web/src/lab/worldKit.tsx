@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
+import { delay, type Tower } from './BiomeBackdrop.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -226,6 +227,7 @@ export function WalkingGecko({
       {puffs.map((p) => (
         <circle key={p.id} className="lab-dust" cx={f1(p.x)} cy={f1(p.y - 4)} r={f1(9 * scale)} />
       ))}
+      <ellipse className="lab-walker-shadow" cx={f1(at.x - frame.facing * 8 * scale)} cy={f1(at.y + 3 * scale)} rx={f1(62 * scale)} ry={f1(7 * scale)} />
       <RiggedGecko
         x={at.x}
         y={at.y}
@@ -315,5 +317,58 @@ export function LabDrawer({ title, onClose, children }: { title: string; onClose
         <div className="lab-drawer-body">{children}</div>
       </div>
     </div>
+  );
+}
+
+// --- City towers with grouped window flicker ---------------------------------------------------
+
+/** How many shared twinkle phases the lit windows are bucketed into (one animated layer each). */
+const FLICKER_LAYERS = 5;
+
+/**
+ * BiomeBackdrop's First Cities tower row, drawn so the twinkle costs FLICKER_LAYERS animated elements
+ * instead of one per window: every tower body first, then the steady windows, then the twinkling ones
+ * bucketed by phase into layers that each animate opacity once. A window a later (nearer) tower would
+ * cover is dropped, so pulling windows above the bodies never shows one through a neighbour.
+ * Windows keep `.lab-fc-window` inside `.lab-fc-windows`, so the day sky still dims them as one.
+ */
+export function GroupedTowerRow({ towers, baseY, sc, fill = '#2a3a9a', cap = '#3a4cb4' }: { towers: Tower[]; baseY: number; sc: number; fill?: string; cap?: string }) {
+  const ww = 5 * sc;
+  const wh = 8 * sc;
+  const steady: Array<{ x: number; y: number }> = [];
+  const layers: Array<Array<{ x: number; y: number }>> = Array.from({ length: FLICKER_LAYERS }, () => []);
+  towers.forEach((t, i) => {
+    for (const w of t.windows) {
+      const hidden = towers.slice(i + 1).some((o) => w.x + ww > o.x && w.x < o.x + o.w && w.y + wh > baseY - o.h);
+      if (hidden) continue;
+      if (w.phase === null) steady.push(w);
+      else layers[Math.min(FLICKER_LAYERS - 1, Math.floor((w.phase / 9) * FLICKER_LAYERS))].push(w);
+    }
+  });
+  const win = (w: { x: number; y: number }, j: number) => <rect key={j} className="lab-fc-window" x={f1(w.x)} y={f1(w.y)} width={ww} height={wh} rx={1.5 * sc} fill="#ffd98a" />;
+  return (
+    <g>
+      {towers.map((t, i) => {
+        const top = baseY - t.h;
+        return (
+          <g key={i}>
+            {t.cap === 'spire' && <path d={`M${f1(t.x + t.w / 2 - 3 * sc)},${f1(top)} L${f1(t.x + t.w / 2)},${f1(top - 46 * sc)} L${f1(t.x + t.w / 2 + 3 * sc)},${f1(top)}Z`} fill={cap} />}
+            {t.cap === 'dome' && <circle cx={t.x + t.w / 2} cy={top} r={t.w * 0.42} fill={cap} />}
+            <rect x={t.x} y={top} width={t.w} height={t.h + 400 * sc} rx={7 * sc} fill={fill} />
+            <rect x={t.x} y={top} width={t.w * 0.28} height={t.h + 400 * sc} rx={7 * sc} fill="#fff" opacity=".06" />
+          </g>
+        );
+      })}
+      <g className="lab-fc-windows">
+        {steady.map(win)}
+        {layers.map((ws, l) =>
+          ws.length ? (
+            <g key={l} className="lab-bd-window" style={delay((l + 0.5) * (9 / FLICKER_LAYERS))}>
+              {ws.map(win)}
+            </g>
+          ) : null,
+        )}
+      </g>
+    </g>
   );
 }

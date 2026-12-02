@@ -17,7 +17,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type R
 import { ART, ArtSharedDefs, ArtSprite, type CreatureKey, type FloraKey } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, RiggedGecko, type ParticleMode } from '../anim/index.ts';
 import { HatchShells } from '../anim/RiggedGecko.tsx';
-import { INK, PALETTES, lerpPalette, type EraPalette } from './palettes.ts';
+import { INK, PALETTES, lerpHex, lerpPalette, type EraPalette } from './palettes.ts';
 import {
   DEF_HOT,
   DEF_LAVA_MOON,
@@ -43,6 +43,7 @@ import {
 import {
   BANDS,
   DAY_MS,
+  DEEP_STRATA,
   PARALLAX,
   STRATA_OFFSETS,
   buildViewport,
@@ -124,6 +125,10 @@ export interface WorldSceneProps {
   horizonShift?: number;
   /** The story card / hero copy: no creature or $TICKER pill is drawn underneath them. */
   hudObstacles?: HudObstacle[];
+  /** HUD chrome along the top edge (corner HUD, header pills): the meteor never enters behind them. */
+  skyObstacles?: HudObstacle[];
+  /** Draw the one ATH flag when the walk reaches it (default true; Wallet shows it only on its summit stop). */
+  showAthFlag?: boolean;
   activeEraId?: EraId;
   geckoPose?: 'walk' | 'hatch' | 'cheer' | 'startled' | 'none';
   geckoScale?: number;
@@ -187,6 +192,12 @@ const PILL_INSET_PX = { desktop: 68, portrait: 24 } as const;
 const FORE_EDGE = 0.22;
 /** The summit crane: the ground eases down this far (scene px × sc) so the camera rises. */
 const SUMMIT_CRANE_PX = 95;
+/** The smallest on-screen (CSS px) size of any in-scene label: $TICKER pills and the price ruler. */
+const MIN_TYPE_PX = 11.5;
+/** The meteor's entry glint sits at least this far (CSS px) inside the visible top / right edge. */
+const METEOR_ENTRY_INSET_PX = 28;
+/** The ideal approach angle (deg, motion direction): from the upper right, Kurzgesagt-steep. */
+const METEOR_ANGLE = 122;
 /** Resting hatch shells fade out over this many days of camera travel away from the hatch. */
 const SHELL_FADE_DAYS = 26;
 
@@ -335,6 +346,8 @@ export function WorldScene(props: WorldSceneProps) {
     focusFrac,
     horizonShift,
     hudObstacles,
+    skyObstacles,
+    showAthFlag = true,
     activeEraId,
     geckoPose = 'walk',
     geckoScale,
@@ -409,6 +422,8 @@ export function WorldScene(props: WorldSceneProps) {
     return { x: x0, y: y0, w: sceneX(o.x + o.w + pad) - x0, h: sceneY(o.y + o.h + pad) - y0 };
   });
   const hitsHud = (r: PillRect) => obstacles.some((o) => overlaps(r, o, 0));
+  /** Scene px for a type size that renders at least MIN_TYPE_PX CSS px on this screen. */
+  const typeAtLeast = (scenePx: number) => Math.max(scenePx, MIN_TYPE_PX / fit);
   // Fixed reference scale for the slow sky layers, so camera zoom never slides the clouds.
   const refPxPerDay = W / 300;
   const camDays = focusTs / DAY_MS;
@@ -654,6 +669,8 @@ export function WorldScene(props: WorldSceneProps) {
   }
 
   // ---- the ground's world-pinned decor ----------------------------------------------------------
+  const deepBase = palette.ground[4];
+  const deepFills = useMemo(() => DEEP_STRATA.map((b) => lerpHex(deepBase, INK, b.ink)), [deepBase]);
   const pebbles: ReactNode[] = [];
   for (const i of visibleCells(vp, 1, 7, 40)) {
     if (cellHash(i, 0x51) < 0.45) continue;
@@ -706,7 +723,7 @@ export function WorldScene(props: WorldSceneProps) {
   // Species come strictly from the active chapter's palette (never from a tile's own date), so no
   // reef grows in the Hadean and no Mammal-age tree stands in the First Cities. They are framing
   // silhouettes: only in the outer 22% of the visible frame (free to crop off the edge), shaded
-  // toward ink, fading out as they drift toward the centre, so none ever stands under the gecko.
+  // toward ink, sinking out of frame as they drift toward the centre, so none ever stands under the gecko.
   const floraKeys = paletteOverride?.flora ?? (activeEra ? PALETTES[activeEra.id].flora : palette.flora);
   const flora: ReactNode[] = [];
   if (floraKeys.length > 0) {
@@ -721,11 +738,14 @@ export function WorldScene(props: WorldSceneProps) {
       const s = Math.max(0.6, Math.min(2.2, target / assetHeight(key)));
       const visW = vis.r - vis.l;
       const inward = Math.min(x - (vis.l + FORE_EDGE * visW), vis.r - FORE_EDGE * visW - x); // > 0: inside the middle 56%
-      const fade = inward <= 0 ? 1 : 1 - inward / (0.06 * visW);
-      if (fade <= 0) continue;
+      // Drifting toward the centre, a prop sinks below the frame's bottom edge at full opacity (never a
+      // see-through ghost), and is gone by the time it is 6% inside the outer band.
+      const sinkT = inward <= 0 ? 0 : inward / (0.06 * visW);
+      if (sinkT >= 1) continue;
+      const sink = easeIn(sinkT) * (assetHeight(key) * s + 12 * sc);
       const sway = 4.5 + 2.5 * cellHash(i, 0x74);
       flora.push(
-        <g key={i} transform={`translate(${f1(x)} ${H + 6})`} opacity={fade < 1 ? fade.toFixed(2) : undefined}>
+        <g key={i} transform={`translate(${f1(x)} ${f1(H + 6 + sink)})`}>
           <g
             className={reducedMotion ? undefined : 'ws-sway-flora'}
             style={reducedMotion ? undefined : { animationDuration: `${sway.toFixed(2)}s`, animationDelay: `${(-cellHash(i, 0x75) * sway).toFixed(2)}s` }}
@@ -741,8 +761,13 @@ export function WorldScene(props: WorldSceneProps) {
   // Hard obstacles: the gecko, the ATH flag and the HUD copy. A swimmer under the copy sinks until it
   // clears it; anything still buried fades out (and loses its pill) instead of hiding under a card.
   const inEra = (eraId?: EraId) => !oneEraPerFrame || !eraId || !activeEra || eraId === activeEra.id;
-  const impactX = impactP >= 0 ? xAtTs(effect!.ts + (IMPACT_LEAD_PX * sc) / vp.pxPerMs) : null;
-  const flagTs = athTs !== null && eraMoments.some((m) => m.ts === athTs) && (effect?.kind === 'summit' && effect.ts === athTs ? summitP >= 0.25 : focusTs >= athTs) ? athTs : null;
+  // The meteor lands ahead of the gecko on the ground, never on its head, and inside the visible frame
+  // (a phone crops its sides). Held in world time (days at the current zoom), so a cooled crater stays
+  // put when the walk comes back.
+  const impactLeadPx = Math.max(Math.min(IMPACT_LEAD_PX * sc, vis.r - 60 * sc - vp.focusX), (GECKO_BOUNDS.right * gScale) + 70 * sc);
+  const impactLeadMs = impactLeadPx / vp.pxPerMs;
+  const impactX = impactP >= 0 ? xAtTs(effect!.ts + impactLeadMs) : null;
+  const flagTs = showAthFlag && athTs !== null && eraMoments.some((m) => m.ts === athTs) && (effect?.kind === 'summit' && effect.ts === athTs ? summitP >= 0.25 : focusTs >= athTs) ? athTs : null;
   const groundCast: ReactNode[] = [];
   const midCast: ReactNode[] = [];
   const tickerPills: Array<{ id: string; text: string; x: number; top: number; bottom: number; ground: boolean }> = [];
@@ -818,10 +843,6 @@ export function WorldScene(props: WorldSceneProps) {
 
   // ---- set pieces ---------------------------------------------------------------------------------
 
-  // The meteor lands ahead of the gecko on the ground, never on its head. Held in world time (days at
-  // the current zoom), so a cooled crater stays put when the walk comes back.
-  const impactLeadMs = (IMPACT_LEAD_PX * sc) / vp.pxPerMs;
-
   // Craters stay (cooled) once an impact has landed; the ATH flag stays once planted. This chapter only.
   const craters: ReactNode[] = [];
   const flags: ReactNode[] = [];
@@ -856,6 +877,47 @@ export function WorldScene(props: WorldSceneProps) {
 
   // Impact: meteor streak from the upper right → blinding white-orange flash → shockwave ring, dust
   // and camera shake → a smoldering crater (the shake is the one-shot above).
+  //
+  // Where the streak breaks into the sky: a point 28px inside the visible top or right edge whose
+  // approach is closest to the ideal 122°, never inside (or with its upper streak behind) the HUD chrome.
+  const sky: PillRect[] = (skyObstacles ?? []).map((o) => {
+    const pad = 18;
+    const x0 = sceneX(o.x - pad);
+    const y0 = sceneY(o.y - pad);
+    return { x: x0, y: y0, w: sceneX(o.x + o.w + pad) - x0, h: sceneY(o.y + o.h + pad) - y0 };
+  });
+  const inSky = (x: number, y: number) => sky.some((o) => x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h);
+  const meteorEntry = (ix: number, iy: number): { ex: number; ey: number; ang: number } => {
+    const inset = METEOR_ENTRY_INSET_PX / fit;
+    const top = vis.t + inset;
+    const right = vis.r - inset;
+    const cands: Array<[number, number]> = [];
+    for (let k = 0; k <= 24; k++) cands.push([vis.l + inset + (right - vis.l - inset) * (k / 24), top]);
+    for (let k = 1; k <= 12; k++) cands.push([right, top + (iy - 260 * sc - top) * (k / 12)]);
+    let best: { ex: number; ey: number; ang: number } | null = null;
+    let bestErr = Infinity;
+    for (const [ex, ey] of cands) {
+      const dx = ix - ex;
+      const dy = iy - ey;
+      if (dy < 260 * sc) continue;
+      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (ang < 60 || ang > 150) continue;
+      // The entry and the upper third of the path stay in open sky; a trail that would run on up
+      // behind the HUD off-frame is a last resort.
+      if ([0, 0.12, 0.24, 0.36].some((t) => inSky(ex + dx * t, ey + dy * t))) continue;
+      const len = Math.hypot(dx, dy);
+      const trailHidden = [60, 130, 220].some((d) => inSky(ex - (dx / len) * d * sc, ey - (dy / len) * d * sc));
+      const err = Math.abs(ang - METEOR_ANGLE) + (trailHidden ? 1000 : 0);
+      if (err < bestErr) {
+        bestErr = err;
+        best = { ex, ey, ang };
+      }
+    }
+    if (best) return best;
+    const rad = (METEOR_ANGLE * Math.PI) / 180;
+    const D = Math.max(0, (iy - top) / Math.sin(rad));
+    return { ex: ix - Math.cos(rad) * D, ey: top, ang: METEOR_ANGLE };
+  };
   let meteorEl: ReactNode = null;
   let flashEl: ReactNode = null;
   let shockEl: ReactNode = null;
@@ -864,27 +926,22 @@ export function WorldScene(props: WorldSceneProps) {
     const ix = xAtTs(its);
     const iy = yAtTs(its);
     if (impactP < IMPACT.streakEnd + 0.02) {
-      // The head enters at the visible frame's edge on the first frame (no empty sky), on the
-      // 122° approach line: from the top edge, or the right edge where a phone crops it first.
-      const D0 = Math.max(0, Math.min((iy - vis.t + 80 * sc) / 0.85, (vis.r - ix + 80 * sc) / 0.53));
+      const { ex, ey, ang } = meteorEntry(ix, iy);
       const e = easeIn(seg(impactP, 0, IMPACT.streakEnd));
-      const D = D0 * (1 - e);
-      const hx = ix + 0.53 * D;
-      const hy = iy - 0.85 * D;
-      // A crisp 150ms glint where it breaks into the sky.
+      const hx = ix + (ex - ix) * (1 - e);
+      const hy = iy + (ey - iy) * (1 - e);
+      // A crisp 150ms glint where it breaks into the sky, inside the visible frame.
       const glint = impactP < IMPACT_GLINT ? Math.sin(Math.PI * (impactP / IMPACT_GLINT)) : 0;
-      const gxEntry = ix + 0.53 * D0 * 0.94;
-      const gyEntry = iy - 0.85 * D0 * 0.94;
       meteorEl = (
         <g pointerEvents="none">
           {glint > 0 && (
-            <g transform={`translate(${f1(gxEntry)} ${f1(gyEntry)}) scale(${(sc * (0.6 + 0.8 * glint)).toFixed(3)})`} opacity={glint.toFixed(3)}>
+            <g transform={`translate(${f1(ex)} ${f1(ey)}) scale(${(sc * (0.6 + 0.8 * glint)).toFixed(3)})`} opacity={glint.toFixed(3)}>
               <circle r={70} fill="url(#origins-hot)" />
               <path d="M0,-58 L7,-7 L58,0 L7,7 L0,58 L-7,7 L-58,0 L-7,-7Z" fill="#fff6c8" />
             </g>
           )}
           <circle cx={hx} cy={hy} r={(70 + 120 * e) * sc} fill="url(#origins-hot)" opacity={0.35 + 0.5 * e} />
-          <Raw html={meteor(hx, hy, (420 + 300 * e) * sc, 122, (18 + 16 * e) * sc)} />
+          <Raw html={meteor(hx, hy, (420 + 300 * e) * sc, ang, (18 + 16 * e) * sc)} />
         </g>
       );
     }
@@ -975,9 +1032,9 @@ export function WorldScene(props: WorldSceneProps) {
     const y = vp.yForPrice(p);
     if (y < yTop - 30 || y > yBot + 10) continue;
     const label = `$${p}`;
-    const fs = 12 * sc;
-    const ph = 20 * sc;
-    const pw = pillWidth(label, fs, 8 * sc);
+    const fs = typeAtLeast(12 * sc);
+    const ph = fs * (20 / 12);
+    const pw = pillWidth(label, fs, fs * (8 / 12));
     // Inside the visible frame (a phone's cropped sides, the push-in), never clipped at the edge.
     const px = safeR - pw;
     priceRuler.push(
@@ -1005,14 +1062,14 @@ export function WorldScene(props: WorldSceneProps) {
   const rulerOpacity = (0.55 + 0.45 * clamp01(Math.abs(scrollVelocity) / 900)).toFixed(2);
 
   // ---- $TICKER pills: never on the gecko, never on another pill, never under the HUD copy --------
-  const pillFs = 14 * sc;
-  const pillH = 24 * sc;
+  const pillFs = typeAtLeast(14 * sc);
+  const pillH = pillFs * (24 / 14);
   const pillGap = 8 * sc;
   const pillTop = Math.max(vis.t + 8 * sc, desktop ? 84 * sc : H * 0.46);
   const pillBottom = Math.min(vis.b, H) - 8 * sc;
   const placedPills: Array<PillRect & { id: string; text: string; ground: boolean }> = [];
   for (const t of tickerPills) {
-    const pw = pillWidth(t.text, pillFs, 10 * sc);
+    const pw = pillWidth(t.text, pillFs, pillFs * (10 / 14));
     const clampX = (x: number) => Math.max(safeL, Math.min(safeR - pw, x));
     const cx = clampX(t.x - pw / 2);
     const above = t.top - pillGap - pillH;
@@ -1214,6 +1271,10 @@ export function WorldScene(props: WorldSceneProps) {
             {/* the real ground: 5 strata from real log-scale prices */}
             {STRATA_OFFSETS.map((dy, i) => (
               <path key={i} d={ridgeAt(vp, dy * sc, H + 80)} fill={palette.ground[i]} />
+            ))}
+            {/* subterranean bedrock: flat ribbons a shade toward ink, following the surface's curve */}
+            {DEEP_STRATA.map((band, i) => (
+              <path key={`deep-${i}`} d={ridgeAt(vp, band.dy * sc, H + 80)} fill={deepFills[i]} />
             ))}
             {pebbles}
             {cracks}

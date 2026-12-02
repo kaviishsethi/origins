@@ -34,7 +34,9 @@ import type {
 
 const cache = new DiskCache();
 
-const WORLD_KEY = 'origins:world:v9';
+/** Bump on any chapter-copy change so stale wording never survives a deploy; Dispatch keys on it too. */
+export const WORLD_CACHE_VERSION = 'v10';
+const WORLD_KEY = `origins:world:${WORLD_CACHE_VERSION}`;
 const WORLD_TTL_MS = 30 * 60_000;
 
 const SOL_HISTORY_TTL_MS = 6 * 60 * 60_000;

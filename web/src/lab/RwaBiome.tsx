@@ -217,13 +217,30 @@ function DayNightSvg({ a, compact, onHover, VW }: { a: OffHoursAsset; compact: b
 
   const big = geo.big >= 0 ? pts[geo.big] : null;
   const hp = hover !== null ? pts[hover] : null;
-  const callout = (x: number, y: number, lines: string[], tone: 'gold' | 'ink') => {
-    const w = Math.max(...lines.map((l) => l.length)) * 6.4 + 18;
+  /**
+   * A label box for a point. 'above' (hover) sits over or under it; 'side' (the annotated spike) sits
+   * beside it, away from the chart's nearer edge, joined by a short leader tick, so the peak stays clear.
+   */
+  const callout = (x: number, y: number, lines: string[], tone: 'gold' | 'ink', place: 'above' | 'side' = 'above') => {
+    const w = Math.max(...lines.map((l) => l.length)) * 6.6 + 18;
     const h = lines.length * 15 + 10;
-    const bx = Math.max(padL + 2, Math.min(VW - padR - w - 2, x - w / 2));
-    const by = y - h - 12 < top ? y + 12 : y - h - 12;
+    const clampX = (v: number) => Math.max(padL + 2, Math.min(VW - padR - w - 2, v));
+    let bx: number;
+    let by: number;
+    let tick: [number, number, number, number] | null = null;
+    if (place === 'side') {
+      const left = x > (padL + VW - padR) / 2;
+      bx = clampX(left ? x - 18 - w : x + 18);
+      by = Math.max(top + 4, Math.min(bottom - h - 4, y - h / 2));
+      const edge = left ? bx + w : bx;
+      tick = [left ? x - 7 : x + 7, y, edge, Math.max(by + 6, Math.min(by + h - 6, y))];
+    } else {
+      bx = clampX(x - w / 2);
+      by = y - h - 12 < top ? y + 12 : y - h - 12;
+    }
     return (
       <g className={`lab-rwa-callout is-${tone}`} pointerEvents="none">
+        {tick && <line className="lab-rwa-callout-tick" x1={f1(tick[0])} y1={f1(tick[1])} x2={f1(tick[2])} y2={f1(tick[3])} />}
         <rect x={f1(bx)} y={f1(by)} width={f1(w)} height={h} rx={8} />
         {lines.map((l, i) => (
           <text key={i} x={f1(bx + 9)} y={f1(by + 17 + i * 15)}>
@@ -302,7 +319,7 @@ function DayNightSvg({ a, compact, onHover, VW }: { a: OffHoursAsset; compact: b
         <>
           <line x1={f1(X(big.ts))} x2={f1(X(big.ts))} y1={top} y2={bottom} className="lab-rwa-chart-mark" />
           <circle cx={f1(X(big.ts))} cy={f1(Y(big.price))} r={5.5} className="lab-rwa-chart-dot" />
-          {!compact && VW >= 360 && callout(X(big.ts), Y(big.price), [`Biggest off-hours hour ${fmtSignedPct(a.biggestOffHoursMovePct)}`, fmtHourUtc(a.biggestOffHoursMoveAt)], 'gold')}
+          {!compact && VW >= 360 && callout(X(big.ts), Y(big.price), [`Biggest off-hours hour ${fmtSignedPct(a.biggestOffHoursMovePct)}`, fmtHourUtc(a.biggestOffHoursMoveAt)], 'gold', 'side')}
         </>
       )}
       {hp && (

@@ -418,6 +418,7 @@ function WalkScene({
       frontProps={m.scene.front}
       showTodayFog
       showWalkTrail={m.trail}
+      showAthFlag={m.stop.moment === 'summit'}
       reducedMotion={reducedMotion}
       className="origins-world"
       ariaLabel={`Your wallet's walk over Solana's ground: stop ${m.stop.id}, ${m.stop.name}`}
@@ -952,6 +953,7 @@ function Incubating({
       geckoPose="none"
       frontProps={front}
       showTodayFog
+      showAthFlag={false}
       reducedMotion={reducedMotion}
       className="origins-world"
       ariaLabel="Your egg, falling toward Solana's ground while CoinGecko reads the wallet"
@@ -1010,6 +1012,7 @@ function WalletError({
         desktop={desktop}
         geckoPose="none"
         showTodayFog
+        showAthFlag={false}
         reducedMotion={reducedMotion}
         className="origins-world"
       />

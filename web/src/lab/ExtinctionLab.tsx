@@ -6,9 +6,10 @@
 //   Layer 1B /lab?biome=rwa            inside First Cities (FirstCitiesWorld): four districts.
 //   /dispatch                          the map with the Weekly Field Dispatch drawer open.
 //
-// Entering a territory is a 550 ms camera dive into its island (zoom + iris in the biome's sky);
-// "← World Map" or Escape rises back out to the same island. Each move is a history entry, so Back
-// and Forward walk the layers and a copied link reopens the same one. Reduced motion cuts instantly.
+// Entering a territory is a 550 ms camera dive into its island (zoom, then a feathered glow of the
+// biome's sky with clouds parting); "← World Map" or Escape rises back out to the same island. Each
+// move is a history entry, so Back and Forward walk the layers and a copied link reopens the same one.
+// Reduced motion cuts instantly.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { WorldData } from '../../../shared/types.ts';
@@ -136,6 +137,8 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
   const motionStyle = (m: Motion | null): CSSProperties | undefined =>
     m ? ({ transformOrigin: `${m.x}px ${m.y}px`, ['--iris-x' as string]: `${m.x}px`, ['--iris-y' as string]: `${m.y}px`, ['--iris-tint' as string]: m.tint } as CSSProperties) : undefined;
 
+  const iris = leaving ?? arriving;
+
   return (
     <div className="lab-app" data-view={view}>
       <div
@@ -152,7 +155,15 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
           <FirstCitiesWorld rwa={rwa} split={split} reducedMotion={reducedMotion} keysEnabled={keysEnabled} onMap={toMap} onHatchery={() => go('launchpads')} onDispatch={openDispatch} />
         )}
       </div>
-      {leaving && <div className={`lab-iris is-${leaving.kind}`} style={motionStyle(leaving)} aria-hidden />}
+      {iris && (
+        // The camera dive: a feathered glow of the destination's sky blooms from the island while two
+        // cloud wisps part outward past the edges; on arrival the glow thins away over the new layer.
+        <div className={`lab-iris is-${iris.kind} ${leaving ? 'is-closing' : 'is-opening'}`} style={motionStyle(iris)} aria-hidden>
+          <i className="lab-iris-glow" />
+          <i className="lab-iris-cloud is-a" />
+          <i className="lab-iris-cloud is-b" />
+        </div>
+      )}
 
       <header className="lab-topbar">
         <div className="origins-brand lab-brand">

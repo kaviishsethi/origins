@@ -218,8 +218,9 @@ function dayNightSvg(a: OffHoursAsset, x: number, y: number, w: number, h: numbe
 const RULER_LABELS = ['$1B', '$10B', '$100B', '$1T', '$10T', '$100T'];
 
 export function buildRwaSvg(rwa: RwaBiomeData, fontCss = ''): string {
-  // The honest two-clause headline (the off-hours share always beside its share of the clock): 25 px on two lines.
-  const head = wrap(rwaHeadline(rwa), 25, 1044, 2);
+  // The honest per-hour headline (the closed share of the clock beside the in/out-of-session hourly move):
+  // 22 px, up to three lines, all above the section labels at y 232.
+  const head = wrap(rwaHeadline(rwa), 22, 1044, 3);
   const date = new Date(rwa.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
   // Left: three scale rows on one $1B–$100T log ruler (mint = onchain, gold = the TradFi market).
@@ -278,7 +279,7 @@ export function buildRwaSvg(rwa: RwaBiomeData, fontCss = ''): string {
     ${strataBand(FIRST_CITIES_PALETTE.ground, 29)}
     ${brand('Origins · RWAs vs. TradFi')}
     <text x="${W - 78}" y="74" text-anchor="end" fill="${MUTE}" font-size="18" font-weight="500">First Cities · ${esc(date)}</text>
-    ${textLines(head, 78, 140, 36, `fill="#fff" font-size="25" font-weight="700"`)}
+    ${textLines(head, 78, head.length > 2 ? 132 : 146, 30, `fill="#fff" font-size="22" font-weight="700"`)}
     <text x="${lx}" y="232" fill="${MUTE}" font-size="15" font-weight="600" letter-spacing="1.5">ONCHAIN VS. TRADFI · LOG SCALE</text>
     ${scale}
     ${ticks}

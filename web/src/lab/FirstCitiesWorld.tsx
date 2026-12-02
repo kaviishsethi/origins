@@ -9,7 +9,7 @@
 //     holder count.
 //   4 The Gold Mint: tokenized gold's 90-day strata and the issuer plaque.
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OffHoursPoint, RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
 import { ART, ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
@@ -18,13 +18,13 @@ import { exportRwaPng } from '../export/mediaCards.ts';
 import { ATMOSPHERE_DEFS, createRng, filmFinish } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE } from '../world/palettes.ts';
 import { fmtCompactUsd } from '../world/terrain.ts';
-import { Moon, SkyLayer, TowerRow, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
+import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
 import { ICONS, LabIcon } from './LabIcon.tsx';
 import { fmtCount, fmtShare, rwaHeadline } from './labData.ts';
 import { ClockPane, MintPane, PlazaPane, SCALE_NAME, VaultPane } from './RwaBiome.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
-import { WalkingGecko, activateOnKey, buildTerrain, cameraTransform, groundBand, surfaceCap, useElementSize, useWorldKeys } from './worldKit.tsx';
+import { GroupedTowerRow, WalkingGecko, activateOnKey, buildTerrain, cameraTransform, groundBand, surfaceCap, useElementSize, useWorldKeys } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 const PAL = FIRST_CITIES_PALETTE;
@@ -342,7 +342,7 @@ function CityStage(p: StageProps) {
           </g>
 
           <g className="lab-cam" style={{ transform: `translateX(${f1(farShift)}px)` }}>
-            <TowerRow towers={geo.towers} baseY={geo.skyBase} sc={Math.max(0.5, geo.k)} />
+            <GroupedTowerRow towers={geo.towers} baseY={geo.skyBase} sc={Math.max(0.5, geo.k)} />
             <path d={ridgeBand(geo.far, -w, geo.worldW + w, h)} fill={PAL.far} />
           </g>
 
@@ -501,6 +501,8 @@ function ClockTower({ x, y, k, day, ts, onSky, compact }: { x: number; y: number
 }
 
 const VAULT_ORDER: TradFiScaleItem['id'][] = ['equities', 'gold', 'money'];
+/** Each tower stands for the TradFi benchmark itself (its height is `tradfiUsd`), so it carries that benchmark's name. */
+const TOWER_NAME: Record<TradFiScaleItem['id'], string> = { equities: 'US stocks', gold: 'Gold', money: 'US M2' };
 
 /** TradFi markets as glass monoliths at linear scale, each with the glowing sliver that is onchain. */
 function VaultTowers({
@@ -562,7 +564,7 @@ function VaultTowers({
                   {fmtCompactUsd(s.tradfiUsd)}
                 </text>
                 <text className="lab-vault-name" x={mx + mw / 2} y={y - mh - 8} textAnchor="middle">
-                  {SCALE_NAME[s.id]}
+                  {TOWER_NAME[s.id]}
                 </text>
               </>
             )}
@@ -575,8 +577,11 @@ function VaultTowers({
 
 /**
  * One citizen per Solana RWA, scaled by holder count (size grows with the square root, so area tracks
- * holders), in two rows on the plaza steps. Each is a tap target; the selected one wears a ring and its name.
+ * holders), evenly spaced in two staggered rows: the larger back row on the raised plaza step, the front
+ * row on the promenade. Each citizen owns one painted ≥44×44 px tap target in its own slot (the rows'
+ * targets sit one above the other, never overlapping), so a tap always lands on the citizen under it.
  */
+const HIT = 44;
 function Plaza({
   x,
   y,
@@ -596,54 +601,82 @@ function Plaza({
   onSelect: (id: string) => void;
   reducedMotion: boolean;
 }) {
+  const artRefs = useRef<Record<string, SVGGElement | null>>({});
   const maxH = Math.max(1, ...citizens.map((c) => c.holdersCount ?? 0));
   const fit = Math.max(0.45, Math.min(1.3, width / 300));
-  const placed = citizens.map((c, i) => {
-    const name = c.kind === 'xstock' ? ('shellback' as const) : ('shrew' as const);
-    const [, , vbW, vbH] = ART[name].viewBox.split(/\s+/).map(Number);
-    const s = (0.15 + 0.34 * Math.sqrt((c.holdersCount ?? 0) / maxH)) * fit * (name === 'shrew' ? 1.25 : 1);
-    return { c, name, s, w: vbW * s, h: vbH * s, row: i % 2 };
+  // The biggest holders stand on the step behind (7 citizens: 3 back, 4 front).
+  const back = Math.floor(citizens.length / 2);
+  const step = Math.max(22 * k, HIT + 4);
+  const rows = [citizens.slice(0, back), citizens.slice(back)];
+  const span = Math.max(width * 0.92, (HIT + 2) * Math.max(rows[0].length, rows[1].length));
+  const placed = rows.flatMap((row, r) => {
+    const slot = span / Math.max(1, row.length);
+    const gy = r === 0 ? y - step : y;
+    return row.map((c, i) => {
+      const name = c.kind === 'xstock' ? ('shellback' as const) : ('shrew' as const);
+      const [, , vbW, vbH] = ART[name].viewBox.split(/\s+/).map(Number);
+      const raw = (0.15 + 0.34 * Math.sqrt((c.holdersCount ?? 0) / maxH)) * fit * (name === 'shrew' ? 1.25 : 1);
+      // Never wider than its slot, so neighbours never overlap.
+      const s = Math.min(raw, (slot - 6) / vbW);
+      return { c, name, s, w: vbW * s, h: vbH * s, px: x - span / 2 + slot * (i + 0.5), gy, slot, row: r };
+    });
   });
-  const step = 22 * k;
-  const pad = 8 * fit;
+  const backTop = Math.min(y - step, ...placed.filter((p) => p.row === 0).map((p) => p.gy - p.h));
+  const tag = (c: SolanaRwaAsset) => `$${c.symbol}${c.holdersCount !== null ? ` · ${fmtCount(c.holdersCount)}` : ''}`;
+  const pick = (id: string) => {
+    onSelect(id);
+    // Replay the creature's own hop and tap sound (its art is not a hit target here).
+    artRefs.current[id]?.querySelector('[data-creature]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  };
   return (
     <g>
-      <ellipse cx={x} cy={y + 3} rx={width * 0.56} ry={14 * k} fill="#c0caff" opacity=".18" />
-      <rect x={x - width * 0.48} y={y - step} width={width * 0.96} height={step + 2} rx={6 * k} fill="#3a4aa0" />
-      <rect x={x - width * 0.48} y={y - step} width={width * 0.96} height={3 * k} rx={1.5} fill="#c0caff" opacity=".5" />
-      {[1, 0].map((r) => {
-        const row = placed.filter((p) => p.row === r);
-        const total = row.reduce((a, p) => a + p.w, 0) + Math.max(0, row.length - 1) * pad;
-        let cx = x - total / 2;
-        const gy = r === 1 ? y - step : y;
-        return row.map((p) => {
-          const px = cx + p.w / 2;
-          cx += p.w + pad;
-          const on = p.c.coinId === selected;
-          const label = `$${p.c.symbol}${p.c.holdersCount !== null ? ` · ${fmtCount(p.c.holdersCount)}` : ''}`;
-          return (
-            <g key={p.c.coinId} className={`lab-citizen${on ? ' is-on' : ''}`}>
-              {on && <ellipse cx={px} cy={gy + 1} rx={p.w * 0.6} ry={6 * k} className="lab-citizen-ring" />}
-              <AnimatedCreature
-                name={p.name}
-                x={px}
-                y={gy}
-                scale={p.s}
-                flipX={r === 1}
-                phaseSeed={p.c.coinId}
-                label={`${label} holders: inspect`}
-                onInspect={() => onSelect(p.c.coinId)}
-                reducedMotion={reducedMotion}
-              />
-              <circle cx={px} cy={gy - p.h - 7} r={on ? 4 : 2.6} className="lab-citizen-beacon" />
-              {on && (
-                <text className="lab-citizen-label" x={px} y={gy - p.h - 16} textAnchor="middle">
-                  {label} holders
-                </text>
-              )}
+      <ellipse cx={x} cy={y + 3} rx={span * 0.6} ry={14 * k} fill="#c0caff" opacity=".18" />
+      <rect x={x - span / 2 - 6} y={y - step} width={span + 12} height={step + 2} rx={6 * k} fill="#3a4aa0" />
+      <rect x={x - span / 2 - 6} y={y - step} width={span + 12} height={3 * k} rx={1.5} fill="#c0caff" opacity=".5" />
+      {placed.map((p) => {
+        const on = p.c.coinId === selected;
+        const ly = p.row === 0 ? p.gy - p.h - 16 : Math.min(p.gy - p.h - 16, backTop - 16);
+        return (
+          <g
+            key={p.c.coinId}
+            className={`lab-citizen${on ? ' is-on' : ''}`}
+            ref={(el) => {
+              artRefs.current[p.c.coinId] = el;
+            }}
+          >
+            {on && <ellipse cx={p.px} cy={p.gy + 1} rx={p.w * 0.6} ry={6 * k} className="lab-citizen-ring" />}
+            <g className="lab-citizen-art">
+              <AnimatedCreature name={p.name} x={p.px} y={p.gy} scale={p.s} flipX={p.row === 0} phaseSeed={p.c.coinId} reducedMotion={reducedMotion} />
             </g>
-          );
-        });
+            <circle cx={p.px} cy={p.gy - p.h - 7} r={on ? 4 : 2.6} className="lab-citizen-beacon" />
+            {on && (
+              <text className="lab-citizen-label" x={p.px} y={ly} textAnchor="middle">
+                {tag(p.c)} holders
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {/* Tap targets last, one per slot: the back row's above the step's edge, the front row's below it. */}
+      {placed.map((p) => {
+        const top = p.row === 0 ? Math.min(p.gy - HIT, p.gy - p.h - 10) : p.gy - HIT;
+        const bottom = p.row === 0 ? p.gy : p.gy + 8;
+        return (
+          <rect
+            key={p.c.coinId}
+            className="lab-citizen-hit"
+            x={f1(p.px - p.slot / 2 + 1)}
+            y={f1(top)}
+            width={f1(p.slot - 2)}
+            height={f1(bottom - top)}
+            role="button"
+            tabIndex={0}
+            aria-pressed={p.c.coinId === selected}
+            aria-label={`${tag(p.c)} holders: inspect`}
+            onClick={() => pick(p.c.coinId)}
+            onKeyDown={activateOnKey(() => pick(p.c.coinId))}
+          />
+        );
       })}
     </g>
   );

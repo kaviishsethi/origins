@@ -184,7 +184,7 @@ function HatcheryStage({
     const railW = split ? 0 : Math.min(430, Math.max(340, w * 0.3));
     const openR = split ? w : w - railW - 40;
     // The right margin also absorbs the camera's 5% zoom, so the last habitat never slips under the rail.
-    const marginL = split ? 72 : Math.max(90, openR * 0.07);
+    const marginL = split ? 84 : Math.max(90, openR * 0.07);
     const marginR = split ? 72 : marginL + openR * 0.06 + 30;
     const minGap = split ? 170 : 150;
     const worldW = Math.max(openR, marginL + marginR + (n - 1) * minGap);
@@ -194,7 +194,9 @@ function HatcheryStage({
     const stops: Array<[number, number]> = ranked.map((_, i) => [marginL + i * gap, top + HEIGHTS[i % HEIGHTS.length] * (bottom - top)]);
     const k = Math.max(0.34, Math.min(0.95, gap / 300, h / 920));
     const flat = gap * 0.29;
-    const terrain = buildTerrain(stops, flat, 30 * k, stops.map(([x]) => x - flat * 0.78));
+    // The gecko stops on each terrace's left edge; every habitat's creatures and foliage sit right of
+    // centre (HabitatArt), so its nose stays ~45–60 px clear of them instead of standing in the fern.
+    const terrain = buildTerrain(stops, flat, 30 * k, stops.map(([x]) => x - flat));
     const beamMax = split ? h * 0.1 : Math.min(130, h * 0.14);
     const rng = createRng(4711);
     const veins = cracks(rng, Math.max(2, Math.round(worldW / 420)), -w * 0.2, worldW + w * 0.2, terrain.profile, k);
@@ -258,6 +260,9 @@ function HatcheryStage({
               </g>
             ))}
             <Trail terrain={geo.terrain} k={geo.k} />
+            {geo.stops.map(([x, y], i) => (
+              <StonePad key={i} x={x - geo.flat} y={y} k={geo.k} />
+            ))}
             {ranked.map((d, i) => {
               const [x, y] = geo.stops[i];
               const v = lensValue(d, lens, maxSwaps);
@@ -293,6 +298,18 @@ function HatcheryStage({
   );
 }
 
+/** A warm flat stone where the gecko stops, with a dark ink rim, so it reads against any ledge. */
+function StonePad({ x, y, k }: { x: number; y: number; k: number }) {
+  const s = Math.max(0.6, k);
+  return (
+    <g className="lab-hx-pad" aria-hidden>
+      <ellipse cx={f1(x)} cy={f1(y + 4 * s)} rx={f1(40 * s)} ry={f1(8 * s)} fill="#0b0a24" opacity=".34" />
+      <ellipse cx={f1(x)} cy={f1(y + 1.5 * s)} rx={f1(34 * s)} ry={f1(6.5 * s)} fill="#c9a77a" />
+      <ellipse cx={f1(x - 6 * s)} cy={f1(y + 0.2 * s)} rx={f1(20 * s)} ry={f1(2.6 * s)} fill="#f0d9a8" opacity=".7" />
+    </g>
+  );
+}
+
 /** Glowing stepping stones along the walkable line. */
 function Trail({ terrain, k }: { terrain: ReturnType<typeof buildTerrain>; k: number }) {
   const stones: Array<[number, number]> = [];
@@ -311,6 +328,21 @@ function Trail({ terrain, k }: { terrain: ReturnType<typeof buildTerrain>; k: nu
       ))}
     </g>
   );
+}
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+let fontFamily = '';
+/** A label's rendered width in px (the badge's own font), with a generous estimate as the fallback. */
+function textW(text: string, weight: number, size: number): number {
+  if (measureCtx === undefined && typeof document !== 'undefined') {
+    measureCtx = document.createElement('canvas').getContext('2d');
+    fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'system-ui, sans-serif';
+  }
+  const estimate = text.length * size * 0.62;
+  if (!measureCtx) return estimate;
+  measureCtx.font = `${weight} ${size}px ${fontFamily}`;
+  // A font string the canvas rejects leaves its old font in place: never trust that width.
+  return measureCtx.font.includes(`${size}px`) ? measureCtx.measureText(text).width : estimate;
 }
 
 function Habitat({
@@ -350,7 +382,8 @@ function Habitat({
   const beamW = 22 * k;
   const by = y - beamMax * v - 26;
   const name = d.name;
-  const badgeW = Math.max(86, name.length * 7.4 + 22);
+  // Sized to the active lens's own text (canvas-measured in the badge's fonts) plus 16 px a side.
+  const badgeW = Math.ceil(Math.max(textW(`${value} `, 800, 15) + textW(valueLabel, 600, 11), textW(`${rank} · ${name}`, 700, 12)) + 32);
   return (
     <g
       className={`lab-hab${active ? ' is-active' : ''}`}
@@ -399,46 +432,45 @@ function HabitatArt({ id, x, y, k, reducedMotion }: { id: DexId; x: number; y: n
     case 'meteora':
       return (
         <g>
-          <ArtSprite name="fern" x={x - 62 * k} y={y + 2} scale={0.5 * k} />
-          <ArtSprite name="fern" x={x + 70 * k} y={y + 2} scale={0.38 * k} flipX />
-          <AnimatedCreature name="grazer" x={x + 6 * k} y={y + 1} scale={0.4 * k} phaseSeed="hx-meteora" reducedMotion={reducedMotion} />
+          <ArtSprite name="fern" x={x + 64 * k} y={y + 2} scale={0.32 * k} />
+          <AnimatedCreature name="grazer" x={x + 84 * k} y={y + 1} scale={0.3 * k} phaseSeed="hx-meteora" reducedMotion={reducedMotion} />
         </g>
       );
     case 'orca':
       return (
         <g>
-          <ellipse cx={x} cy={y + 5 * k} rx={92 * k} ry={15 * k} fill="#1a7f9c" />
-          <ellipse cx={x - 14 * k} cy={y + 2 * k} rx={56 * k} ry={6 * k} fill="#6fe0e8" opacity=".35" />
-          <ArtSprite name="reef" x={x - 58 * k} y={y + 4} scale={0.36 * k} />
-          <AnimatedCreature name="jellyfish" x={x + 34 * k} y={y - 62 * k} scale={0.62 * k} depthPlane="mid" phaseSeed="hx-orca" reducedMotion={reducedMotion} />
+          <ellipse cx={x + 40 * k} cy={y + 5 * k} rx={72 * k} ry={14 * k} fill="#1a7f9c" />
+          <ellipse cx={x + 30 * k} cy={y + 2 * k} rx={44 * k} ry={5 * k} fill="#6fe0e8" opacity=".35" />
+          <ArtSprite name="reef" x={x + 82 * k} y={y + 4} scale={0.3 * k} />
+          <AnimatedCreature name="jellyfish" x={x + 56 * k} y={y - 62 * k} scale={0.6 * k} depthPlane="mid" phaseSeed="hx-orca" reducedMotion={reducedMotion} />
         </g>
       );
     case 'pump-fun':
       return (
         <g>
-          <ArtSprite name="lava-rocks" x={x + 52 * k} y={y + 2} scale={0.42 * k} />
-          {[-46, -18, 10].map((dx, i) => (
+          <ArtSprite name="lava-rocks" x={x + 86 * k} y={y + 2} scale={0.3 * k} />
+          {[16, 38].map((dx, i) => (
             <g key={dx} className="lab-bd-egg" style={{ ...delay(i * 1.2), transformOrigin: `${f1(x + dx * k)}px ${f1(y)}px` }}>
-              <ArtSprite name="egg" x={x + dx * k} y={y + 1} scale={(0.55 - i * 0.07) * k} shadow={16 * k} />
+              <ArtSprite name="egg" x={x + dx * k} y={y + 1} scale={(0.5 - i * 0.07) * k} shadow={16 * k} />
             </g>
           ))}
-          <AnimatedCreature name="hatchling-hunter" x={x - 84 * k} y={y + 1} scale={0.55 * k} phaseSeed="hx-pump" reducedMotion={reducedMotion} />
+          <AnimatedCreature name="hatchling-hunter" x={x + 92 * k} y={y + 1} scale={0.44 * k} phaseSeed="hx-pump" reducedMotion={reducedMotion} />
         </g>
       );
     case 'raydium':
       return (
         <g>
-          <ArtSprite name="reef" x={x + 44 * k} y={y + 4} scale={0.4 * k} flipX />
-          <AnimatedCreature name="trilobite" x={x - 34 * k} y={y + 1} scale={0.7 * k} phaseSeed="hx-raydium" reducedMotion={reducedMotion} />
+          <ArtSprite name="reef" x={x + 102 * k} y={y + 4} scale={0.3 * k} flipX />
+          <AnimatedCreature name="trilobite" x={x + 64 * k} y={y + 1} scale={0.66 * k} phaseSeed="hx-raydium" reducedMotion={reducedMotion} />
         </g>
       );
     case 'pumpswap':
       return (
         <g>
-          <ellipse cx={x} cy={y + 2} rx={86 * k} ry={16 * k} fill="url(#origins-hot)" opacity=".55" />
-          <ArtSprite name="bone" x={x - 70 * k} y={y - 4 * k} scale={0.5 * k} rotate={-12} />
-          <ArtSprite name="ammonite" x={x + 72 * k} y={y - 8 * k} scale={0.34 * k} />
-          <AnimatedCreature name="fire-starter" x={x + 6 * k} y={y + 1} scale={0.55 * k} phaseSeed="hx-pumpswap" reducedMotion={reducedMotion} />
+          <ellipse cx={x + 44 * k} cy={y + 2} rx={76 * k} ry={15 * k} fill="url(#origins-hot)" opacity=".55" />
+          <ArtSprite name="bone" x={x + 40 * k} y={y - 4 * k} scale={0.42 * k} rotate={-12} />
+          <ArtSprite name="ammonite" x={x + 116 * k} y={y - 8 * k} scale={0.3 * k} />
+          <AnimatedCreature name="fire-starter" x={x + 80 * k} y={y + 1} scale={0.44 * k} phaseSeed="hx-pumpswap" reducedMotion={reducedMotion} />
         </g>
       );
   }
@@ -578,7 +610,7 @@ function HabitatInspector({ d, rank, count, lab, onStep }: { d: DexSurvivalRepor
                   {c.alivePools} of {c.sampledPools} still trading {cp === 'Today' ? 'today' : `at ${cp.toLowerCase()}`} · {margin(c.marginOfErrorPct)} pts
                 </span>
               </p>
-              <EggGrid alive={c.alivePools} total={c.sampledPools} label={`${c.alivePools} of ${c.sampledPools} ${d.name} launches alive at ${cp}`} />
+              <EggGrid alive={c.alivePools} total={c.sampledPools} label={`${c.alivePools} of ${c.sampledPools} ${d.name} launches alive ${cp === 'Today' ? 'today' : `at ${cp.toLowerCase()}`}`} />
             </>
           )}
           <div className="lab-cp" role="radiogroup" aria-label="Checkpoint">
@@ -802,6 +834,45 @@ function CompareMatrix({ lab, ranked, onPick }: { lab: ExtinctionLabData; ranked
           </tbody>
         </table>
       </div>
+      <ol className="lab-matrix-cards" aria-label="All five habitats">
+        {ranked.map((d, i) => (
+          <li key={d.dexId} style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}>
+            <button type="button" className="lab-matrix-name" onClick={() => onPick(i)}>
+              {i + 1}. {d.name}
+              <small>{d.habitatLabel}</small>
+            </button>
+            <dl className="lab-matrix-card-row">
+              {CHECKPOINTS.map((k) => {
+                const c = checkpoint(d, k);
+                return (
+                  <div key={k} className={k === 'Day 30' ? 'is-key' : undefined}>
+                    <dt>{k}</dt>
+                    <dd>
+                      {c ? pct0(c.survivalRatePct) : '—'}
+                      {c && <small>{margin(c.marginOfErrorPct)}</small>}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+            <dl className="lab-matrix-card-row is-usage">
+              {(
+                [
+                  ['Swaps 24h', d.usage24h ? fmtCount(d.usage24h.swaps24h) : '—'],
+                  ['Traders*', d.usage24h ? fmtCount(d.usage24h.uniqueTraders24h) : '—'],
+                  ['Volume', d.usage24h ? fmtCompactUsd(d.usage24h.volume24hUsd) : '—'],
+                  ['Buys', d.usage24h ? `${Math.round(d.usage24h.buySharePct)}%` : '—'],
+                ] as const
+              ).map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ol>
       <p className="lab-kicker lab-matrix-method">Method · n = {lab.totalSampledPools}</p>
       <p className="lab-muted">{lab.method}</p>
       <p className="lab-footnote">

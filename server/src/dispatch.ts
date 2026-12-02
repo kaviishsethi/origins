@@ -6,6 +6,7 @@ import { cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { extinctionCache, mondayOf, rankDexes } from './extinction.ts';
 import { getRwaData, rwaHeadline } from './rwa.ts';
+import { WORLD_CACHE_VERSION } from './world.ts';
 import type {
   DexSurvivalReport,
   ExtinctionHistoryPoint,
@@ -253,7 +254,7 @@ export async function getFieldDispatch(
     getSectorPulse(cfg).catch((): SectorPulse[] => []), // the dispatch still reads true without sectors
     getRwaData(cfg).catch(() => null), // ...and without First Cities
   ]);
-  const key = `${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
+  const key = `origins:dispatch:v2|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
   if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
   const value = buildFieldDispatch(world, lab, sectors, now, rwa);
   dispatchMemo = { key, at: now, value };

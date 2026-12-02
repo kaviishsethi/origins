@@ -26,9 +26,12 @@ import { ShowRulesPanel } from './ShowRulesPanel.tsx';
 import { IntroSequence } from './IntroSequence.tsx';
 import {
   DAY_MS,
+  FOCUS_FRAC,
   PARALLAX,
+  SAFE,
   buildPriceSampler,
   cellHash,
+  computeLogBounds,
   dayNumber,
   eraAt,
   fmtCompactUsd,
@@ -36,6 +39,7 @@ import {
   fmtDateStr,
   fmtPct,
   fmtUsd,
+  priceToY,
 } from '../world/terrain.ts';
 import { ERA_THRESHOLDS, collectKeyMoments, computeRuleOverlays, detectEras, type EraId } from '../../../shared/eras.ts';
 import type { CreatureKind, DetectedEra, EcosystemCreature, EraThresholds, KeyMoment, WorldData } from '../../../shared/types.ts';
@@ -45,6 +49,7 @@ import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
 import { PALETTES } from '../world/palettes.ts';
+import { ART } from '../art/registry.ts';
 
 export interface SolanaLifeProps {
   world: WorldData;
@@ -144,7 +149,10 @@ function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[
   // Where the set pieces land: each meteor strikes ahead of the gecko; the ATH flag stands ahead of it.
   const athMoment = keyMoments.filter((m) => m.kind === 'summit').reduce<KeyMoment | null>((a, m) => (!a || m.price > a.price ? m : a), null);
   const setPiecePts = [
-    ...keyMoments.filter((m) => m.kind === 'impact').map((m) => m.ts + setPieceLeadDays(300, SET_PIECE_SPAN.impact, desktop) * DAY_MS),
+    ...keyMoments
+      .filter((m) => m.kind === 'impact')
+      .sort((a, b) => a.ts - b.ts)
+      .map((m, n) => m.ts + setPieceLeadDays(300, impactSpan(n), desktop) * DAY_MS),
     ...(athMoment ? [athMoment.ts + setPieceLeadDays(158, SET_PIECE_SPAN.summit, desktop) * DAY_MS] : []),
   ];
 
@@ -288,6 +296,13 @@ const STOP_MOMENTS = new Set<KeyMoment['kind']>(['first-price', 'atl', 'impact',
  */
 const SHOT = { wide: 760, establishing: 380, close: 210, peak: 420 } as const;
 const SET_PIECE_SPAN: Record<SetPiece, number> = { hatch: 75, impact: 260, summit: 150 };
+/**
+ * Each impact gets its own shot, so two back-to-back impacts never repeat a frame: the first a
+ * 260-day low angle, the second a tight, intense 195-day close low angle (clearly apart from the
+ * ~380-day establishing shot that follows it), a third a wide 360-day catastrophic panorama.
+ */
+const IMPACT_SPANS = [SET_PIECE_SPAN.impact, 195, 360] as const;
+const impactSpan = (n: number) => IMPACT_SPANS[n % IMPACT_SPANS.length];
 /** The ATH crane-out: the span widens to this while the camera rises, so the full peak reads. */
 const SUMMIT_REVEAL_SPAN = 500;
 /** The impact's low angle: the ground drops this far (scene px) so the meteor's sky towers. */
@@ -422,7 +437,7 @@ function buildMilestones(
         const nth = ORDINAL[impacts] ?? `Impact ${impacts + 1}`;
         out.push({
           ...base,
-          spanDays: span(SET_PIECE_SPAN.impact),
+          spanDays: span(impactSpan(impacts)),
           horizon: o.desktop ? IMPACT_HORIZON.desktop : IMPACT_HORIZON.portrait,
           setPiece: 'impact',
           name: `${nth} impact`,
@@ -468,6 +483,9 @@ function buildMilestones(
 
 // --- The camera: glide between stops, then hold -------------------------------------------------
 
+/** Play film pacing per stop (glide included): a set piece (hatch, impact, ATH) gets room to finish and breathe. */
+const FILM_DWELL_MS = { stop: 4600, setPiece: 5800 } as const;
+
 /** Glide length: ~0.95s for a short hop, up to ~1.2s across a long era. */
 const GLIDE_MS = 950;
 const GLIDE_MS_EXTRA = 250;
@@ -498,7 +516,8 @@ const WIPE_PEAK_MS = 300;
  * Glides the camera to `to` (eased, rAF) and reports when it holds there. `holdSpan` overrides the
  * held span (the summit crane-out), and the next glide starts from it, so leaving never jumps.
  * `onCrossSoon` fires WIPE_PEAK_MS before the focus crosses each of `boundaries`, so a chapter wipe's
- * opaque peak lands exactly on the terrain's colour handoff.
+ * opaque peak lands exactly on the terrain's colour handoff (a crossing sooner than that delays the
+ * glide's start by the difference).
  */
 function useGlide(
   to: Milestone,
@@ -536,9 +555,12 @@ function useGlide(
     const facing: 1 | -1 = days < 0.5 ? from.facing : to.ts > from.focusTs ? 1 : -1;
     const focusAt = (t: number) => from.focusTs + (to.ts - from.focusTs) * easeInOut(t);
 
-    // Schedule a wipe for every chapter boundary the glide crosses (bisection on the eased path).
+    // Schedule a wipe for every chapter boundary the glide crosses (bisection on the eased path). A
+    // crossing earlier than the wipe's opaque peak (a short hop over a boundary) holds the glide's
+    // start back, so the peak still lands exactly on the colour handoff.
     const timers: number[] = [];
     const forward = to.ts > from.focusTs;
+    const crossings: Array<{ bTs: number; atMs: number }> = [];
     for (const bTs of boundsRef.current) {
       if (!(forward ? from.focusTs < bTs && to.ts >= bTs : from.focusTs >= bTs && to.ts < bTs)) continue;
       let lo = 0;
@@ -548,8 +570,10 @@ function useGlide(
         if (forward ? focusAt(mid) < bTs : focusAt(mid) >= bTs) lo = mid;
         else hi = mid;
       }
-      timers.push(window.setTimeout(() => crossRef.current(bTs, forward), Math.max(0, hi * duration - WIPE_PEAK_MS)));
+      crossings.push({ bTs, atMs: hi * duration });
     }
+    const delay = Math.max(0, ...crossings.map((c) => WIPE_PEAK_MS - c.atMs));
+    for (const c of crossings) timers.push(window.setTimeout(() => crossRef.current(c.bTs, forward), c.atMs + delay - WIPE_PEAK_MS));
 
     let raf = 0;
     let start = 0;
@@ -557,7 +581,11 @@ function useGlide(
     let lastTs = from.focusTs;
     let walked = from.walked;
     const tick = (now: number) => {
-      if (!start) start = lastNow = now;
+      if (!start) start = lastNow = now + delay;
+      if (now < start) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const t = Math.min(1, (now - start) / duration);
       const e = easeInOut(t);
       const focusTs = focusAt(t);
@@ -581,6 +609,104 @@ function useGlide(
   return holdSpan !== undefined && cam.arrived === to.key ? { ...cam, spanDays: holdSpan } : cam;
 }
 
+// --- Portrait framing: tablets, and the Age of giants' hero ---------------------------------------
+
+/** Portrait frames this wide (tablets) take the desktop-sized gecko, not the phone's 1.75×. */
+const TABLET_MIN_W = 700;
+/** On a portrait tablet the hero copy fills roughly the top half; the gecko's crest stays below it. */
+const TABLET_COPY_FRAC = 0.52;
+/** The deepest a tablet stop may lower its horizon (scene px). */
+const TABLET_HORIZON_MAX = 300;
+/** The rigged gecko's crest and side reach in rig units (WorldScene GECKO_BOUNDS: worst of both facings). */
+const GECKO_CREST = 122;
+const GECKO_REACH = 118;
+
+function useWindowSize(): { vw: number; vh: number } {
+  const read = () => ({ vw: window.innerWidth, vh: window.innerHeight });
+  const [size, setSize] = useState(read);
+  useEffect(() => {
+    const on = () => setSize((s) => {
+      const n = read();
+      return n.vw === s.vw && n.vh === s.vh ? s : n;
+    });
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  return size;
+}
+
+/** The portrait scene's CSS ↔ scene mapping (900×1600, `xMidYMax slice`) for a window size. */
+function portraitFit(vw: number, vh: number) {
+  const fit = Math.max(vw / 900, vh / 1600);
+  const oy = vh - 1600 * fit;
+  const visW = Math.min(900, vw / fit);
+  return { fit, sceneY: (py: number) => (py - oy) / fit, visL: (900 - visW) / 2 + 0.03 * visW };
+}
+
+/** The gecko's scale for a held span: tighter than ~150 days it grows with the close-up (to 1.3×). */
+const geckoScaleFor = (spanDays: number, big: boolean) => (big ? 1.75 : 1.3) * clamp(Math.sqrt(150 / spanDays), 1, 1.3);
+
+/**
+ * Portrait tablets: each stop lowers its horizon just enough that the ground sits below the copy band
+ * and the gecko's crest clears the hero copy, eased by the glide like any other low-angle shot.
+ */
+function withTabletHorizons(milestones: Milestone[], world: WorldData, priceAt: (ts: number) => number, vw: number, vh: number, firstDailyTs: number): Milestone[] {
+  const { fit, sceneY } = portraitFit(vw, vh);
+  const { lo, hi } = computeLogBounds(world.daily);
+  const { yTop, yBot } = SAFE.portrait;
+  const clearY = sceneY(TABLET_COPY_FRAC * vh) + 16 / fit;
+  const base = Math.max(0, sceneY(0.46 * vh) + 40 / fit - yTop);
+  return milestones.map((m) => {
+    const y0 = priceToY(priceAt(m.ts), lo, hi, yTop, yBot);
+    const crest = m.ts < firstDailyTs ? 0 : GECKO_CREST * geckoScaleFor(m.spanDays, false);
+    const need = clamp(Math.max(base, clearY + crest - y0), 0, TABLET_HORIZON_MAX);
+    return need > m.horizon ? { ...m, horizon: Math.round(need) } : m;
+  });
+}
+
+/**
+ * The Age of giants shows a giant: its chapter's hero token stands as one full-size sauropod on the
+ * near ground, clear of the gecko (ahead of it in a landscape frame, behind it in a narrow portrait
+ * one, its tail free to run off the frame edge), and any other cast standing where it stands steps aside.
+ */
+function withHeroGiant(cast: WorldCreaturePlacement[], milestones: Milestone[], o: { desktop: boolean; tablet: boolean; vw: number; vh: number }): WorldCreaturePlacement[] {
+  const stop = milestones.find((m) => m.era.id === 'giants');
+  const hero = cast.find((c) => c.eraId === 'giants');
+  if (!stop || !hero) return cast;
+  const [minX, , artW] = ART.grazer.viewBox.split(/\s+/).map(Number);
+  const extL = -minX; // art units left of its anchor
+  const extR = artW + minX; // art units right of it
+  const W = o.desktop ? 1600 : 900;
+  const sc = o.desktop ? 1 : 1.3;
+  const gx = W * (o.desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait);
+  const reach = GECKO_REACH * geckoScaleFor(stop.spanDays, !o.desktop && !o.tablet);
+  const gap = 24 * sc;
+  let s: number; // scene px per art unit
+  let x: number;
+  let flipX: boolean;
+  if (o.desktop) {
+    s = 1.05;
+    flipX = false; // head toward the gecko
+    x = gx + reach + gap + extL * s;
+  } else {
+    const minCx = portraitFit(o.vw, o.vh).visL + 14 * sc;
+    flipX = true; // mirrored: head toward the gecko, tail toward the frame edge
+    s = clamp((gx - reach - gap - minCx) / extL, 0.6, 1);
+    x = gx - reach - gap - extL * s;
+  }
+  const pxPerDay = W / stop.spanDays;
+  const left = x - (flipX ? extR : extL) * s;
+  const right = x + (flipX ? extL : extR) * s;
+  const screenX = (c: WorldCreaturePlacement) => gx + ((c.ts - stop.ts) / DAY_MS) * pxPerDay * (c.depthPlane === 'mid' || c.depthPlane === 'far' ? PARALLAX.mid : 1);
+  return cast.flatMap((c) => {
+    if (c === hero) {
+      return [{ ...c, ts: stop.ts + ((x - gx) / pxPerDay) * DAY_MS, scale: s / sc, dy: 0, depthPlane: 'ground' as const, flipX }];
+    }
+    if (c.eraId === 'giants' && screenX(c) > left - 40 * sc && screenX(c) < right + 40 * sc) return [];
+    return [c];
+  });
+}
+
 // --- The life ------------------------------------------------------------------------------------
 
 interface Inspecting {
@@ -593,6 +719,8 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   const onSwitchWallet = useCallback(() => onNavigate('wallet'), [onNavigate]);
   const onLab = useCallback(() => onNavigate('lab'), [onNavigate]);
   const { desktop, reducedMotion } = useViewport();
+  const { vw, vh } = useWindowSize();
+  const tablet = !desktop && vw >= TABLET_MIN_W;
 
   const [showIntro, setShowIntro] = useState(!skipIntro);
   const [rulesOn, setRulesOn] = useState(false);
@@ -628,7 +756,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   const fossilBeds = useMemo(() => buildFossilBeds(world, eras), [world, eras]);
   const creatureById = useMemo(() => new Map(world.creatures.map((c) => [c.id, c])), [world.creatures]);
 
-  const milestones = useMemo(
+  const baseMilestones = useMemo(
     () =>
       buildMilestones(world, eras, keyMoments, cast, {
         desktop,
@@ -639,6 +767,11 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       }),
     [world, eras, keyMoments, cast, desktop, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
   );
+  const milestones = useMemo(
+    () => (tablet ? withTabletHorizons(baseMilestones, world, priceAt, vw, vh, firstDailyTs) : baseMilestones),
+    [tablet, baseMilestones, world, priceAt, vw, vh, firstDailyTs],
+  );
+  const castShown = useMemo(() => withHeroGiant(cast, milestones, { desktop, tablet, vw, vh }), [cast, milestones, desktop, tablet, vw, vh]);
   const count = milestones.length;
   const [active, setActive] = useState(0);
   const index = clamp(active, 0, count - 1);
@@ -685,6 +818,9 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   // sits just before an era boundary never holds a half-blended mud.
   const paletteHold = arrived ? 1 : clamp(Math.max(1 - cam.t / 0.18, (cam.t - 0.82) / 0.18), 0, 1);
 
+  const indexRef = useRef(index);
+  indexRef.current = index;
+
   // ---- navigation: scroll snap (desktop), keys, stepper, taps (portrait) -----------------------
   const trackRef = useRef<HTMLDivElement>(null);
   const goTo = useCallback(
@@ -696,15 +832,45 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     },
     [count],
   );
+
+  // ---- Play film: the walk steps itself 01 → 11 with documentary pacing; any manual step pauses ----
+  const [playing, setPlaying] = useState(false);
+  /** A manual step (wheel, keys, stepper, taps): the viewer takes the camera back. */
+  const userGo = useCallback(
+    (i: number) => {
+      setPlaying(false);
+      goTo(i);
+    },
+    [goTo],
+  );
+  const togglePlay = useCallback(() => {
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    if (indexRef.current >= count - 1) goTo(0); // from Today, the film starts over
+    setPlaying(true);
+  }, [playing, count, goTo]);
+  const dwellMs = stop.setPiece ? FILM_DWELL_MS.setPiece : FILM_DWELL_MS.stop;
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setTimeout(() => {
+      if (indexRef.current >= count - 1) setPlaying(false); // Today breathes, then the film ends
+      else goTo(indexRef.current + 1);
+    }, dwellMs);
+    return () => window.clearTimeout(id);
+  }, [playing, index, count, dwellMs, goTo]);
+  // Opening a drawer, the rules or a creature card hands control back to the viewer.
+  useEffect(() => {
+    if (fieldNotesOpen || rulesOn || inspecting || showIntro) setPlaying(false);
+  }, [fieldNotesOpen, rulesOn, inspecting, showIntro]);
   const onScroll = () => {
     const el = trackRef.current;
     if (!el || el.clientHeight === 0) return;
     setActive(clamp(Math.round(el.scrollTop / el.clientHeight), 0, count - 1));
   };
 
-  const indexRef = useRef(index);
-  indexRef.current = index;
-  useWheelStep(trackRef, (dir) => goTo(indexRef.current + dir), desktop && !showIntro);
+  useWheelStep(trackRef, (dir) => userGo(indexRef.current + dir), desktop && !showIntro);
   const dialogOpen = fieldNotesOpen;
   useEffect(() => {
     if (showIntro || dialogOpen) return;
@@ -716,17 +882,21 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
         setInspecting(null);
         return;
       }
-      const space = e.key === ' ';
-      if (space && t?.tagName === 'BUTTON') return; // a focused button owns Space
-      const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || (space && !e.shiftKey);
-      const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp' || (space && e.shiftKey);
+      if (e.key === ' ') {
+        if (t?.tagName === 'BUTTON') return; // a focused button owns Space
+        e.preventDefault();
+        togglePlay();
+        return;
+      }
+      const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown';
+      const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp';
       if (!fwd && !back) return;
       e.preventDefault();
-      goTo(indexRef.current + (fwd ? 1 : -1));
+      userGo(indexRef.current + (fwd ? 1 : -1));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showIntro, dialogOpen, goTo]);
+  }, [showIntro, dialogOpen, userGo, togglePlay]);
 
   // ---- sound: chapter beds and travel wind (set-piece hits play from the moment clock) ---------
   useEffect(() => {
@@ -762,6 +932,15 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   // The story card (desktop) and the hero copy band (phone, at least the top 46%) are hard obstacles
   // for the cast and its pills.
   const [cardRect, cardRef] = useOffsetRect();
+  // The meteor never enters behind the HUD chrome along the top edge.
+  const [cornerRect, cornerRef] = useOffsetRect();
+  const [badgeRect, badgeRef] = useOffsetRect();
+  const [headActionsRect, headActionsRef] = useOffsetRect();
+  const [eraPillRect, eraPillRef] = useOffsetRect();
+  const skyObstacles = useMemo<HudObstacle[]>(
+    () => (desktop ? [cornerRect] : [badgeRect, headActionsRect, eraPillRect]).filter((r): r is NonNullable<typeof r> => r !== null),
+    [desktop, cornerRect, badgeRect, headActionsRect, eraPillRect],
+  );
   const obstacles = useMemo<HudObstacle[]>(() => {
     if (!cardRect) return [];
     if (desktop) return [cardRect];
@@ -787,7 +966,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     paletteHold,
     activeEraId: era?.id,
     geckoPose,
-    geckoScale: (desktop ? 1.3 : 1.75) * closeUp,
+    geckoScale: (desktop || tablet ? 1.3 : 1.75) * closeUp,
     geckoFacing: cam.facing,
     distanceWalked: cam.walked,
     hatchProgress: momentEffect?.kind === 'hatch' ? mp : 1,
@@ -795,11 +974,12 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     stormIntensity: weather?.storm ?? 0,
     volumeNorm: weather?.volumeNorm ?? 0.3,
     momentEffect,
-    creatures: cast,
+    creatures: castShown,
     fossils: fossilBeds,
     oneEraPerFrame: true,
     onInspectCreature,
     hudObstacles: obstacles,
+    skyObstacles,
     ruleOverlays,
     showTodayFog: true,
     reducedMotion,
@@ -853,6 +1033,10 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       onSurvival={onLab}
       onRules={() => setRulesOn((on) => !on)}
       rulesOn={rulesOn}
+      playing={playing}
+      playMs={dwellMs}
+      playKey={index}
+      onPlay={togglePlay}
       compact={!desktop}
     />
   );
@@ -874,7 +1058,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             <WorldScene {...sceneProps} />
             {wipeEl}
             <TopBar muted={muted} onToggleSound={toggleSound} onNavigate={onNavigate} />
-            <CornerHud era={era} progress={eraProgress} day={day} date={fmtDate(cam.focusTs)} price={solPrice} />
+            <CornerHud hudRef={cornerRef} era={era} progress={eraProgress} day={day} date={fmtDate(cam.focusTs)} price={solPrice} />
             <StoryCard
               key={card.key}
               cardRef={cardRef}
@@ -884,7 +1068,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
               hint={cardIndex === 0 ? 'Scroll or press → to walk through time' : null}
               onWallet={onSwitchWallet}
             />
-            <StoryStepper index={index} count={count} label={stop.name} names={names} onGo={goTo} />
+            <StoryStepper index={index} count={count} label={stop.name} names={names} onGo={userGo} />
             {actions}
           </div>
           <div className="story-track" style={{ height: `${(count - 1) * 100}dvh` }}>
@@ -918,8 +1102,11 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             onToggleSound={toggleSound}
             onSwitchWallet={onSwitchWallet}
             onNavigate={onNavigate}
-            onPrev={() => goTo(index - 1)}
-            onNext={() => goTo(index + 1)}
+            onPrev={() => userGo(index - 1)}
+            onNext={() => userGo(index + 1)}
+            badgeRef={badgeRef}
+            actionsRef={headActionsRef}
+            eraRef={eraPillRef}
             actions={actions}
           />
         </div>
@@ -983,10 +1170,13 @@ function eraKicker(era: DetectedEra): string {
   return `${era.earthEra} · ${ERA_CRYPTO_META[era.id].marketName}`;
 }
 
-/** Non-breaking spaces inside a date or number group, so a phone never wraps "2 Dec" from "2026". */
-const nb = (s: string) => s.replace(/ /g, '\u00A0');
-/** " · " that keeps its left neighbour on the line (a wrap may only fall after the dot). */
-const DOT = '\u00A0· ';
+/**
+ * One unbreakable group: non-breaking spaces ("2 Dec 2026"), non-breaking hyphens ("ALL‑TIME") and a
+ * word joiner after an en dash ("2023–24"), so a phone never splits a date, a range or a compound.
+ */
+const nb = (s: string) => s.replace(/ /g, '\u00A0').replace(/-/g, '\u2011').replace(/–/g, '–\u2060');
+/** " · " bound to the group after it: a wrap may only fall before the dot, never strand it at a line end. */
+const DOT = ' ·\u00A0';
 
 /** "03 / 11 · Asteroid · 2022 Crash · 2022": the stop's year is dropped when the market name already says it. */
 function stopKicker(m: Milestone, index: number, count: number): string {
@@ -1022,12 +1212,14 @@ function useOffsetRect(): [(HudObstacle & { parentH: number }) | null, (el: HTML
 }
 
 function CornerHud({
+  hudRef,
   era,
   progress,
   day,
   date,
   price,
 }: {
+  hudRef: (el: HTMLElement | null) => void;
   era: DetectedEra | undefined;
   progress: number;
   day: number;
@@ -1035,7 +1227,7 @@ function CornerHud({
   price: number;
 }) {
   return (
-    <div className="origins-corner">
+    <div ref={hudRef} className="origins-corner">
       <div className="origins-corner-rule" aria-hidden>
         <span className="origins-corner-line">
           <span className="origins-corner-circle" style={{ left: `${(clamp(progress, 0, 1) * 100).toFixed(2)}%` }} />
@@ -1085,17 +1277,39 @@ function ActionButtons({
   onSurvival,
   onRules,
   rulesOn,
+  playing,
+  playMs,
+  playKey,
+  onPlay,
   compact,
 }: {
   onFieldNotes: () => void;
   onSurvival: () => void;
   onRules: () => void;
   rulesOn: boolean;
+  playing: boolean;
+  /** How long the film holds on the current stop (the progress line's fill time). */
+  playMs: number;
+  /** Restarts the progress line on each stop. */
+  playKey: number;
+  onPlay: () => void;
   compact: boolean;
 }) {
   const cls = compact ? 'origins-pill origins-pill-sm' : 'origins-pill';
+  const playLabel = playing ? 'Pause' : 'Play film';
   return (
     <nav className="origins-actions" aria-label="Chapter tools">
+      <button
+        className={`${cls} origins-play${compact ? ' origins-play-icon' : ''}${playing ? ' origins-pill-on' : ''}`}
+        onClick={onPlay}
+        aria-pressed={playing}
+        aria-label={compact ? playLabel : undefined}
+        title={`${playLabel} (Space)`}
+      >
+        <Icon d={playing ? 'M9 5v14M15 5v14' : 'M8 5.5v13l10.5-6.5z'} />
+        {!compact && playLabel}
+        {playing && <span key={playKey} className="origins-play-line" style={{ '--play-ms': `${playMs}ms` } as CSSProperties} aria-hidden />}
+      </button>
       <button className={cls} onClick={onFieldNotes}>
         <Icon d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7" />
         Field notes
@@ -1190,6 +1404,9 @@ function MobileHud(p: {
   onNavigate: (mode: AppMode) => void;
   onPrev: () => void;
   onNext: () => void;
+  badgeRef: (el: HTMLElement | null) => void;
+  actionsRef: (el: HTMLElement | null) => void;
+  eraRef: (el: HTMLElement | null) => void;
   actions: ReactNode;
 }) {
   const m = p.stop;
@@ -1207,16 +1424,16 @@ function MobileHud(p: {
           ))}
         </div>
         <div className="origins-mobile-brand">
-          <span className="origins-mobile-badge">
+          <span ref={p.badgeRef} className="origins-mobile-badge">
             <img src={markUrl} alt="" className="origins-brand-mark" />
             <span className="origins-brand-name">Origins</span>
           </span>
-          <div className="origins-mobile-actions">
+          <div ref={p.actionsRef} className="origins-mobile-actions">
             <SoundToggle muted={p.muted} onToggle={p.onToggleSound} />
             <ModeSwitch mode="solana" onNavigate={p.onNavigate} compact />
           </div>
         </div>
-        <div className="origins-mobile-era">
+        <div ref={p.eraRef} className="origins-mobile-era">
           <span>{p.era?.earthEra ?? '…'}</span>
           <span className="origins-mobile-era-meta">{hudMeta(p.day, p.date, p.price)}</span>
         </div>

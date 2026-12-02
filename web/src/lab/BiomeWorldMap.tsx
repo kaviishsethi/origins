@@ -6,21 +6,25 @@
 // Each territory is a real button (its plaque) plus a clickable island; the plaque's numbers are live.
 // Entering one hands the shell the island's screen position so the camera can dive into it.
 
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ExtinctionLabData, FieldDispatchData, RwaBiomeData } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, RiggedGecko } from '../anim/index.ts';
 import { ATMOSPHERE_DEFS, createRng, filmFinish, plume, wisp } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE, PALETTES } from '../world/palettes.ts';
-import { TowerRow, buildTowers, delay } from './BiomeBackdrop.tsx';
+import { buildTowers, delay } from './BiomeBackdrop.tsx';
 import type { BiomeId } from './biomes.ts';
 import { fmtCount, fmtShare, pct0, rankDexes, topHolder } from './labData.ts';
 import type { Resource } from './useExtinctionLab.ts';
-import { useElementSize } from './worldKit.tsx';
+import { GroupedTowerRow, useElementSize } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
 export type Territory = BiomeId | 'outpost';
+
+const TERRITORIES = ['launchpads', 'rwa', 'outpost'] as const satisfies readonly Territory[];
+/** Minimum clear space between stacked plaques on a phone. */
+const PLAQUE_GAP = 16;
 
 export interface MapAnchors {
   portrait: boolean;
@@ -36,7 +40,7 @@ export function mapAnchors(w: number, h: number): MapAnchors {
   const portrait = w < 768 || h > w;
   if (portrait) {
     const r = Math.min(w * 0.22, h * 0.095);
-    return { portrait, r, launchpads: [w * 0.5, h * 0.27], rwa: [w * 0.5, h * 0.6], outpost: [w * 0.3, h * 0.865] };
+    return { portrait, r, launchpads: [w * 0.5, h * 0.25], rwa: [w * 0.5, h * 0.56], outpost: [w * 0.3, h * 0.885] };
   }
   const r = Math.min(w * 0.15, h * 0.24);
   return { portrait, r, launchpads: [w * 0.28, h * 0.5], rwa: [w * 0.72, h * 0.47], outpost: [w * 0.5, h * 0.74] };
@@ -86,6 +90,31 @@ export function BiomeWorldMap({
   const a = w && h ? mapAnchors(w, h) : null;
   const plaques = usePlaques(lab, rwa, dispatch);
 
+  // Plaques are HTML, so their heights are only known after layout (live stats wrap differently). On
+  // phones they stack in one column: measure them, then push each one down until it clears the one
+  // above by PLAQUE_GAP, and keep the last one inside the screen.
+  const plaqueRefs = useRef<Partial<Record<Territory, HTMLButtonElement | null>>>({});
+  const [heights, setHeights] = useState<Partial<Record<Territory, number>>>({});
+  useLayoutEffect(() => {
+    const next: Partial<Record<Territory, number>> = {};
+    for (const t of TERRITORIES) next[t] = plaqueRefs.current[t]?.offsetHeight ?? 0;
+    setHeights((prev) => (TERRITORIES.every((t) => prev[t] === next[t]) ? prev : next));
+  }, [w, h, plaques]);
+  const tops: Partial<Record<Territory, number>> = {};
+  if (a) {
+    let floor = -Infinity;
+    for (const t of TERRITORIES) {
+      const below = t === 'outpost' ? (a.portrait ? -a.r * 0.55 : a.r * 0.32) : a.r * (a.portrait ? 0.72 : 0.78);
+      let top = a[t][1] + below;
+      if (a.portrait) {
+        top = Math.max(top, floor + PLAQUE_GAP);
+        if (t === 'outpost') top = Math.min(top, h - (heights[t] ?? 0) - 12);
+        floor = top + (heights[t] ?? 0);
+      }
+      tops[t] = top;
+    }
+  }
+
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (reducedMotion || e.pointerType !== 'mouse' || !w) return;
     const x = (e.clientX / w) * 2 - 1;
@@ -114,17 +143,19 @@ export function BiomeWorldMap({
       </header>
 
       {a &&
-        (['launchpads', 'rwa', 'outpost'] as const).map((t) => {
-          const [x, y] = a[t];
+        TERRITORIES.map((t) => {
+          const [x] = a[t];
           const p = plaques[t];
-          const below = t === 'outpost' ? (a.portrait ? -a.r * 0.55 : a.r * 0.32) : a.r * (a.portrait ? 0.72 : 0.78);
           const px = t === 'outpost' && a.portrait ? Math.min(w - 126, x + a.r * 0.5 + 112) : Math.max(150, Math.min(w - 150, x));
           return (
             <button
               key={t}
+              ref={(el) => {
+                plaqueRefs.current[t] = el;
+              }}
               type="button"
               className={`lab-map-plaque is-${t}${hot === t ? ' is-hot' : ''}`}
-              style={{ left: `${f1(px)}px`, top: `${f1(y + below)}px` }}
+              style={{ left: `${f1(px)}px`, top: `${f1(tops[t] ?? 0)}px` }}
               onClick={() => enter(t)}
               onPointerEnter={hover(t)}
               onPointerLeave={hover(null)}
@@ -248,6 +279,15 @@ function MapScene({
           <stop offset=".55" stopColor="#7a92ff" stopOpacity=".34" />
           <stop offset="1" stopColor="#7a92ff" stopOpacity="0" />
         </radialGradient>
+        <linearGradient id="map-lh-beam" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff1b0" stopOpacity=".75" />
+          <stop offset="1" stopColor="#ffb347" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id="map-lh-halo">
+          <stop offset="0" stopColor="#fff1b0" stopOpacity=".9" />
+          <stop offset=".35" stopColor="#ffb347" stopOpacity=".35" />
+          <stop offset="1" stopColor="#ffb347" stopOpacity="0" />
+        </radialGradient>
         <radialGradient id="map-shallow-mint">
           <stop offset=".3" stopColor="#14f195" stopOpacity=".3" />
           <stop offset="1" stopColor="#14f195" stopOpacity="0" />
@@ -283,7 +323,10 @@ function MapScene({
         {/* WEST ISLAND · Volcanic Hatchery */}
         <g {...props('launchpads')}>
           <circle cx={wx} cy={wy} r={r * 1.55} fill="url(#map-shallow-hot)" className="lab-map-shallow" />
+          <Bathymetry cx={wx} cy={wy + r * 0.18} rx={r * 1.02} ry={r * 0.6} seed={11} />
           <circle cx={wx} cy={wy + r * 0.1} r={r * 1.05} className="lab-map-beacon" style={delay(0)} />
+          <Cliffs cx={wx} cy={wy + r * 0.14} rx={r * 1.02} ry={r * 0.6} r={r} seed={11} bands={[hatch.ground[4], hatch.ground[3], '#b9875a']} />
+          <Foam cx={wx} cy={wy + r * 0.14} rx={r * 1.02} ry={r * 0.6} seed={11} />
           <path d={islandPath(wx, wy + r * 0.14, r * 1.02, r * 0.6, 11)} fill="#f0d9a8" opacity=".9" />
           <path d={islandPath(wx, wy + r * 0.08, r * 0.94, r * 0.54, 11)} fill={hatch.ground[1]} />
           <path d={islandPath(wx, wy - r * 0.02, r * 0.78, r * 0.42, 23)} fill={hatch.ground[2]} />
@@ -307,14 +350,17 @@ function MapScene({
         {/* EAST METROPOLIS · First Cities */}
         <g {...props('rwa')}>
           <circle cx={ex} cy={ey} r={r * 1.55} fill="url(#map-shallow-cool)" className="lab-map-shallow" />
+          <Bathymetry cx={ex} cy={ey + r * 0.2} rx={r * 1.0} ry={r * 0.58} seed={41} />
           <circle cx={ex} cy={ey + r * 0.1} r={r * 1.05} className="lab-map-beacon is-cool" style={delay(1.1)} />
+          <Cliffs cx={ex} cy={ey + r * 0.16} rx={r * 1.0} ry={r * 0.58} r={r} seed={41} bands={[city.ground[4], city.ground[3], '#8f9ad8']} />
+          <Foam cx={ex} cy={ey + r * 0.16} rx={r * 1.0} ry={r * 0.58} seed={41} />
           <path d={islandPath(ex, ey + r * 0.16, r * 1.0, r * 0.58, 41)} fill="#dfe5ff" opacity=".85" />
           <path d={islandPath(ex, ey + r * 0.1, r * 0.92, r * 0.52, 41)} fill={city.ground[1]} />
           <clipPath id="map-city-clip">
             <rect x={ex - r * 1.2} y={ey - r * 2} width={r * 2.4} height={r * 2.2} />
           </clipPath>
           <g className="lab-map-skyline" clipPath="url(#map-city-clip)">
-            <TowerRow towers={scene.towers} baseY={ey + r * 0.08} sc={r / 260} />
+            <GroupedTowerRow towers={scene.towers} baseY={ey + r * 0.08} sc={r / 260} />
           </g>
           <path d={islandPath(ex, ey + r * 0.26, r * 0.86, r * 0.34, 53)} fill={city.ground[2]} />
           <ArtSprite name="first-cities" x={ex + r * 0.42} y={ey + r * 0.3} scale={sc * 0.42} />
@@ -329,8 +375,7 @@ function MapScene({
         <g {...props('outpost')}>
           <circle cx={ox} cy={oy} r={r * 0.62} fill="url(#map-shallow-mint)" className="lab-map-shallow" />
           <circle cx={ox} cy={oy} r={r * 0.34} className="lab-map-beacon is-mint" style={delay(0.6)} />
-          <path d={islandPath(ox, oy + r * 0.04, r * 0.26, r * 0.11, 61)} fill={hatch.ground[2]} />
-          <ArtSprite name="flag" x={ox} y={oy} scale={sc * 0.62} />
+          <Outpost x={ox} y={oy} r={r} rock={hatch.ground[2]} cliff={hatch.ground[4]} />
         </g>
       </g>
 
@@ -338,6 +383,94 @@ function MapScene({
       <Compass x={a.portrait ? w - 32 : w - 64} y={a.portrait ? h * 0.47 : h - 74} />
       <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
     </svg>
+  );
+}
+
+/** Concentric depth rings around an island: the shelf falling away into the deep. */
+function Bathymetry({ cx, cy, rx, ry, seed }: { cx: number; cy: number; rx: number; ry: number; seed: number }) {
+  return (
+    <g className="lab-map-depth" aria-hidden>
+      {[1.2, 1.42, 1.7].map((k, i) => (
+        <path key={k} d={islandPath(cx, cy, rx * k, ry * k, seed)} style={{ opacity: 0.32 - i * 0.09 }} />
+      ))}
+    </g>
+  );
+}
+
+/**
+ * The island's sculpted underside: the same coastline dropped in steps, darkest at the bottom, so its
+ * edge reads as layered rock strata and a cliff face above the sea rather than a flat plate.
+ */
+function Cliffs({ cx, cy, rx, ry, r, seed, bands }: { cx: number; cy: number; rx: number; ry: number; r: number; seed: number; bands: [string, string, string] }) {
+  return (
+    <g aria-hidden>
+      <ellipse cx={cx} cy={cy + r * 0.34} rx={rx * 1.02} ry={ry * 0.62} fill="#0b1440" opacity=".45" />
+      {[0.24, 0.16, 0.08].map((dy, i) => (
+        <path key={dy} d={islandPath(cx, cy + r * dy, rx * (0.97 + i * 0.01), ry * (0.96 + i * 0.01), seed)} fill={bands[i]} />
+      ))}
+      {/* Strata lines across the cliff face. */}
+      <path d={islandPath(cx, cy + r * 0.2, rx * 0.975, ry * 0.965, seed)} fill="none" stroke="#fff" strokeOpacity=".08" strokeWidth={Math.max(1, r * 0.01)} />
+    </g>
+  );
+}
+
+/** Two broken rings of surf drifting around the shore. */
+function Foam({ cx, cy, rx, ry, seed }: { cx: number; cy: number; rx: number; ry: number; seed: number }) {
+  return (
+    <g className="lab-map-foam" aria-hidden>
+      <path d={islandPath(cx, cy + ry * 0.12, rx * 1.07, ry * 1.1, seed)} />
+      <path d={islandPath(cx, cy + ry * 0.16, rx * 1.15, ry * 1.2, seed)} className="is-outer" />
+    </g>
+  );
+}
+
+/** The Field Dispatch outpost: a rock, a wooden dock with the dispatch flag, and a striped lighthouse. */
+function Outpost({ x, y, r, rock, cliff }: { x: number; y: number; r: number; rock: string; cliff: string }) {
+  const lx = x - r * 0.06;
+  const base = y - r * 0.01;
+  const hgt = r * 0.5;
+  const top = base - hgt;
+  const wb = r * 0.075;
+  const wt = r * 0.05;
+  const half = (yy: number) => wt + (wb - wt) * ((yy - top) / hgt);
+  const band = (y0: number, y1: number) => `M${f1(lx - half(y1))},${f1(y1)} L${f1(lx - half(y0))},${f1(y0)} L${f1(lx + half(y0))},${f1(y0)} L${f1(lx + half(y1))},${f1(y1)}Z`;
+  const stripes = [0, 1, 2, 3, 4].map((i) => [top + (hgt * i) / 5, top + (hgt * (i + 1)) / 5] as const);
+  const lantern = top - r * 0.05;
+  const plankY = y + r * 0.05;
+  const dock0 = x + r * 0.14;
+  const dock1 = x + r * 0.56;
+  const beam = r * 1.1;
+  return (
+    <g>
+      <path d={islandPath(x, y + r * 0.1, r * 0.27, r * 0.12, 61)} fill={cliff} />
+      <path d={islandPath(x, y + r * 0.04, r * 0.26, r * 0.11, 61)} fill={rock} />
+      {/* Dock: posts, deck, plank seams. */}
+      {[0.2, 0.34, 0.48].map((f) => (
+        <rect key={f} x={x + r * f} y={plankY} width={r * 0.022} height={r * 0.1} rx={r * 0.006} fill="#5a3a22" />
+      ))}
+      <rect x={dock0} y={plankY - r * 0.02} width={dock1 - dock0} height={r * 0.045} rx={r * 0.01} fill="#a8723f" />
+      <rect x={dock0} y={plankY - r * 0.02} width={dock1 - dock0} height={r * 0.012} rx={r * 0.006} fill="#d9a066" />
+      {[0.22, 0.3, 0.38, 0.46].map((f) => (
+        <line key={f} x1={x + r * f} x2={x + r * f} y1={plankY - r * 0.018} y2={plankY + r * 0.024} stroke="#5a3a22" strokeOpacity=".6" strokeWidth={Math.max(0.6, r * 0.005)} />
+      ))}
+      <ArtSprite name="flag" x={dock1 - r * 0.05} y={plankY - r * 0.02} scale={(r / 200) * 0.34} />
+      {/* Lighthouse: the soft sweeping beam behind, then the tower. */}
+      <g transform={`translate(${f1(lx)} ${f1(lantern)})`}>
+        <circle r={r * 0.26} fill="url(#map-lh-halo)" className="lab-map-lh-halo" />
+        <g className="lab-map-lh-beam">
+          <path d={`M0,0 L${f1(beam)},${f1(-r * 0.1)} L${f1(beam)},${f1(r * 0.1)}Z`} fill="url(#map-lh-beam)" />
+          <path d={`M0,0 L${f1(-beam)},${f1(-r * 0.1)} L${f1(-beam)},${f1(r * 0.1)}Z`} fill="url(#map-lh-beam)" />
+        </g>
+      </g>
+      <ellipse cx={lx} cy={base + r * 0.01} rx={wb * 1.6} ry={r * 0.02} fill="#0b0a24" opacity=".35" />
+      {stripes.map(([y0, y1], i) => (
+        <path key={i} d={band(y0, y1)} fill={i % 2 === 0 ? '#e0484f' : '#f2f0fa'} />
+      ))}
+      <rect x={lx - wt} y={top} width={wt * 0.55} height={hgt} fill="#fff" opacity=".14" />
+      <rect x={lx - wt * 1.5} y={top - r * 0.018} width={wt * 3} height={r * 0.022} rx={r * 0.006} fill="#2a2342" />
+      <rect x={lx - wt * 0.8} y={lantern - r * 0.03} width={wt * 1.6} height={r * 0.05} rx={r * 0.008} fill="#ffd98a" />
+      <path d={`M${f1(lx - wt * 1.05)},${f1(lantern - r * 0.03)} Q${f1(lx)},${f1(lantern - r * 0.1)} ${f1(lx + wt * 1.05)},${f1(lantern - r * 0.03)}Z`} fill="#e0484f" />
+    </g>
   );
 }
 
