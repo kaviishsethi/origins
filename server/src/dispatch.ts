@@ -5,7 +5,7 @@
 import { cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { extinctionCache, mondayOf, rankDexes } from './extinction.ts';
-import { getRwaData } from './rwa.ts';
+import { getRwaData, rwaHeadline } from './rwa.ts';
 import type {
   DexSurvivalReport,
   ExtinctionHistoryPoint,
@@ -99,20 +99,10 @@ export function headlineMover(sectors: SectorPulse[]): SectorPulse | undefined {
     .sort((a, b) => Math.abs(b.change24hPct) - Math.abs(a.change24hPct))[0];
 }
 
-/** One sentence on First Cities: the tokenized-stock share of TradFi and the off-hours share of moves. */
+/** One sentence on First Cities: the RWA lab's own headline, so the page and the dispatch quote one set of numbers. */
 export function rwaBullet(rwa: RwaBiomeData | null | undefined): string | null {
-  if (!rwa) return null;
-  const equities = rwa.tradfiScale.find((s) => s.id === 'equities');
-  const lead = rwa.offHours[0];
-  const parts: string[] = [];
-  if (equities) parts.push(`tokenized stocks are ${equities.sharePct}% of the ${equities.tradfiLabel} (${compactUsd(equities.tokenizedUsd)})`);
-  if (lead) {
-    parts.push(
-      `${Math.round(lead.offHoursMoveSharePct)}% of $${lead.symbol}'s 7-day price movement came with the NYSE closed ` +
-        `(${Math.round(lead.offHoursTimeSharePct)}% of the hours)`,
-    );
-  }
-  return parts.length ? `First Cities: ${parts.join('; ')}.` : null;
+  if (!rwa || (rwa.tradfiScale.length === 0 && rwa.offHours.length === 0)) return null;
+  return `First Cities: ${rwaHeadline(rwa.tradfiScale, rwa.offHours)}`;
 }
 
 /** The most recent snapshot from an earlier week than `weekOf`, if any. */

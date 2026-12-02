@@ -12,7 +12,7 @@ import { fmtCompactUsd, fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
 import { embeddedOutfitCss } from '../wallet/exportCard.ts';
 import { downloadBlob } from '../lab/share.ts';
-import { cohortWindow, fmtCount, fmtRate, fmtShare, inSentence, margin, pct0, rankDexes } from '../lab/labData.ts';
+import { cohortWindow, fmtCount, fmtRate, fmtShare, inSentence, labHeadline, margin, pct0, rankDexes, rwaHeadline } from '../lab/labData.ts';
 import type { DetectedEra, ExtinctionLabData, OffHoursAsset, RwaBiomeData, WorldData } from '../../../shared/types.ts';
 
 export const MEDIA_CARD_WIDTH = 1200;
@@ -115,17 +115,8 @@ export function buildExtinctionLabSvg(lab: ExtinctionLabData, fontCss = ''): str
   const pal = PALETTES.asteroid;
   const dexes = rankDexes(lab);
   const n = lab.totalSampledPools;
-  const best = dexes[0];
-  const worst = dexes[dexes.length - 1];
-  // The card states the finding in one breath; the margins and counts are in the rows below.
-  const head = wrap(
-    best && worst
-      ? `Of ${n} Solana launches, ${best.name} kept ${pct0(best.day30RatePct)} trading at day 30. ${worst.name} kept ${pct0(worst.day30RatePct)}.`
-      : lab.headlineFinding,
-    30,
-    1040,
-    2,
-  );
+  // The card states the finding in one breath (the Hatchery's own headline); margins and counts are in the rows.
+  const head = wrap(labHeadline(lab), 30, 1040, 2);
 
   const labelX = 78;
   const trackX = 360;
@@ -227,8 +218,8 @@ function dayNightSvg(a: OffHoursAsset, x: number, y: number, w: number, h: numbe
 const RULER_LABELS = ['$1B', '$10B', '$100B', '$1T', '$10T', '$100T'];
 
 export function buildRwaSvg(rwa: RwaBiomeData, fontCss = ''): string {
-  // 25 px fits the server's two-clause headline (~150 characters) on two lines without an ellipsis.
-  const head = wrap(rwa.headlineFinding, 25, 1044, 2);
+  // The honest two-clause headline (the off-hours share always beside its share of the clock): 25 px on two lines.
+  const head = wrap(rwaHeadline(rwa), 25, 1044, 2);
   const date = new Date(rwa.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
   // Left: three scale rows on one $1B–$100T log ruler (mint = onchain, gold = the TradFi market).

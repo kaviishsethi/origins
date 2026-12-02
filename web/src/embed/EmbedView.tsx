@@ -3,6 +3,7 @@
 //   /embed/extinction-lab            five DEXes: Day-30 and Today survival
 //   /embed/extinction-lab?dex=<id>   one DEX: Day 1 → 7 → 30 → Today with alive/fossil counts
 //   /embed/rwa                       RWAs vs. TradFi: scale, $NVDAx off-hours move, top Solana holders
+//                                    (the Lab's snippet sizes it 680 px tall so the credit never clips)
 //   /embed/era/<id>                  one chapter's ground, hero stat and four metrics
 //
 // Each carries the linked CoinGecko credit and a link back to the full view.
@@ -13,9 +14,9 @@ import type { EraId } from '../../../shared/eras.ts';
 import { Attribution } from '../components/Attribution.tsx';
 import markUrl from '../art/gecko/mark.svg';
 import { useApi } from '../lab/useExtinctionLab.ts';
-import { SurvivalBars } from '../lab/ExtinctionLab.tsx';
+import { SurvivalBars } from '../lab/HatcheryWorld.tsx';
 import { DayNightChart } from '../lab/RwaBiome.tsx';
-import { checkpoint, cohortWindow, fmtCount, fmtRate, fmtShare, isDexId, margin, pct0, rankDexes } from '../lab/labData.ts';
+import { checkpoint, cohortWindow, fmtCount, fmtRate, fmtShare, isDexId, margin, pct0, rankDexes, rwaHeadline } from '../lab/labData.ts';
 import { eraGround } from '../export/mediaCards.ts';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
 import { PALETTES } from '../world/palettes.ts';
@@ -41,9 +42,9 @@ export function EmbedView() {
   );
 }
 
-function EmbedFrame({ children, open, accent }: { children: ReactNode; open: { href: string; label: string }; accent?: string }) {
+function EmbedFrame({ children, open, accent, className }: { children: ReactNode; open: { href: string; label: string }; accent?: string; className?: string }) {
   return (
-    <div className="embed" style={accent ? { ['--embed-accent' as string]: accent } : undefined}>
+    <div className={className ? `embed ${className}` : 'embed'} style={accent ? { ['--embed-accent' as string]: accent } : undefined}>
       <div className="embed-body">{children}</div>
       <footer className="embed-foot">
         <span className="embed-brand">
@@ -204,8 +205,8 @@ function RwaEmbed() {
     .sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))
     .slice(0, 3);
   return (
-    <EmbedFrame open={open} accent="#7a92ff">
-      <EmbedHead kicker="RWAs vs. TradFi · First Cities · live" title="Wall Street sleeps. Solana doesn’t." sub={data.headlineFinding} />
+    <EmbedFrame open={open} accent="#7a92ff" className="embed-rwa">
+      <EmbedHead kicker="RWAs vs. TradFi · First Cities · live" title="Wall Street sleeps. Solana doesn’t." sub={rwaHeadline(data)} />
       <ul className="embed-rwa-scale">
         {data.tradfiScale.map((s) => (
           <li key={s.id}>

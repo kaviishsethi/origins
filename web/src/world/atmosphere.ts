@@ -69,12 +69,35 @@ export function stars(rng: Rng, n: number, x0: number, x1: number, y1: number): 
   return r;
 }
 
-/** One drifting stylized wisp cloud. */
+/** A lobed outline over a flat base: round arcs through `crest` (fractions of w / h), left → right. */
+function lobes(x: number, y: number, w: number, h: number, crest: ReadonlyArray<readonly [number, number]>): string {
+  let d = `M${f1(x)},${f1(y)}`;
+  let px = x;
+  let py = y;
+  for (const [fx, fy] of crest) {
+    const nx = x + fx * w;
+    const ny = y - fy * h;
+    const r = Math.hypot(nx - px, ny - py) * 0.56;
+    d += ` A${f1(r)},${f1(r)} 0 0 1 ${f1(nx)},${f1(ny)}`;
+    px = nx;
+    py = ny;
+  }
+  return `${d}Z`;
+}
+
+const CUMULUS = [[0.17, 0.5], [0.4, 0.96], [0.64, 0.82], [0.85, 0.42], [1, 0]] as const;
+const CUMULUS_LIT = [[0.15, 0.56], [0.37, 0.9], [0.58, 0.62]] as const;
+
+/**
+ * One soft Kurzgesagt cumulus: a flat base under round lobes of different sizes, and a lit crown on
+ * the sun side. `h` is the base thickness (the lobes rise ~1.8× it).
+ */
 export function wisp(x: number, y: number, w: number, h: number, c: string, o: number): string {
+  const H = h * 1.8;
   return (
     `<g opacity="${o}">` +
-    `<path d="M${f1(x)},${f1(y)} C${f1(x + w * 0.22)},${f1(y - h)} ${f1(x + w * 0.62)},${f1(y - h * 1.15)} ${f1(x + w)},${f1(y - h * 0.15)} C${f1(x + w * 0.78)},${f1(y + h * 0.28)} ${f1(x + w * 0.3)},${f1(y + h * 0.3)} ${f1(x)},${f1(y)}Z" fill="${c}"/>` +
-    `<path d="M${f1(x + w * 0.12)},${f1(y - h * 0.35)} C${f1(x + w * 0.3)},${f1(y - h * 0.95)} ${f1(x + w * 0.6)},${f1(y - h * 1.02)} ${f1(x + w * 0.85)},${f1(y - h * 0.5)} C${f1(x + w * 0.6)},${f1(y - h * 0.7)} ${f1(x + w * 0.3)},${f1(y - h * 0.6)} ${f1(x + w * 0.12)},${f1(y - h * 0.35)}Z" fill="#fff" opacity=".45"/>` +
+    `<path d="${lobes(x, y, w, H, CUMULUS)}" fill="${c}"/>` +
+    `<path d="${lobes(x + w * 0.16, y - H * 0.3, w * 0.5, H * 0.66, CUMULUS_LIT)}" fill="#fff" opacity=".4"/>` +
     `</g>`
   );
 }

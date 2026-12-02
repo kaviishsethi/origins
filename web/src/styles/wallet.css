@@ -310,6 +310,20 @@
 .wallet-hero-mobile .wallet-benchmark-note {
   font-size: 11.5px;
 }
+/* Phone stop 07: the survival badge and its footnote are part of the frosted card, so the card rises
+   and drops the plain-words note (the badge says it) to end well above the gecko's ground band. */
+.wallet-life .wallet-hero-mobile.wallet-hero-has-badge {
+  top: calc(env(safe-area-inset-top, 0px) + 96px);
+}
+.wallet-hero-has-badge.wallet-hero-mobile .wallet-note {
+  display: none;
+}
+.wallet-hero-has-badge.wallet-hero-mobile .wallet-benchmark {
+  margin: 10px 0 0;
+  max-width: none;
+  padding: 8px 10px;
+  background: rgba(20, 241, 149, 0.1);
+}
 .wallet-share-links a {
   text-decoration: none;
 }

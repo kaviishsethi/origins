@@ -236,23 +236,19 @@ export function marginsOverlap(a: DexSurvivalReport, b: DexSurvivalReport): bool
   return Math.abs(a.day30RatePct - b.day30RatePct) <= a.day30MarginPct + b.day30MarginPct;
 }
 
-export function headlineFinding(ranked: DexSurvivalReport[], from: string, to: string): string {
+/**
+ * The Lab's one-line finding: cohort size and both ends of the day-30 ranking, nothing else. Margins and
+ * cohort dates live in the structured DEX and cohort fields; the caveat appears only when the 95% margins
+ * of the top and bottom venues overlap.
+ */
+export function headlineFinding(ranked: DexSurvivalReport[]): string {
   if (ranked.length === 0) return 'The Extinction Lab could not sample any pools right now.';
   const hi = ranked[0];
   const lo = ranked[ranked.length - 1];
-  if (hi === lo) {
-    return (
-      `Of ${hi.sampleSize} ${hi.name} pools launched ${from} to ${to}, ${pct(hi.day30RatePct)} were still trading on day 30 ` +
-      `(±${hi.day30MarginPct} pts) and ${pct(hi.todayRatePct)} are alive today.`
-    );
-  }
-  const caveat = marginsOverlap(hi, lo) ? ' The gap is inside the 95% margins, so the ranking is provisional.' : '';
-  return (
-    `Of pools launched ${from} to ${to}, ${hi.name}'s ${hi.habitatLabel} kept ${pct(hi.day30RatePct)} trading to day 30 ` +
-    `(±${hi.day30MarginPct} pts, n=${hi.sampleSize}) and ${pct(hi.todayRatePct)} alive today; ` +
-    `${lo.name}'s ${lo.habitatLabel} kept ${pct(lo.day30RatePct)} (±${lo.day30MarginPct} pts, n=${lo.sampleSize}) ` +
-    `and ${pct(lo.todayRatePct)} alive today.${caveat}`
-  );
+  const n = ranked.reduce((sum, r) => sum + r.sampleSize, 0);
+  if (hi === lo) return `Of ${n} ${hi.name} launches, ${pct(hi.day30RatePct)} were still trading at day 30.`;
+  const caveat = marginsOverlap(hi, lo) ? ' Provisional: the gap is inside the 95% margins.' : '';
+  return `Of ${n} Solana launches, ${hi.name} kept ${pct(hi.day30RatePct)} trading at day 30. ${lo.name} kept ${pct(lo.day30RatePct)}.${caveat}`;
 }
 
 /** Round-robin across the launch-hour slices, deduplicated by address, so a thin slice is topped up evenly. */
@@ -437,7 +433,7 @@ export function assembleLab(
       `The same pools are checked at every checkpoint. A pool is still trading on day N if its daily OHLCV shows $${ACTIVE_VOLUME_USD}+ traded ` +
       `on day N or later; alive today needs $${LIQUIDITY_USD.toLocaleString('en-US')}+ liquidity and $${ACTIVE_VOLUME_USD}+ volume in the last 24 h. ` +
       `Margins are 95% confidence (normal approximation).`,
-    headlineFinding: headlineFinding(ranked, from, to),
+    headlineFinding: headlineFinding(ranked),
     highestSurvivalDex: ranked[0].dexId,
     lowestSurvivalDex: ranked[ranked.length - 1].dexId,
     dexes: reports,

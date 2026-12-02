@@ -1,5 +1,7 @@
 /* The Extinction Lab (web/src/lab/*) and its bare embeds (web/src/embed/*).
-   The terrain is the Kurzgesagt world; data sits on the same frosted ink cards as the story card. */
+   Three spatial layers, each a full-viewport Kurzgesagt scene: the world map, the Volcanic Hatchery
+   and First Cities. Scenes are drawn in px (1 SVG unit = 1 CSS px), so every label size here is real.
+   Data sits on one opaque ink rail (rgba(21, 18, 42, 0.92)) so the art never bleeds through a chart. */
 
 .lab-app {
   position: fixed;
@@ -7,33 +9,67 @@
   overflow: hidden;
   color: var(--paper);
   background: var(--bg);
+  font-family: var(--font);
 }
 
-/* --- Backdrop ------------------------------------------------------------------------------ */
-.lab-backdrop {
+/* --- Layers and the camera dive ---------------------------------------------------------- */
+.lab-view {
   position: absolute;
   inset: 0;
+}
+.lab-view.is-leaving {
   pointer-events: none;
-  animation: lab-fade 0.5s ease both;
 }
-.lab-backdrop-svg {
+.lab-view.is-leaving.is-dive {
+  animation: lab-dive-out 0.55s cubic-bezier(0.55, 0, 0.75, 0.2) forwards;
+}
+.lab-view.is-leaving.is-rise {
+  animation: lab-rise-out 0.55s cubic-bezier(0.55, 0, 0.75, 0.2) forwards;
+}
+.lab-view.is-arriving.is-dive {
+  animation: lab-dive-in 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.lab-view.is-arriving.is-rise {
+  animation: lab-rise-in 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.lab-iris {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
+  z-index: 30;
+  pointer-events: none;
+  background: var(--iris-tint);
+  animation: lab-iris 0.55s cubic-bezier(0.6, 0, 0.8, 0.3) forwards;
 }
-.lab-backdrop canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+@keyframes lab-dive-out {
+  to {
+    transform: scale(2.6);
+  }
 }
-/* A soft ink wash at the top keeps the headline legible on bright skies. */
-.lab-backdrop-shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(14, 11, 34, 0.55) 0%, rgba(14, 11, 34, 0.12) 38%, rgba(14, 11, 34, 0) 60%);
+@keyframes lab-rise-out {
+  to {
+    transform: scale(0.8);
+    opacity: 0.4;
+  }
+}
+@keyframes lab-dive-in {
+  from {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+@keyframes lab-rise-in {
+  from {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+@keyframes lab-iris {
+  from {
+    clip-path: circle(0 at var(--iris-x) var(--iris-y));
+  }
+  to {
+    clip-path: circle(150vmax at var(--iris-x) var(--iris-y));
+  }
 }
 @keyframes lab-fade {
   from {
@@ -44,47 +80,32 @@
   }
 }
 
-.lab-scroll {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scroll-behavior: smooth;
-}
-
-/* --- Top bar (same brand row as the two lives) --------------------------------------------- */
+/* --- Top bar: brand · ModeSwitch (centre, never covered) · sound ------------------------------ */
 .lab-topbar {
-  display: flex;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 14px;
-  padding: 22px 24px 0;
+  gap: 12px;
+  padding: 18px 24px 0;
+  pointer-events: none;
+}
+.lab-topbar > * {
+  pointer-events: auto;
 }
 .lab-topbar .lab-brand {
   position: static;
+  justify-self: start;
 }
 .lab-topbar .origins-sound {
-  margin-left: auto;
+  justify-self: end;
 }
 
-/* --- Layout -------------------------------------------------------------------------------- */
-.lab-main {
-  width: min(1180px, calc(100% - 48px));
-  margin: 0 auto;
-  padding: 7vh 0 28vh;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.lab-hero h1 {
-  margin: 6px 0 0;
-  font: 800 clamp(34px, 4.4vw, 60px) / 1.02 var(--font);
-  letter-spacing: -0.02em;
-  text-shadow: 0 2px 18px rgba(10, 5, 32, 0.45);
-}
-.lab-hero-terrain {
-  font-weight: 600;
-  color: rgba(242, 240, 250, 0.72);
-}
+/* --- Shared type ------------------------------------------------------------------------- */
 .lab-eyebrow,
 .lab-kicker {
   margin: 0;
@@ -95,14 +116,7 @@
 }
 .lab-eyebrow {
   color: var(--solana-end);
-  text-shadow: 0 1px 8px rgba(10, 5, 32, 0.6);
-}
-.lab-hero-blurb {
-  margin: 10px 0 0;
-  max-width: 60ch;
-  font: 500 18px/1.45 var(--font);
-  color: rgba(255, 255, 255, 0.92);
-  text-shadow: 0 1px 10px rgba(10, 5, 32, 0.6);
+  text-shadow: 0 1px 8px rgba(10, 5, 32, 0.7);
 }
 .lab-muted {
   margin: 0;
@@ -112,26 +126,20 @@
 .lab-footnote {
   margin: 4px 0 0;
   color: var(--mute);
-  font: 500 13px/1.45 var(--font);
+  font: 500 12px/1.45 var(--font);
 }
-
-/* Frosted ink card: the story card's look, a touch denser for tables. */
-.lab-card {
-  padding: 22px 24px;
-  border-radius: 22px;
-  background: rgba(15, 12, 34, 0.74);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  -webkit-backdrop-filter: blur(16px) saturate(1.15);
-  backdrop-filter: blur(16px) saturate(1.15);
-  box-shadow: 0 16px 44px rgba(10, 7, 26, 0.36);
-  box-sizing: border-box;
-  min-width: 0;
+.lab-world-title {
+  margin: 4px 0 0;
+  font: 800 clamp(28px, 3vw, 42px) / 1.05 var(--font);
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 18px rgba(10, 5, 32, 0.55);
 }
-.lab-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  animation: lab-fade 0.35s ease both;
+.lab-world-finding {
+  margin: 10px 0 0;
+  font: 600 15.5px/1.45 var(--font);
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 10px rgba(10, 5, 32, 0.8);
+  text-wrap: pretty;
 }
 .lab-state {
   display: flex;
@@ -149,185 +157,1061 @@
   align-items: center;
   flex-wrap: wrap;
 }
-
-/* --- Biome switcher ------------------------------------------------------------------------ */
-.lab-biomes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 6px;
-  border-radius: 20px;
-  background: rgba(15, 12, 34, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-}
-.lab-biome {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  min-height: 56px;
-  border-radius: 14px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--paper);
-  cursor: pointer;
-  text-align: left;
-  font-family: var(--font);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.lab-biome:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-.lab-biome.is-on {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: color-mix(in srgb, var(--biome) 70%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--biome) 35%, transparent), 0 0 22px color-mix(in srgb, var(--biome) 30%, transparent);
-}
-.lab-biome-badge {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  padding: 3px;
-  background: color-mix(in srgb, var(--biome) 40%, transparent);
-  box-sizing: border-box;
-}
-.lab-biome.is-on .lab-biome-badge {
-  background: var(--biome);
-  box-shadow: 0 0 14px var(--biome);
-}
-.lab-biome-badge span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-}
-.lab-biome-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.lab-biome-label {
-  font: 700 14px/1.15 var(--font);
-}
-.lab-biome-terrain {
-  font: 500 12px/1.2 var(--font);
-  color: var(--mute);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* --- Launchpads ---------------------------------------------------------------------------- */
-.lab-finding-text {
-  margin: 10px 0 0;
-  max-width: 62ch;
-  font: 700 clamp(20px, 2vw, 26px) / 1.3 var(--font);
-  text-wrap: pretty;
-}
 .lab-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-top: 18px;
 }
 .lab-action {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   text-decoration: none;
-  min-height: 42px;
 }
 .lab-action:disabled {
   opacity: 0.7;
   cursor: progress;
 }
 .lab-action-accent {
-  border-color: rgba(20, 241, 149, 0.5);
+  border-color: rgba(20, 241, 149, 0.55);
+}
+.lab-credit {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 4px;
+  font: 500 12px/1.2 var(--font);
+  color: var(--mute);
 }
 
-.lab-dexes {
+/* =============================================================================================
+   Layer 0 · The world map
+   ============================================================================================= */
+.lab-map {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0b1440;
+}
+.lab-map-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.lab-map canvas,
+.lab-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.lab-map-head {
+  position: absolute;
+  left: 24px;
+  top: 84px;
+  z-index: 4;
+  max-width: 440px;
+  pointer-events: none;
+}
+.lab-map-sub {
+  margin: 8px 0 0;
+  font: 500 15px/1.45 var(--font);
+  color: rgba(242, 240, 250, 0.88);
+  text-shadow: 0 1px 8px rgba(10, 5, 32, 0.7);
+}
+.lab-map-grid line {
+  stroke: #c8d2ff;
+  opacity: 0.07;
+  stroke-dasharray: 3 9;
+}
+.lab-map-grid text {
+  fill: #c8d2ff;
+  opacity: 0.45;
+  font: 600 11px var(--font);
+  letter-spacing: 0.1em;
+}
+.lab-map-layer {
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.lab-map-waves {
+  fill: none;
+  stroke: #9fb4ff;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0.16;
+  animation: lab-waves 7s ease-in-out infinite alternate;
+}
+@keyframes lab-waves {
+  to {
+    transform: translateX(10px);
+    opacity: 0.08;
+  }
+}
+.lab-map-route-glow {
+  fill: none;
+  stroke: #ffd98a;
+  stroke-width: 10;
+  opacity: 0.12;
+}
+.lab-map-route {
+  fill: none;
+  stroke: #ffd98a;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1 11;
+  animation: lab-route 2.4s linear infinite;
+}
+.lab-map-branch {
+  fill: none;
+  stroke: #14f195;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 1 9;
+  opacity: 0.6;
+  animation: lab-route 3s linear infinite;
+}
+@keyframes lab-route {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.lab-map-island {
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: 50% 70%;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.lab-map-island.is-hot {
+  transform: translateY(-6px) scale(1.03);
+}
+.lab-map-shallow {
+  opacity: 0.7;
+  transition: opacity 0.35s ease;
+}
+.lab-map-island.is-hot .lab-map-shallow {
+  opacity: 1;
+}
+.lab-map-beacon {
+  fill: none;
+  stroke: #ffb347;
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lab-beacon 3.4s ease-out infinite;
+}
+.lab-map-beacon.is-cool {
+  stroke: #9fb4ff;
+}
+.lab-map-beacon.is-mint {
+  stroke: #14f195;
+}
+.lab-map-island.is-hot .lab-map-beacon {
+  stroke-width: 3;
+}
+@keyframes lab-beacon {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+.lab-map-caldera {
+  animation: lab-bd-glow 3.6s ease-in-out infinite;
+}
+.lab-map-vein {
+  fill: none;
+  stroke: #ffb347;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.lab-map-compass circle {
+  fill: rgba(21, 18, 42, 0.5);
+  stroke: rgba(200, 210, 255, 0.35);
+}
+.lab-map-compass path {
+  fill: #ffd98a;
+}
+.lab-map-compass text {
+  fill: #ffd98a;
+  font: 700 11px var(--font);
+}
+.lab-map-plaque {
+  --accent: #ff7a3a;
+  position: absolute;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: min(310px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 16px 14px;
+  border-radius: 18px;
+  background: rgba(21, 18, 42, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 36px rgba(8, 6, 24, 0.45);
+  color: var(--paper);
+  text-align: left;
+  font-family: var(--font);
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.lab-map-plaque.is-rwa {
+  --accent: #7a92ff;
+}
+.lab-map-plaque.is-outpost {
+  --accent: #14f195;
+  width: min(270px, calc(100vw - 32px));
+}
+.lab-map-plaque.is-hot,
+.lab-map-plaque:focus-visible {
+  transform: translateX(-50%) translateY(-4px);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 42px color-mix(in srgb, var(--accent) 40%, transparent), 0 18px 40px rgba(8, 6, 24, 0.5);
+  outline: none;
+}
+.lab-map-plaque .lab-kicker {
+  color: var(--accent);
+  font-size: 11px;
+}
+.lab-map-plaque strong {
+  font: 800 21px/1.1 var(--font);
+}
+.lab-map-stat {
+  font: 600 13px/1.35 var(--font);
+  color: rgba(242, 240, 250, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+.lab-map-cta {
+  margin-top: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #0b0a24;
+  font: 800 13px/1 var(--font);
+}
+
+/* =============================================================================================
+   Layers 1A and 1B · the walkable worlds
+   ============================================================================================= */
+.lab-world {
+  --rail: clamp(340px, 30vw, 430px);
+  position: absolute;
+  inset: 0;
+}
+.lab-world-city {
+  --rail: clamp(360px, 31vw, 450px);
+}
+.lab-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.lab-stage-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.lab-cam {
+  transition: transform 0.9s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.lab-world-head {
+  position: absolute;
+  z-index: 5;
+  left: 24px;
+  top: 76px;
+  max-width: min(470px, calc(100vw - var(--rail) - 96px));
+  pointer-events: none;
+}
+.lab-world-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  pointer-events: auto;
+}
+.lab-back {
+  border-color: rgba(255, 255, 255, 0.32);
+  font-weight: 700;
+}
+.lab-world-hud {
+  position: absolute;
+  z-index: 5;
+  left: 24px;
+  right: calc(var(--rail) + 48px);
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+.lab-world-hud > * {
+  pointer-events: auto;
+}
+.lab-lens,
+.lab-tabs,
+.lab-cp {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(21, 18, 42, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.lab-lens button,
+.lab-tabs button,
+.lab-cp button {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 34px;
+  background: transparent;
+  color: var(--paper);
+  font: 700 13px/1 var(--font);
+}
+.lab-lens button:hover,
+.lab-tabs button:hover,
+.lab-cp button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.lab-lens .is-on,
+.lab-tabs .is-on {
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+  color: #0b0a24;
+}
+.lab-lens .is-on:hover,
+.lab-tabs .is-on:hover {
+  background: linear-gradient(90deg, var(--solana-start), var(--solana-end));
+}
+.lab-tabs {
+  display: flex;
+}
+.lab-tabs button {
+  flex: 1;
+}
+.lab-cp {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.05);
+}
+.lab-cp button {
+  padding: 6px 11px;
+  min-height: 30px;
+  font-size: 12px;
+}
+.lab-cp .is-on {
+  background: #fff;
+  color: #15122a;
+}
+.lab-cp .is-on:hover {
+  background: #fff;
+}
+.lab-dock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lab-dock-chip {
+  --hab: #14f195;
+  appearance: none;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 9px;
+  align-items: center;
+  flex: none;
+  padding: 8px 14px 8px 9px;
+  border-radius: 14px;
+  background: rgba(21, 18, 42, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--paper);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.lab-dock-chip:hover {
+  border-color: color-mix(in srgb, var(--hab) 60%, transparent);
+}
+.lab-dock-chip.is-on {
+  border-color: var(--hab);
+  background: rgba(21, 18, 42, 0.96);
+  box-shadow: inset 0 0 0 1px var(--hab), 0 0 24px color-mix(in srgb, var(--hab) 30%, transparent);
+}
+.lab-dock-key {
+  grid-row: span 2;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--hab);
+  font: 800 12px/1 var(--font);
+  color: var(--hab);
+}
+.lab-dock-chip.is-on .lab-dock-key {
+  background: var(--hab);
+  color: #15122a;
+}
+.lab-dock-name {
+  font: 700 13px/1.2 var(--font);
+  white-space: nowrap;
+}
+.lab-dock-value {
+  font: 600 12px/1.2 var(--font);
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lab-steppers {
+  display: flex;
+  gap: 8px;
+}
+.lab-steppers .origins-icon-btn {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+  background: rgba(21, 18, 42, 0.86);
+}
+.lab-steppers .origins-icon-btn:disabled,
+.lab-insp-steps .origins-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* The inspector rail: opaque enough that the art never bleeds through a chart. */
+.lab-insp {
+  position: absolute;
+  z-index: 6;
+  right: 24px;
+  top: 76px;
+  bottom: 22px;
+  width: var(--rail);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 18px 16px;
+  border-radius: 22px;
+  background: rgba(21, 18, 42, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 16px 44px rgba(10, 7, 26, 0.4);
+  scrollbar-width: thin;
+}
+/* The rail scrolls; its blocks keep their height instead of shrinking to fit. */
+.lab-insp > * {
+  flex-shrink: 0;
+}
+.lab-insp .lab-world-finding {
+  margin: 0;
+  font-size: 15px;
+  text-shadow: none;
+}
+.lab-insp-card {
+  --hab: #14f195;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: lab-fade 0.3s ease both;
+}
+.lab-insp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   gap: 12px;
 }
-.lab-dex {
+.lab-insp-head .lab-kicker {
+  color: var(--hab);
+  font-size: 11px;
+}
+.lab-insp-head h2,
+.lab-insp-district {
+  margin: 4px 0 2px;
+  font: 800 26px/1.1 var(--font);
+}
+.lab-insp-district {
+  font-size: 22px;
+}
+.lab-insp-title {
+  margin: 0;
+  font: 800 19px/1.25 var(--font);
+  text-wrap: balance;
+}
+.lab-insp-steps {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.lab-insp-steps .origins-icon-btn {
+  font-size: 20px;
+  line-height: 1;
+}
+.lab-insp-big {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 2px 0 0;
+}
+.lab-insp-big strong {
+  font: 800 40px/1 var(--font);
+  color: #14f195;
+  font-variant-numeric: tabular-nums;
+}
+.lab-insp-big span {
+  font: 600 13px/1.35 var(--font);
+  color: rgba(242, 240, 250, 0.86);
+}
+.lab-eggs {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 2px 0;
+}
+.lab-insp-embed {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.lab-insp .lab-actions {
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Real pools as compact rows (four columns fit a 390 px phone). */
+.lab-pools {
+  margin-top: 10px;
+}
+.lab-pool-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lab-pool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 40px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font: 500 13px/1.3 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-pool-row > span:not(.lab-pool-token) {
+  text-align: right;
+}
+.lab-pool-row.is-head {
+  padding: 4px 0;
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-pool-token {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.lab-pool-token a {
+  color: inherit;
+  text-decoration: none;
+}
+.lab-pool-token a:hover .lab-ticker {
+  border-color: var(--solana-end);
+}
+.lab-pool-token small {
+  font: 500 11px/1.2 var(--font);
+  color: var(--mute);
+}
+
+/* --- Hatchery scene ---------------------------------------------------------------------- */
+.lab-hab {
+  --hab: #14f195;
+  cursor: pointer;
+  outline: none;
+}
+.lab-hab-ring {
+  fill: none;
+  stroke: var(--hab);
+  stroke-width: 2;
+  stroke-dasharray: 4 7;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.lab-hab:hover .lab-hab-ring,
+.lab-hab.is-active .lab-hab-ring {
+  opacity: 0.9;
+}
+.lab-hab.is-active .lab-hab-ring {
+  animation: lab-route 2.2s linear infinite;
+}
+.lab-hab:focus-visible .lab-hab-ring,
+.lab-district [role='button']:focus-visible .lab-hab-ring {
+  stroke: #fff;
+  opacity: 1;
+}
+.lab-hab-beam {
+  transition: opacity 0.7s ease;
+}
+.lab-hab-beam-bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transition: transform 0.85s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.lab-hab-badge {
+  transition: transform 0.85s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.lab-hab-badge rect {
+  fill: rgba(21, 18, 42, 0.9);
+  stroke: rgba(255, 255, 255, 0.16);
+}
+.lab-hab.is-active .lab-hab-badge rect {
+  stroke: var(--hab);
+  stroke-width: 1.5;
+}
+.lab-hab-badge-value {
+  fill: #fff;
+  font: 800 15px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-hab-badge-unit {
+  fill: var(--mute);
+  font: 600 11px var(--font);
+}
+.lab-hab-badge-name {
+  fill: rgba(242, 240, 250, 0.92);
+  font: 700 12px var(--font);
+}
+.lab-hx-trail ellipse {
+  fill: #ffd98a;
+  opacity: 0.5;
+  animation: lab-stone 3.2s ease-in-out infinite;
+}
+@keyframes lab-stone {
+  50% {
+    opacity: 0.95;
+  }
+}
+.lab-hx-lava {
+  animation: lab-bd-glow 3.6s ease-in-out infinite;
+}
+.lab-dust {
+  fill: #f3dcc8;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lab-dust 0.7s ease-out forwards;
+}
+@keyframes lab-dust {
+  from {
+    opacity: 0.55;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(1.7);
+  }
+}
+
+/* --- First Cities scene ------------------------------------------------------------------- */
+.lab-fc-daysky {
+  opacity: 0;
+  transition: opacity 1.1s ease;
+}
+.is-day .lab-fc-daysky {
+  opacity: 1;
+}
+.lab-sky-stars {
+  transition: opacity 1.1s ease;
+}
+.is-day .lab-sky-stars {
+  opacity: 0;
+}
+.lab-fc-sun,
+.lab-fc-moon {
+  transition: transform 1.2s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.lab-fc-windows,
+.lab-district .lab-fc-window {
+  transition: opacity 1s ease;
+}
+.is-day .lab-fc-windows,
+.is-day .lab-district .lab-fc-window {
+  opacity: 0.32;
+}
+.lab-fc-promenade-glow {
+  fill: none;
+  stroke: #ffd98a;
+  stroke-width: 9;
+  opacity: 0.14;
+}
+.lab-fc-promenade-line {
+  fill: none;
+  stroke: #ffd98a;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 1 10;
+  opacity: 0.85;
+  animation: lab-route 2.4s linear infinite;
+}
+.lab-district {
+  cursor: default;
+}
+.lab-district [role='button'] {
+  cursor: pointer;
+  outline: none;
+}
+.lab-district:hover .lab-hab-ring {
+  opacity: 0.9;
+}
+.lab-fc-skypill {
+  cursor: pointer;
+  outline: none;
+}
+.lab-fc-skypill rect {
+  fill: rgba(10, 16, 64, 0.94);
+  stroke: #ffd27a;
+  stroke-width: 1.5;
+  transition: fill 0.6s ease;
+}
+.lab-fc-skypill text {
+  fill: #ffe6b5;
+  font: 700 12px var(--font);
+}
+.lab-fc-skypill.is-day rect {
+  fill: #ffd27a;
+}
+.lab-fc-skypill.is-day text {
+  fill: #2a1a08;
+}
+.lab-fc-skypill:focus-visible rect {
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+.lab-vault {
+  cursor: pointer;
+  outline: none;
+}
+.lab-vault-glass {
+  stroke: rgba(192, 204, 255, 0.55);
+  stroke-width: 1.2;
+}
+.lab-vault:hover .lab-vault-glass,
+.lab-vault:focus-visible .lab-vault-glass,
+.lab-vault.is-on .lab-vault-glass {
+  stroke: #fff;
+  stroke-width: 2;
+}
+.lab-vault-value,
+.lab-vault-name,
+.lab-vault-share {
+  paint-order: stroke;
+  stroke: rgba(10, 8, 30, 0.82);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.lab-vault-value {
+  fill: #fff;
+  font: 800 13px var(--font);
+}
+.lab-vault-name {
+  fill: var(--mute);
+  font: 600 11px var(--font);
+}
+.lab-vault-share {
+  fill: #14f195;
+  font: 800 12px var(--font);
+}
+.lab-vault-spark {
+  animation: lab-bd-glow 2.4s ease-in-out infinite;
+}
+.lab-citizen-ring {
+  fill: none;
+  stroke: #14f195;
+  stroke-width: 2;
+}
+.lab-citizen-label {
+  fill: rgba(242, 240, 250, 0.88);
+  font: 700 11px var(--font);
+  paint-order: stroke;
+  stroke: rgba(10, 8, 30, 0.85);
+  stroke-width: 3px;
+}
+.lab-citizen-label {
+  fill: #14f195;
+}
+.lab-citizen-beacon {
+  fill: #14f195;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.lab-citizen.is-on .lab-citizen-beacon {
+  opacity: 1;
+}
+.lab-mint-plaque rect {
+  fill: rgba(21, 18, 42, 0.9);
+  stroke: #f0b44a;
+  stroke-width: 1.5;
+}
+.lab-mint-plaque-num {
+  fill: #ffd27a;
+  font: 800 14px var(--font);
+}
+.lab-mint-plaque-sub {
+  fill: var(--mute);
+  font: 600 11px var(--font);
+}
+
+/* First Cities inspector controls */
+.lab-sky-btn {
+  appearance: none;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 210, 122, 0.55);
+  background: linear-gradient(90deg, #0a1040, #1c2878);
+  color: #ffe6b5;
+  font: 700 13px/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.6s ease, color 0.6s ease;
+}
+.lab-sky-btn.is-day {
+  background: linear-gradient(90deg, #ffd27a, #ffb347);
+  color: #2a1a08;
+}
+.lab-tickers,
+.lab-citizens {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.lab-tickers::-webkit-scrollbar,
+.lab-citizens::-webkit-scrollbar {
+  display: none;
+}
+.lab-tickers button,
+.lab-citizens button {
+  appearance: none;
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--paper);
+  font: 700 13px/1 var(--font);
+  cursor: pointer;
+}
+.lab-citizens button {
+  height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 12px;
+}
+.lab-citizens small {
+  font: 600 11px/1 var(--font);
+  color: var(--mute);
+}
+.lab-tickers .is-on,
+.lab-citizens .is-on {
+  background: #14f195;
+  border-color: #14f195;
+  color: #0b0a24;
+}
+.lab-citizens .is-on small {
+  color: #0b4a30;
+}
+.lab-rwa-chart-wrap {
+  width: 100%;
+  min-width: 0;
+}
+.lab-rwa-headroom {
+  margin: 8px 0 0;
+  font: 500 14px/1.4 var(--font);
+  color: rgba(242, 240, 250, 0.88);
+}
+.lab-rwa-headroom strong {
+  font: 800 20px/1 var(--font);
+  color: #ffd27a;
+  font-variant-numeric: tabular-nums;
+}
+.lab-scale-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.lab-scale-list button {
+  appearance: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--paper);
+  font: 600 13px/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.lab-scale-list button.is-on {
+  border-color: #9fb4ff;
+  background: rgba(122, 146, 255, 0.14);
+}
+.lab-scale-list strong {
+  color: #14f195;
+  font: 800 15px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-scale-list small {
+  color: #ffd27a;
+  font: 700 12px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Drawer (Compare all 5, Weekly Dispatch) ---------------------------------------------- */
+.lab-drawer-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+.lab-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: rgba(8, 6, 24, 0.55);
+  cursor: pointer;
+  animation: lab-fade 0.25s ease both;
+}
+.lab-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(660px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: #15122a;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: -24px 0 60px rgba(8, 6, 24, 0.5);
+  outline: none;
+  animation: lab-drawer-in 0.35s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes lab-drawer-in {
+  from {
+    transform: translateX(48px);
+    opacity: 0;
+  }
+}
+.lab-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.lab-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px 28px;
+}
+.lab-drawer .lab-thread {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lab-dispatch-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.lab-dispatch-downloads a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.lab-matrix-wrap {
+  overflow-x: auto;
+  margin: 0 -4px 16px;
+}
+.lab-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font: 600 14px/1.25 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.lab-matrix th,
+.lab-matrix td {
+  padding: 9px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  white-space: nowrap;
+}
+.lab-matrix thead th {
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-matrix .num {
+  text-align: right;
+}
+.lab-matrix td small {
+  display: block;
+  font: 500 11px/1.2 var(--font);
+  color: var(--mute);
+}
+.lab-matrix .is-key {
+  color: #14f195;
+  font-weight: 800;
+}
+.lab-matrix-name {
   appearance: none;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   gap: 2px;
-  padding: 16px 16px 14px;
-  text-align: left;
+  padding: 0 0 0 9px;
+  border: 0;
+  border-left: 3px solid var(--hab);
+  background: none;
   color: var(--paper);
-  font-family: var(--font);
+  font: 700 14px/1.2 var(--font);
+  text-align: left;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease;
 }
-.lab-dex:hover {
-  transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.26);
-}
-.lab-dex.is-selected {
-  border-color: var(--solana-end);
-  box-shadow: 0 0 0 1px var(--solana-end), 0 16px 44px rgba(10, 7, 26, 0.36);
-}
-.lab-dex-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.lab-dex-rank {
-  font: 700 12px/1 var(--font);
-  color: var(--solana-end);
-}
-.lab-dex-name {
-  font: 700 17px/1.2 var(--font);
-}
-.lab-dex-habitat {
-  flex-basis: 100%;
-  font: 500 13px/1.2 var(--font);
+.lab-matrix-name small {
+  font: 500 11px/1.2 var(--font);
   color: var(--mute);
 }
-.lab-dex-tag {
-  font: 500 12px/1.3 var(--font);
-  color: var(--mute);
-}
-.lab-dex-big {
-  margin-top: 10px;
-  font: 800 36px/1 var(--font);
-  font-variant-numeric: tabular-nums;
-}
-.lab-dex-margin {
-  font: 600 13px/1 var(--font);
-  color: var(--mute);
-}
-.lab-dex-sub {
-  font: 500 12px/1.3 var(--font);
-  color: var(--mute);
-}
-.lab-dex-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  font: 500 13px/1.3 var(--font);
-  color: rgba(242, 240, 250, 0.9);
-}
-.lab-dex-foot strong {
-  color: #ffd27a;
-}
-.lab-dex-open {
-  color: var(--solana-end);
-  font-weight: 600;
-  white-space: nowrap;
+.lab-matrix-method {
+  margin-bottom: 6px;
 }
 
+/* --- Data marks (survival bars, pools, dispatch, 24 h usage, RWA panes) -------------------- */
 /* Survival columns: one hue for the trading checkpoints (Day 30, the ranked one, at full strength),
    amber for "alive today" (a stricter test); the ±95% margin is a translucent band with a whisker. */
 .lab-bars {
@@ -343,7 +1227,7 @@
 .lab-bars-axis,
 .lab-bars-label {
   fill: var(--mute);
-  font: 500 10px var(--font);
+  font: 500 11px var(--font);
 }
 .lab-bars-label {
   font-size: 11px;
@@ -373,33 +1257,6 @@
   font: 700 12px var(--font);
 }
 
-/* Specimen drawer */
-.lab-inspector {
-  animation: lab-fade 0.3s ease both;
-  scroll-margin: 24px;
-}
-.lab-inspector-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-.lab-inspector-head h2 {
-  margin: 4px 0 4px;
-  font: 800 30px/1.1 var(--font);
-}
-.lab-inspector-tools {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex: none;
-}
-.lab-inspector-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  margin-top: 18px;
-}
 .lab-pools h3 {
   display: flex;
   align-items: center;
@@ -419,15 +1276,12 @@
 .lab-pools-fossil .lab-pools-dot {
   background: #c8a88a;
 }
-.lab-pools table,
 .embed-table {
   width: 100%;
   border-collapse: collapse;
   font: 500 14px/1.3 var(--font);
   font-variant-numeric: tabular-nums;
 }
-.lab-pools th,
-.lab-pools td,
 .embed-table th,
 .embed-table td {
   padding: 8px 6px;
@@ -435,24 +1289,16 @@
   text-align: left;
   white-space: nowrap;
 }
-.lab-pools thead th,
 .embed-table thead th {
   font: 600 11px/1.2 var(--font);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--mute);
 }
-.lab-pools .num,
 .embed-table .num {
   text-align: right;
 }
-.lab-pools a {
-  color: inherit;
-  text-decoration: none;
-}
-.lab-pools a:hover .lab-ticker {
-  border-color: var(--solana-end);
-}
+
 .lab-ticker {
   display: inline-block;
   max-width: 11ch;
@@ -542,16 +1388,6 @@
   font: 500 12px/1 var(--font);
   color: var(--mute);
   font-variant-numeric: tabular-nums;
-}
-
-.lab-method p {
-  margin: 8px 0 0;
-  max-width: 95ch;
-  font: 500 14px/1.55 var(--font);
-  color: rgba(242, 240, 250, 0.88);
-}
-.lab-method .lab-muted {
-  margin-top: 10px;
 }
 
 .is-up {
@@ -675,7 +1511,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .lab-usage-kicker {
-  font: 700 10.5px/1.2 var(--font);
+  font: 700 11px/1.2 var(--font);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--mute);
@@ -725,46 +1561,8 @@
   color: #ffb09a;
 }
 
-/* --- First Cities: RWAs vs. TradFi --------------------------------------------------------- */
-.lab-rwa-finding {
-  border-color: rgba(122, 146, 255, 0.4);
-  background: linear-gradient(160deg, rgba(26, 38, 120, 0.82), rgba(15, 12, 34, 0.8) 70%);
-}
-.lab-rwa-issuers-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 42px;
-  padding: 0 16px;
-  border-radius: 999px;
-  background: rgba(255, 210, 122, 0.12);
-  border: 1px solid rgba(255, 210, 122, 0.4);
-  font: 600 14px/1 var(--font);
-  color: #ffe6b5;
-}
-.lab-rwa-issuers-pill strong {
-  color: #ffd27a;
-  font-weight: 800;
-}
-.lab-rwa-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.lab-rwa-title {
-  margin: 4px 0 2px;
-  font: 800 clamp(22px, 2.2vw, 28px) / 1.15 var(--font);
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
 /* A. Scale */
-.lab-rwa-scale {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 12px;
-}
+
 .lab-rwa-scale-card {
   --tok: #14f195;
   display: flex;
@@ -774,13 +1572,7 @@
   background: rgba(10, 16, 64, 0.6);
   border: 1px solid rgba(122, 146, 255, 0.24);
 }
-.lab-rwa-scale-class {
-  margin: 0;
-  font: 700 12px/1.2 var(--font);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #c0ccff;
-}
+
 .lab-rwa-share {
   margin: 6px 0 0;
   font: 800 44px/1 var(--font);
@@ -835,14 +1627,7 @@
   background: #ffd27a;
   box-shadow: 0 0 12px rgba(255, 210, 122, 0.7);
 }
-.lab-rwa-ruler-headroom {
-  position: absolute;
-  top: -2px;
-  transform: translateX(-50%);
-  font: 700 11.5px/1 var(--font);
-  color: #ffe6b5;
-  white-space: nowrap;
-}
+
 .lab-rwa-ruler-tick {
   position: absolute;
   top: 36px;
@@ -865,38 +1650,7 @@
 }
 
 /* B. While Wall Street sleeps */
-.lab-rwa-sleep-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-.lab-rwa-tickers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.lab-rwa-ticker {
-  appearance: none;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--paper);
-  font: 700 14px/1 var(--font);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.lab-rwa-ticker:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-.lab-rwa-ticker.is-on {
-  background: rgba(20, 241, 149, 0.14);
-  border-color: var(--solana-end);
-  color: #fff;
-}
+
 .lab-rwa-legend {
   display: flex;
   flex-wrap: wrap;
@@ -922,18 +1676,7 @@
   background: #1a2470;
   box-shadow: inset 0 0 0 1px rgba(192, 204, 255, 0.4);
 }
-.lab-rwa-legend .is-price::before {
-  height: 3px;
-  vertical-align: 3px;
-  background: linear-gradient(90deg, #9945ff, #14f195);
-}
-.lab-rwa-sleep {
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(250px, 1fr);
-  gap: 16px;
-  align-items: start;
-  margin-top: 8px;
-}
+
 .lab-rwa-chart {
   display: block;
   width: 100%;
@@ -1066,14 +1809,7 @@
 }
 
 /* C. Adoption */
-.lab-rwa-assets {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  gap: 12px;
-}
+
 .lab-rwa-asset {
   display: flex;
   flex-direction: column;
@@ -1219,12 +1955,7 @@
 }
 
 /* D. Gold strata, issuers, method */
-.lab-rwa-gold-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
+
 .lab-rwa-strata {
   display: block;
   width: 100%;
@@ -1274,87 +2005,149 @@
   font: 500 13px/1.5 var(--font);
   color: rgba(242, 240, 250, 0.82);
 }
-@media (max-width: 1100px) {
-  .lab-rwa-scale {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .lab-rwa-sleep {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
-/* --- Narrow screens ------------------------------------------------------------------------ */
-@media (max-width: 1100px) {
-  .lab-dexes {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .lab-thread {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
+/* --- Phones and portrait tablets: the stage on top (~42%), the inspector sheet below (~58%) --- */
 @media (max-width: 767px) {
   .lab-topbar {
-    padding: 14px 16px 0;
+    padding: 12px 16px 0;
     gap: 8px;
   }
   .lab-topbar .origins-brand-text {
     display: none;
   }
-  .lab-main {
-    width: calc(100% - 32px);
-    padding-top: 4vh;
-    gap: 14px;
+  .lab-map-head {
+    left: 16px;
+    right: 16px;
+    top: 62px;
   }
-  .lab-hero-blurb {
-    font-size: 16px;
+  .lab-map-head .lab-world-title {
+    font-size: 24px;
   }
-  .lab-card {
-    padding: 18px 16px;
-    border-radius: 18px;
+  .lab-map-sub {
+    font-size: 13px;
   }
-  .lab-biome {
-    padding: 8px 10px;
-    gap: 8px;
+  .lab-map-plaque {
+    padding: 10px 14px 12px;
   }
-  .lab-biome-terrain {
-    white-space: normal;
+  .lab-map-plaque strong {
+    font-size: 18px;
   }
-  .lab-dexes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+  .lab-map-plaque.is-outpost {
+    width: 220px;
   }
-  .lab-dex {
-    padding: 14px 12px 12px;
+  .lab-map-plaque.is-outpost .lab-map-stat {
+    display: none;
   }
-  .lab-dex-big {
-    font-size: 30px;
+  .lab-drawer {
+    top: 6vh;
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 22px 22px 0 0;
+    animation-name: lab-sheet-in;
   }
-  .lab-dex-foot {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .lab-inspector-head {
-    flex-direction: column;
-  }
-  .lab-inspector-cols {
+  .lab-drawer .lab-thread {
     grid-template-columns: minmax(0, 1fr);
   }
-  .lab-pools {
-    overflow-x: auto;
+  .lab-drawer-body {
+    padding: 16px 16px 28px;
   }
-  .lab-thread {
-    grid-template-columns: minmax(0, 1fr);
+}
+@keyframes lab-sheet-in {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
   }
-  .lab-rwa-scale,
-  .lab-rwa-sleep,
-  .lab-rwa-gold-grid {
-    grid-template-columns: minmax(0, 1fr);
+}
+.lab-world.is-split .lab-stage {
+  bottom: 58%;
+}
+.lab-world.is-split .lab-world-head {
+  left: 16px;
+  top: 60px;
+  max-width: calc(100% - 32px);
+}
+.lab-world.is-split .lab-world-head .lab-eyebrow {
+  display: none;
+}
+.lab-world.is-split .lab-world-nav {
+  margin-bottom: 6px;
+}
+.lab-world.is-split .lab-world-title {
+  font-size: 22px;
+}
+.lab-world.is-split .lab-world-hud {
+  left: 16px;
+  right: 16px;
+  bottom: calc(58% + 10px);
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+.lab-world.is-split .lab-insp {
+  left: 0;
+  right: 0;
+  top: 42%;
+  bottom: 0;
+  width: auto;
+  padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  border-width: 1px 0 0;
+}
+.lab-world.is-split .lab-insp .lab-dock {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px 2px;
+}
+.lab-world.is-split .lab-insp .lab-dock::-webkit-scrollbar {
+  display: none;
+}
+.lab-world-city.is-split .lab-world-hud {
+  justify-content: flex-end;
+}
+/* On a phone the inspector names the district; the scene keeps its landmarks clear. */
+.lab-world.is-split .lab-district .lab-hab-badge {
+  display: none;
+}
+.lab-world.is-split .lab-lens button {
+  padding: 8px 11px;
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .lab-world .lab-world-nav .origins-pill-sm {
+    padding: 7px 11px;
+    min-height: 34px;
   }
-  .lab-rwa-share {
-    font-size: 36px;
+  .lab-insp-head h2 {
+    font-size: 23px;
   }
-  .lab-rwa-assets {
-    grid-template-columns: minmax(0, 1fr);
+}
+
+/* --- Reduced motion: instant cuts, a calm world ------------------------------------------- */
+.is-still *,
+.lab-stage.is-still .lab-cam {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-view,
+  .lab-iris,
+  .lab-insp-card,
+  .lab-drawer,
+  .lab-drawer-scrim {
+    animation: none !important;
+  }
+  .lab-cam,
+  .lab-map-layer,
+  .lab-map-island,
+  .lab-map-plaque,
+  .lab-hab-beam-bar,
+  .lab-hab-badge,
+  .lab-fc-sun,
+  .lab-fc-moon,
+  .lab-fc-daysky {
+    transition: none !important;
   }
 }
 
@@ -1370,7 +2163,8 @@
   background: #15122a;
   color: var(--paper);
   font-family: var(--font);
-  overflow: hidden;
+  /* Never clip: if a writer's iframe is shorter than the card, it scrolls instead of hiding the credit. */
+  overflow-x: hidden;
 }
 .embed-body {
   flex: 1;
@@ -1657,5 +2451,38 @@
 @media (max-width: 520px) {
   .embed-rwa-scale {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 390 px: a tighter /embed/rwa so the linked CoinGecko credit always shows in the 680 px snippet. */
+@media (max-width: 520px) {
+  .embed-rwa .embed-body {
+    padding: 14px 14px 6px;
+    gap: 8px;
+  }
+  .embed-rwa .embed-head h1 {
+    font-size: 20px;
+  }
+  .embed-rwa .embed-rwa-scale {
+    gap: 6px;
+  }
+  .embed-rwa .embed-rwa-scale li {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 10px;
+  }
+  .embed-rwa .embed-rwa-scale strong {
+    flex: none;
+    min-width: 66px;
+    font-size: 18px;
+  }
+  .embed-foot {
+    padding: 8px 14px 12px;
+    gap: 6px 12px;
+    font-size: 12px;
+  }
+  .embed-open {
+    margin-left: 0;
   }
 }

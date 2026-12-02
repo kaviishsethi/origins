@@ -12,7 +12,8 @@ import {
   RWA_CSV_HEADER,
   rwaHeadline,
   samplePoints,
-  sig3,
+  roundSharePct,
+  fmtSharePct,
   solanaAssetStats,
   TRADFI_BENCHMARKS,
 } from '../src/rwa.ts';
@@ -127,8 +128,8 @@ test('TradFi scale: share, headroom and gold valued at the live price', () => {
   const [gold, equities, money] = scale;
   const goldTradfi = 216_265 * 32_150.7466 * 4_400;
   assert.equal(gold.tradfiUsd, Math.round(goldTradfi));
-  assert.equal(gold.sharePct, sig3((5.0e9 / goldTradfi) * 100));
-  assert.equal(equities.sharePct, 0.00467); // 2.8B / 60T
+  assert.equal(gold.sharePct, roundSharePct((5.0e9 / goldTradfi) * 100));
+  assert.equal(equities.sharePct, 0.0047); // 2.8B / 60T = 0.00467…%, four decimals below 0.01%
   assert.equal(equities.headroomMultiple, Math.round(60e12 / 2.8e9));
   assert.equal(money.sharePct, 1.3); // 278.5B / 21.5T = 1.2953…%
   for (const s of scale) assert.ok(s.sourceCitation.length > 10, 'every benchmark is cited');
@@ -329,12 +330,13 @@ const rwa: RwaBiomeData = {
 test('rwaHeadline and formatRwaCsv come straight from the computed numbers', () => {
   assert.equal(
     rwaHeadline(rwa.tradfiScale, rwa.offHours),
-    "Tokenized stocks are 0.00467% of the US equity market, yet 61% of $NVDAx's 7-day price movement came while the NYSE was closed (76% of the hours).",
+    'Tokenized stocks are 0.0047% of US equities, and $NVDAx kept trading through the 76% of hours the NYSE was closed (0.20%/hr off-hours vs 0.30%/hr in session).',
   );
   assert.equal(rwaHeadline([], []), 'Real-world asset data is unavailable right now.');
   const rows = formatRwaCsv(rwa).trimEnd().split('\r\n');
   assert.equal(rows[0], RWA_CSV_HEADER.join(','));
   assert.ok(rows.includes('off_hours,nvdax-xstock,NVDAx,off_hours_move_share_pct,61.4,pct,CoinGecko,2026-12-02T12:00:00.000Z'));
+  assert.ok(rows.includes('tradfi_scale,equities,,share_pct,0.0047,pct,CoinGecko,2026-12-02T12:00:00.000Z'));
   assert.ok(rows.includes('solana_adoption,nvidia-xstock,NVDAx,holders_count,233529,count,CoinGecko,2026-12-02T12:00:00.000Z'));
   assert.ok(rows.some((r) => r.startsWith('tradfi_scale,equities,,tradfi_usd,60000000000000,usd,"SIFMA')));
   assert.ok(rows.includes('gold_history,gold,XAU,market_cap_usd:2026-12-01,5000000000,usd,CoinGecko,2026-12-02T12:00:00.000Z'));
@@ -369,7 +371,32 @@ test('dispatch: a >25% category jump is kept with a note but never headlines', (
 test('dispatch: First Cities bullet reads the RWA numbers', () => {
   assert.equal(
     rwaBullet(rwa),
-    "First Cities: tokenized stocks are 0.00467% of the US equity market ($2.8B); 61% of $NVDAx's 7-day price movement came with the NYSE closed (76% of the hours).",
+    `First Cities: ${rwaHeadline(rwa.tradfiScale, rwa.offHours)}`,
   );
   assert.equal(rwaBullet(null), null);
+});
+
+test('rwaHeadline never frames a below-baseline off-hours share as a surprise', () => {
+  const scale = buildTradfiScale([{ id: 'tokenized-stock', market_cap: 2.8e9 }], null);
+  for (const [move, time, off, open] of [[72, 85, 0.41, 0.92], [91, 76, 0.9, 0.3]] as const) {
+    const lead = { ...offAsset('NVDAx', move, time), offHoursAvgAbsMovePct: off, nyseOpenAvgAbsMovePct: open };
+    const h = rwaHeadline(scale, [lead]);
+    assert.doesNotMatch(h, /\byet\b/i, h);
+    assert.ok(h.includes(`${time}% of hours the NYSE was closed`), h);
+    assert.ok(h.includes(`${off.toFixed(2)}%/hr off-hours vs ${open.toFixed(2)}%/hr in session`), h);
+  }
+  assert.equal(rwaHeadline([], [offAsset('NVDAx', 61.4, 76.2)]), '$NVDAx kept trading through the 76% of hours the NYSE was closed (0.20%/hr off-hours vs 0.30%/hr in session).');
+});
+
+test('tiny TradFi shares are always four decimals, everywhere they are written', () => {
+  assert.equal(roundSharePct(0.004667), 0.0047);
+  assert.equal(roundSharePct(0.00471), 0.0047);
+  assert.equal(roundSharePct(1.2953), 1.3);
+  assert.equal(fmtSharePct(0.00468), '0.0047%');
+  assert.equal(fmtSharePct(0.0016), '0.0016%');
+  assert.equal(fmtSharePct(0.0001), '0.0001%');
+  assert.equal(fmtSharePct(1.2953), '1.3%');
+  const shared = /0\.00\d+%/g;
+  const quoted = [rwaHeadline(rwa.tradfiScale, rwa.offHours), rwaBullet(rwa)!].flatMap((t) => t.match(shared) ?? []);
+  assert.deepEqual([...new Set(quoted)], ['0.0047%']);
 });

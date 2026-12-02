@@ -19,7 +19,7 @@ import type {
 import type { CreatureKey } from '../art/registry.ts';
 import type { WorldCreaturePlacement, WorldFossilPlacement, WorldMomentEffect } from '../world/WorldScene.tsx';
 import { NIGHT_PALETTE, type EraPalette } from '../world/palettes.ts';
-import { DAY_MS, eraAt, fmtCompactUsd, fmtDateStr, fmtUsd } from '../world/terrain.ts';
+import { DAY_MS, FOCUS_FRAC, PARALLAX, eraAt, fmtCompactUsd, fmtDateStr, fmtUsd } from '../world/terrain.ts';
 import { ERA_CRYPTO_META, SECTOR_NAMES, formatTicker } from '../world/cryptoMeta.ts';
 import { PERSONAS } from '../../../shared/personas.ts';
 
@@ -37,6 +37,8 @@ export interface WalletStop {
   explain?: string;
   focusTs: number;
   spanDays: number;
+  /** Where the gecko stands across the frame (fraction of W); absent = the default framing. */
+  focusFrac?: number;
   geckoPose: WalletGeckoPose;
   /** The pinned set piece this stop plays, if any. */
   moment: WorldMomentEffect['kind'] | null;
@@ -194,12 +196,48 @@ const SWIM_DY = 120;
 /** Today's herd trails the gecko under the stop copy, so its swimmer hovers low, clear of the headline. */
 const HERD_SWIM_DY = 22;
 
-/**
- * Days ahead of the gecko for the first coin on stop 02 (spanDays 280). The gecko's snout reaches ~91 units
- * ahead of it on desktop (~122 on a phone) and a shrew's tail ~120 (~195) units behind its centre, so these
- * leads (~229 / ~257 units) put the creature right beside the gecko without the two overlapping.
- */
-const FIRST_CREATURE_LEAD_DAYS = { desktop: 40, phone: 80 } as const;
+// --- Screen-space layout -------------------------------------------------------------------------
+// Creatures beside the gecko are laid out in scene px (the frame the viewer sees), then turned into
+// days for the stop's span, so nothing overlaps the gecko or leaves the visible frame on any device.
+
+type Frame = 'desktop' | 'phone';
+/** Scene width, scene scale and the gecko's scale per frame (buildViewport / WorldScene). */
+const SCENE: Record<Frame, { W: number; sc: number; gecko: number; focusFrac: number; visR: number }> = {
+  // visR: the right edge a viewer sees (a 390×844 phone's `slice` crops ~80 scene px a side; the
+  // living push-in a little more), less a margin.
+  desktop: { W: 1600, sc: 1, gecko: 1.3, focusFrac: FOCUS_FRAC.desktop, visR: 1560 },
+  phone: { W: 900, sc: 1.3, gecko: 1.75, focusFrac: FOCUS_FRAC.portrait, visR: 804 },
+};
+/** The gecko's snout, rig units ahead of its centre (WorldScene GECKO_BOUNDS.right). */
+const GECKO_SNOUT = 88;
+/** Clear ground between neighbours (scene px × sc). */
+const LAYOUT_GAP = 16;
+/** Each species' art, viewBox x-extent (left, right) when facing right. */
+const ART_X: Partial<Record<CreatureKey, [number, number]>> = {
+  shrew: [-74, 56],
+  trilobite: [-64, 74],
+  jellyfish: [-52, 52],
+  grazer: [-176, 158],
+};
+const artX = (name: CreatureKey, flipX: boolean): [number, number] => {
+  const [l, r] = ART_X[name] ?? [-70, 70];
+  return flipX ? [-r, -l] : [l, r];
+};
+/** Days per scene px on a layer (mid-plane sauropods move 0.35× the ground). */
+const daysPerPx = (frame: Frame, spanDays: number, name: CreatureKey) =>
+  spanDays / SCENE[frame].W / (name === 'grazer' ? PARALLAX.mid : 1);
+
+/** Stop 02 on a phone stands the gecko left of centre, so its first coin fits beside it in 390px. */
+const FIRST_FOCUS_FRAC = { desktop: undefined, phone: 0.42 } as const;
+const FIRST_SPAN_DAYS = 280;
+
+/** Days ahead of the gecko for the first coin: snout + the creature's own tail + a gap, in scene px. */
+function firstCreatureLeadDays(name: CreatureKey, frame: Frame): number {
+  const f = SCENE[frame];
+  const [left] = artX(name, false);
+  const px = GECKO_SNOUT * f.gecko + -left * (SPECIES_BASE[name] ?? 1) * f.sc + LAYOUT_GAP * f.sc;
+  return px * daysPerPx(frame, FIRST_SPAN_DAYS, name);
+}
 
 /**
  * The first coin, a few steps ahead of the gecko. It carries the stop's own era, not the era at its own
@@ -273,28 +311,67 @@ export function livingHoldings(life: WalletLife): WalletHolding[] {
 const ALIVE_SPECIES: CreatureKey[] = ['shrew', 'trilobite', 'jellyfish', 'shrew'];
 /** A phone frame holds three creatures with clear ground between their pills; desktop holds five. */
 const MAX_ALIVE = { desktop: 5, phone: 3 } as const;
-/** Days between neighbouring creatures (stop 10 spans 260 days: ~83 px apart on desktop, ~156 px on a phone). */
-const ALIVE_STEP_DAYS = { desktop: 24, phone: 45 } as const;
+/**
+ * Stop 10's frame: the gecko stands left of centre and the herd steps ahead of it into the open right
+ * of the frame (never back under the desktop story card), the last one just short of Today's fog.
+ */
+const ALIVE_FRAME: Record<Frame, { spanDays: number; focusFrac: number; size: [number, number] }> = {
+  // A tight span keeps the gecko only ~3–4 months before today; the layout itself is in scene px.
+  desktop: { spanDays: 220, focusFrac: 0.5, size: [0.5, 0.95] },
+  phone: { spanDays: 200, focusFrac: 0.34, size: [0.42, 0.6] },
+};
+/** Days between the herd's last creature and Today's fog. */
+const FOG_MARGIN_DAYS = 8;
 
-function buildAliveCreatures(life: WalletLife, world: WorldData, nowTs: number, desktop: boolean): WorldCreaturePlacement[] {
-  const frame = desktop ? 'desktop' : 'phone';
+interface AliveLayout {
+  /** How far before today the gecko stands (ms). */
+  backMs: number;
+  /** Each creature's offset ahead of the gecko (ms) and its look. */
+  items: Array<{ holding: WalletHolding; name: CreatureKey; scale: number; flipX: boolean; aheadMs: number }>;
+}
+
+/** Lays the herd out left → right in scene px ahead of the gecko; whoever no longer fits is left out. */
+function layoutAlive(life: WalletLife, frame: Frame): AliveLayout {
+  const f = SCENE[frame];
+  const af = ALIVE_FRAME[frame];
   const living = livingHoldings(life).slice(0, MAX_ALIVE[frame]);
-  if (living.length === 0) return [];
+  if (living.length === 0) return { backMs: 0, items: [] };
   const max = living[0].balanceUsd;
   const herdTotal = living.reduce((sum, h) => sum + h.balanceUsd, 0);
-  const eraId = eraAt(nowTs, world.eras)?.id;
-  return living.map((holding, i) => {
+  const geckoX = af.focusFrac * f.W;
+  let cursor = geckoX + GECKO_SNOUT * f.gecko + LAYOUT_GAP * f.sc;
+  let rightmost = cursor;
+  const items: AliveLayout['items'] = [];
+  living.forEach((holding, i) => {
     // The hero is a giant only when it truly dominates the living herd.
     const name: CreatureKey = i === 0 && holding.balanceUsd / herdTotal >= 0.4 ? 'grazer' : ALIVE_SPECIES[i % ALIVE_SPECIES.length];
-    const size = 0.55 + 0.6 * Math.sqrt(Math.max(0, holding.balanceUsd / max)); // 0.55..1.15
+    const [lo, hi] = af.size;
+    const size = lo + (hi - lo) * Math.sqrt(Math.max(0, holding.balanceUsd / max));
+    const scale = size * (SPECIES_BASE[name] ?? 1);
+    const flipX = i % 2 === 1;
+    const [l, r] = artX(name, flipX);
+    const s = scale * f.sc;
+    const x = cursor - l * s;
+    if (x + r * s > f.visR) return; // no room left in the frame
+    cursor = x + r * s + LAYOUT_GAP * f.sc;
+    rightmost = Math.max(rightmost, x + r * s);
+    items.push({ holding, name, scale, flipX, aheadMs: (x - geckoX) * daysPerPx(frame, af.spanDays, name) * DAY_MS });
+  });
+  const groundDays = af.spanDays / f.W;
+  return { backMs: ((rightmost - geckoX) * groundDays + FOG_MARGIN_DAYS) * DAY_MS, items };
+}
+
+function buildAliveCreatures(layout: AliveLayout, world: WorldData, focusTs: number, desktop: boolean): WorldCreaturePlacement[] {
+  const eraId = eraAt(focusTs, world.eras)?.id;
+  return layout.items.map(({ holding, name, scale, flipX, aheadMs }) => {
     return {
       id: `alive-${holding.address || holding.symbol}`,
       name,
-      ts: nowTs - (32 + i * ALIVE_STEP_DAYS[frame]) * DAY_MS,
+      ts: focusTs + aheadMs,
       eraId,
-      scale: size * (SPECIES_BASE[name] ?? 1),
+      scale,
       dy: name === 'jellyfish' ? HERD_SWIM_DY : 0,
-      flipX: i % 2 === 1,
+      flipX,
       depthPlane: name === 'grazer' ? 'mid' : 'ground',
       label: `${formatTicker(holding.symbol)} · ${holding.name}`,
       // Desktop pills read "$SAMO · $9.3K"; a phone pill is the ticker alone (the value would make it
@@ -350,7 +427,9 @@ export function survivalBadge(life: WalletLife): { line: string; footnote: strin
 /** Stops 01–11, in story order, on a timeline that never moves backwards. */
 export function buildWalletStops(life: WalletLife, world: WorldData, opts: { desktop?: boolean } = {}): WalletStop[] {
   const desktop = opts.desktop ?? true;
+  const frame: Frame = desktop ? 'desktop' : 'phone';
   const now = latestTs(world);
+  const alive = layoutAlive(life, frame);
   const hatchTs = Math.min(parseDay(life.hatchDate) ?? now, now);
   const clamp = (ts: number | null): number | null => (ts === null ? null : clampTs(ts, hatchTs, now));
 
@@ -373,7 +452,7 @@ export function buildWalletStops(life: WalletLife, world: WorldData, opts: { des
     clamp(diedDate), // 07 graveyard
     null, // 08 hold time
     null, // 09 species
-    now, // 10 alive today
+    now - alive.backMs, // 10 alive today: the gecko a few steps back, its herd ahead up to today
     now, // 11 share card
   ];
 
@@ -472,9 +551,15 @@ export function buildWalletStops(life: WalletLife, world: WorldData, opts: { des
         ? 'Your first token purchase on Solana, drawn as a living creature. Tap it for CoinGecko details.'
         : undefined,
       focusTs: tFirst,
+      spanDays: FIRST_SPAN_DAYS,
+      focusFrac: FIRST_FOCUS_FRAC[frame],
       geckoPose: 'walk',
-      // The creature stands just clear of the gecko's snout, inside the stop's own chapter.
-      creatures: buildFirstCreature(life, Math.min(now, tFirst + FIRST_CREATURE_LEAD_DAYS[desktop ? 'desktop' : 'phone'] * DAY_MS), eraAt(tFirst, world.eras)?.id),
+      // The creature stands just clear of the gecko's snout (screen-space lead), inside the stop's own chapter.
+      creatures: buildFirstCreature(
+        life,
+        Math.min(now, tFirst + firstCreatureLeadDays(creatureForEra(eraAt(tFirst, world.eras)?.id), frame) * DAY_MS),
+        eraAt(tFirst, world.eras)?.id,
+      ),
     }),
     stop({
       id: '03',
@@ -576,9 +661,10 @@ export function buildWalletStops(life: WalletLife, world: WorldData, opts: { des
       sub: aliveSub(life),
       explain: 'Your current Solana tokens, sized by USD value. Tap any $TICKER to inspect it.',
       focusTs: tAlive,
-      spanDays: 260,
+      spanDays: ALIVE_FRAME[frame].spanDays,
+      focusFrac: ALIVE_FRAME[frame].focusFrac,
       geckoPose: 'walk',
-      creatures: buildAliveCreatures(life, world, tAlive, desktop),
+      creatures: buildAliveCreatures(alive, world, tAlive, desktop),
     }),
     stop({
       id: '11',

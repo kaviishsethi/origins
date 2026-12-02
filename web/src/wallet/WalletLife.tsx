@@ -18,7 +18,7 @@ import { ART, ArtSprite, type CreatureKey } from '../art/registry.ts';
 import { useViewport } from '../hooks/useViewport.ts';
 import { NIGHT_PALETTE, PALETTES, lerpPalette, type EraPalette } from '../world/palettes.ts';
 import { StoryStepper, useMomentClock, useWheelStep } from '../world/StoryStepper.tsx';
-import { DAY_MS, buildPriceSampler, buildViewport, eraAt, fmtUsd, slopeAngleDeg, type TerrainViewport } from '../world/terrain.ts';
+import { DAY_MS, FOCUS_FRAC, buildPriceSampler, buildViewport, eraAt, fmtUsd, slopeAngleDeg, type TerrainViewport } from '../world/terrain.ts';
 import { WorldScene, type WorldCreaturePlacement, type WorldMomentEffect } from '../world/WorldScene.tsx';
 import markUrl from '../art/gecko/mark.svg';
 import { ShareCard } from './ShareCard.tsx';
@@ -104,13 +104,15 @@ function useEased(target: number, reducedMotion: boolean, rate = 0.12): number {
 }
 
 /** The camera between two stops: eased in time so it dwells on each stop and glides between. */
-function cameraAt(stops: WalletStop[], pos: number): { focusTs: number; spanDays: number } {
+function cameraAt(stops: WalletStop[], pos: number, desktop: boolean): { focusTs: number; spanDays: number; focusFrac: number } {
   const i = clamp(Math.floor(pos), 0, stops.length - 1);
   const j = Math.min(stops.length - 1, i + 1);
   const t = smoothstep(clamp(pos - i, 0, 1));
+  const frac = (s: WalletStop) => s.focusFrac ?? (desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait);
   return {
     focusTs: lerp(stops[i].focusTs, stops[j].focusTs, t),
     spanDays: lerp(stops[i].spanDays, stops[j].spanDays, t),
+    focusFrac: lerp(frac(stops[i]), frac(stops[j]), t),
   };
 }
 
@@ -307,9 +309,9 @@ function useWalkModel(
   const stop = stops[activeIndex];
   const opacity = overlayOpacity(p);
   const settled = opacity > 0.6;
-  const { focusTs, spanDays } = cameraAt(stops, p);
+  const { focusTs, spanDays, focusFrac } = cameraAt(stops, p, desktop);
 
-  const vp = buildViewport({ daily: world.daily, focusTs, spanDays, desktop });
+  const vp = buildViewport({ daily: world.daily, focusTs, spanDays, desktop, focusFrac });
   const scene = stopScene(stop, life, vp, desktop, opacity, reducedMotion);
 
   // Set pieces: hatch on stop 01, the impact(s) and the summit play once each time you arrive.
@@ -354,6 +356,7 @@ function useWalkModel(
     opacity,
     focusTs,
     spanDays,
+    focusFrac,
     scene,
     paletteOverride,
     activeEraId: eraId,
@@ -395,6 +398,7 @@ function WalkScene({
       eras={world.eras}
       focusTs={m.focusTs}
       spanDays={m.spanDays}
+      focusFrac={m.focusFrac}
       desktop={desktop}
       paletteOverride={m.paletteOverride}
       activeEraId={m.isShare ? undefined : m.activeEraId}
@@ -777,7 +781,7 @@ function StopHero({
   const badge = stop.id === '07' ? survivalBadge(life) : null;
   return (
     <section
-      className={`wallet-hero${desktop ? '' : ' wallet-hero-mobile'}`}
+      className={`wallet-hero${desktop ? '' : ' wallet-hero-mobile'}${badge ? ' wallet-hero-has-badge' : ''}`}
       style={{ opacity, transform: `translate(${desktop ? '0' : '-50%'}, ${((1 - opacity) * 14).toFixed(1)}px)` }}
       aria-live="polite"
       aria-label={`Stop ${stop.id}: ${stop.name}`}

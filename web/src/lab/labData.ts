@@ -1,7 +1,7 @@
 // Small read-only helpers over the Extinction Lab and First Cities payloads, shared by the Lab, its
 // embeds and its PNG cards, so every surface prints the same number the same way.
 
-import type { DexId, DexSurvivalReport, ExtinctionLabData, OffHoursAsset, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
+import type { DexId, DexSurvivalReport, ExtinctionLabData, OffHoursAsset, RwaBiomeData, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
 import { fmtDateStr } from '../world/terrain.ts';
 
 export const DEX_IDS: readonly DexId[] = ['meteora', 'orca', 'pump-fun', 'raydium', 'pumpswap'];
@@ -103,4 +103,33 @@ export function dexLabel(id: string | null): string {
     .split('-')
     .map((w) => (/^(clmm|amm|cpmm|dlmm|v\d)$/i.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
     .join(' ');
+}
+
+/**
+ * The Lab's one-breath finding, shared by the Hatchery headline and its PNG card. Each DEX's rate is of
+ * its own cohort, so the sentence says "Meteora's" launches, never "63% of 300".
+ */
+export function labHeadline(lab: ExtinctionLabData): string {
+  const ranked = rankDexes(lab);
+  const best = ranked[0];
+  const worst = ranked[ranked.length - 1];
+  if (!best || !worst || best === worst) return lab.headlineFinding;
+  const per = new Set(ranked.map((d) => d.sampleSize)).size === 1 ? ` (${best.sampleSize} per DEX)` : '';
+  return `Of ${lab.totalSampledPools} Solana launches${per}, ${best.name}’s kept ${pct0(best.day30RatePct)} trading at day 30. ${worst.name}’s kept ${pct0(worst.day30RatePct)}.`;
+}
+
+/**
+ * First Cities' finding with its baseline beside it: the off-hours share of movement only means
+ * something next to the off-hours share of the clock, so both numbers always travel together.
+ */
+export function rwaHeadline(rwa: RwaBiomeData): string {
+  const eq = rwa.tradfiScale.find((s) => s.id === 'equities');
+  const lead = rwa.offHours[0];
+  if (!eq || !lead) return rwa.headlineFinding;
+  return `Tokenized stocks are ${fmtShare(eq.sharePct)} of US equities, and never close: ${Math.round(lead.offHoursMoveSharePct)}% of $${lead.symbol}’s 7-day move came with the NYSE shut (${Math.round(lead.offHoursTimeSharePct)}% of the hours).`;
+}
+
+/** The Solana RWA with the most onchain holders. */
+export function topHolder(rwa: RwaBiomeData): SolanaRwaAsset | null {
+  return [...rwa.solanaAssets].filter((a) => a.holdersCount !== null).sort((a, b) => (b.holdersCount ?? 0) - (a.holdersCount ?? 0))[0] ?? null;
 }

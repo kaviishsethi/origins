@@ -27,6 +27,7 @@ import {
 } from '../src/extinction.ts';
 import type { MeasuredPool, RawLabPool } from '../src/extinction.ts';
 import { ATTRIBUTION, buildFieldDispatch, buildSectorPulse } from '../src/dispatch.ts';
+import { CHAPTERS, ERA_THRESHOLDS } from '../../shared/eras.ts';
 import type { DetectedEra, DexId, ExtinctionHistoryPoint, ExtinctionLabData, WorldData } from '../../shared/types.ts';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z'); // a Wednesday
@@ -166,8 +167,10 @@ test('lab ranks by day-30 survival and states both ends with margins', () => {
   assert.equal(lab.totalSampledPools, 300);
   assert.equal(lab.cohortLaunchedFrom, '2026-10-18');
   assert.equal(lab.cohortLaunchedTo, '2026-11-01');
-  assert.match(lab.headlineFinding, /Orca's Deep Lagoon kept 45% trading to day 30 \(±12\.6 pts, n=60\) and 30% alive today/);
-  assert.match(lab.headlineFinding, /Pump\.fun's Hatchery kept 3% \(±4\.5 pts, n=60\) and 2% alive today\.$/);
+  assert.equal(lab.headlineFinding, 'Of 300 Solana launches, Orca kept 45% trading at day 30. Pump.fun kept 3%.');
+  assert.ok(lab.headlineFinding.split(/\s+/).length <= 22, 'the headline stays one breath long');
+  // Margins and cohort dates stay in the structured fields.
+  assert.equal(lab.dexes.find((d) => d.dexId === 'orca')!.day30MarginPct, 12.6);
   // Unmeasured DEXes never win or lose the ranking.
   const empty = buildDexReport(DEXES[2], []);
   assert.deepEqual(rankDexes([empty, ...lab.dexes]).map((r) => r.dexId), ['orca', 'meteora', 'raydium', 'pumpswap', 'pump-fun']);
@@ -175,7 +178,9 @@ test('lab ranks by day-30 survival and states both ends with margins', () => {
 
 test('lab flags a ranking whose gap is inside the 95% margins', () => {
   const close = DEXES.slice(0, 2).map((meta, i) => buildDexReport(meta, cohortOf({ day30: 10 + i, today: 5, day1Only: 0, never: 30 })));
-  assert.match(assembleLab(close, NOW, []).headlineFinding, /ranking is provisional/);
+  const h = assembleLab(close, NOW, []).headlineFinding;
+  assert.match(h, / Provisional: the gap is inside the 95% margins\.$/);
+  assert.ok(h.split(/\s+/).length <= 22, h);
 });
 
 test('CSV export is RFC 4180: header, CRLF rows, quoting and escaping', () => {
@@ -302,4 +307,19 @@ test('X thread: four posts within 280 characters, ending with CoinGecko attribut
   const world = worldFixture();
   world.eras[0].triggerReason = 'word '.repeat(200);
   assert.ok(buildFieldDispatch(world, labFixture(), [], NOW).xThread.every((p) => p.length <= 280));
+});
+
+test('Ice age copy and the dispatch call $262.09 the peak daily close, never the all-time high', () => {
+  const ice = CHAPTERS.find((c) => c.id === 'ice-age')!;
+  const stats = { days: 400, value: 316, peakPrice: 262.09, lowPrice: 100, extended: false, openEnded: false, toLow: false };
+  const reason = ice.reason(ERA_THRESHOLDS, stats);
+  assert.equal(reason, '316 days below 50% of its $262.09 peak daily close');
+  assert.doesNotMatch(ice.rule(ERA_THRESHOLDS), /all-time high/i);
+  const world = worldFixture();
+  (world.eras[0] as { triggerReason: string }).triggerReason = reason;
+  const d = buildFieldDispatch(world, labFixture(), [], NOW);
+  for (const text of [d.bullets[0], d.xThread[1]]) {
+    assert.ok(text.includes('$262.09 peak daily close'), text);
+    assert.doesNotMatch(text, /all-time high/i, text);
+  }
 });

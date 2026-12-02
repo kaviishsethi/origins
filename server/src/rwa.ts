@@ -139,8 +139,24 @@ interface RawTokenInfo {
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
-/** Three significant figures, so 0.00468% and 1.29% both stay readable. */
+/** Three significant figures, so 1.29% and 12.3% both stay readable. */
 export const sig3 = (n: number): number => (n === 0 || !Number.isFinite(n) ? 0 : Number(n.toPrecision(3)));
+
+/**
+ * A share of a TradFi market, in percent. Tiny shares (< 0.01%) keep exactly four decimals (0.0047), larger
+ * ones three significant figures (1.3), so the page, CSV, headline and dispatch all quote the same figure.
+ */
+export function roundSharePct(pct: number): number {
+  if (pct === 0 || !Number.isFinite(pct)) return 0;
+  if (Math.abs(pct) < 0.01) return Math.round(pct * 1e4) / 1e4;
+  return sig3(pct);
+}
+
+/** '0.0047%' / '1.3%': the one way a TradFi share is written in prose. */
+export function fmtSharePct(pct: number): string {
+  const v = roundSharePct(pct);
+  return `${v !== 0 && Math.abs(v) < 0.01 ? v.toFixed(4) : String(v)}%`;
+}
 
 /**
  * NYSE full-day closures and 1 pm early closes, by ET date. Only the window the 7-day chart can see needs to
@@ -186,7 +202,7 @@ export function tradfiScaleItem(b: TradFiBenchmark, tokenizedUsd: number, tradfi
     tokenizedUsd: Math.round(tokenizedUsd),
     tradfiLabel: b.tradfiLabel,
     tradfiUsd: Math.round(tradfiUsd),
-    sharePct: tradfiUsd > 0 ? sig3((tokenizedUsd / tradfiUsd) * 100) : 0,
+    sharePct: tradfiUsd > 0 ? roundSharePct((tokenizedUsd / tradfiUsd) * 100) : 0,
     headroomMultiple: tokenizedUsd > 0 ? Math.round(tradfiUsd / tokenizedUsd) : 0,
     sourceCitation: b.sourceCitation,
   };
@@ -302,23 +318,26 @@ export function solanaAssetStats(
   };
 }
 
-const fmtPct = (v: number): string => `${v}%`;
+const pctHr = (v: number): string => `${v.toFixed(2)}%/hr`;
 
-/** One factual sentence from the live numbers. */
+/**
+ * One factual sentence from the live numbers. The off-hours finding is the closed-hours share beside the
+ * per-hour move in and out of session, never framed as a surprise: whether the token moved more or less
+ * while the NYSE slept is read straight off the two rates.
+ */
 export function rwaHeadline(scale: TradFiScaleItem[], offHours: OffHoursAsset[]): string {
   const equities = scale.find((s) => s.id === 'equities');
   const lead = offHours[0];
-  if (equities && lead) {
-    return (
-      `Tokenized stocks are ${fmtPct(equities.sharePct)} of the US equity market, yet ${Math.round(lead.offHoursMoveSharePct)}% of ` +
-      `$${lead.symbol}'s 7-day price movement came while the NYSE was closed (${Math.round(lead.offHoursTimeSharePct)}% of the hours).`
-    );
-  }
-  if (lead) {
-    return `${Math.round(lead.offHoursMoveSharePct)}% of $${lead.symbol}'s 7-day price movement came while the NYSE was closed (${Math.round(lead.offHoursTimeSharePct)}% of the hours).`;
-  }
+  const sleeps = lead
+    ? `$${lead.symbol} kept trading through the ${Math.round(lead.offHoursTimeSharePct)}% of hours the NYSE was closed` +
+      (lead.offHoursAvgAbsMovePct > 0 && lead.nyseOpenAvgAbsMovePct > 0
+        ? ` (${pctHr(lead.offHoursAvgAbsMovePct)} off-hours vs ${pctHr(lead.nyseOpenAvgAbsMovePct)} in session)`
+        : '')
+    : '';
+  if (equities && lead) return `Tokenized stocks are ${fmtSharePct(equities.sharePct)} of US equities, and ${sleeps}.`;
+  if (lead) return `${sleeps}.`;
   const biggest = [...scale].sort((a, b) => b.sharePct - a.sharePct)[0];
-  if (biggest) return `${biggest.label} are ${fmtPct(biggest.sharePct)} of the ${biggest.tradfiLabel}.`;
+  if (biggest) return `${biggest.label} are ${fmtSharePct(biggest.sharePct)} of the ${biggest.tradfiLabel}.`;
   return 'Real-world asset data is unavailable right now.';
 }
 
@@ -343,7 +362,7 @@ export function formatRwaCsv(rwa: RwaBiomeData): string {
   for (const s of rwa.tradfiScale) {
     add('tradfi_scale', s.id, '', 'tokenized_usd', s.tokenizedUsd, 'usd', `CoinGecko category ${s.coingeckoCategoryId}`);
     add('tradfi_scale', s.id, '', 'tradfi_usd', s.tradfiUsd, 'usd', s.sourceCitation);
-    add('tradfi_scale', s.id, '', 'share_pct', s.sharePct, 'pct');
+    add('tradfi_scale', s.id, '', 'share_pct', fmtSharePct(s.sharePct).slice(0, -1), 'pct');
     add('tradfi_scale', s.id, '', 'headroom_multiple', s.headroomMultiple, 'x');
   }
   for (const a of rwa.offHours) {

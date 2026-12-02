@@ -13,7 +13,7 @@
 // piece is anchored to a world instant, so the ground never slides beneath it. Every asset is placed
 // from art/registry.ts via <ArtSprite>, <AnimatedCreature> or <RiggedGecko> — never redrawn.
 
-import { useEffect, useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { ART, ArtSharedDefs, ArtSprite, type CreatureKey, type FloraKey } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, RiggedGecko, type ParticleMode } from '../anim/index.ts';
 import { HatchShells } from '../anim/RiggedGecko.tsx';
@@ -95,6 +95,14 @@ export interface WorldMomentEffect {
   ts: number;
 }
 
+/** A HUD block the cast and pills must stay clear of, in CSS px of the scene box. */
+export interface HudObstacle {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface WorldRuleOverlays {
   enabled: boolean;
   overlays: RuleOverlays;
@@ -108,6 +116,14 @@ export interface WorldSceneProps {
   spanDays?: number;
   desktop: boolean;
   paletteOverride?: EraPalette;
+  /** 0..1: how far to settle from the crossfade into the active chapter's own palette (1 on a held stop). */
+  paletteHold?: number;
+  /** The gecko's x as a fraction of the frame (default 0.6 desktop, 0.55 portrait). */
+  focusFrac?: number;
+  /** Lowers the ground band by this many scene px: a low-angle shot with more sky. */
+  horizonShift?: number;
+  /** The story card / hero copy: no creature or $TICKER pill is drawn underneath them. */
+  hudObstacles?: HudObstacle[];
   activeEraId?: EraId;
   geckoPose?: 'walk' | 'hatch' | 'cheer' | 'startled' | 'none';
   geckoScale?: number;
@@ -149,17 +165,37 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2
 const spring = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(9 * t));
 const f1 = (n: number) => n.toFixed(1);
 
-/** Asteroid choreography (fractions of the set piece): streak → flash → shockwave + shake → crater. */
+/** Asteroid choreography (fractions of the set piece): glint → streak → flash → shockwave + shake → crater. */
 const IMPACT = { streakEnd: 0.32, flashIn: 0.3, flashPeak: 0.34, flashOut: 0.46, shock: 0.34, shockEnd: 0.72, crater: 0.42 } as const;
+/** The impact set piece's length (StoryStepper MOMENT_MS.impact), to time the 150ms entry glint. */
+const IMPACT_MS = 3800;
+const IMPACT_GLINT = 150 / IMPACT_MS;
+/** Creatures within this radius (scene px × sc) of the strike flinch when the shockwave lands. */
+const FLINCH_RADIUS_PX = 560;
 /** The meteor lands this far ahead of the gecko (scene px × sc), never on its head. */
-const IMPACT_LEAD_PX = 190;
+const IMPACT_LEAD_PX = 300;
+/** The ATH flag stands this far ahead of the gecko (scene px × sc), so the pole clears its head. */
+const FLAG_LEAD_PX = 158;
+/** The rigged gecko's bounds in rig units (tail → snout, crest → toes) when facing right. */
+const GECKO_BOUNDS = { left: -118, right: 88, top: -122, bottom: 8 } as const;
+/** The living push-in's peak scale and its transform-origin (origins.css .origins-scene-cam). */
+const PUSH_IN = 1.045;
+const PUSH_ORIGIN = { x: 0.6, y: 0.62 } as const;
+/** $TICKER pills and price tags keep this far (CSS px) inside the visible frame's sides. */
+const PILL_INSET_PX = { desktop: 68, portrait: 24 } as const;
+/** Foreground framing props live only in the outer 22% of the visible frame on each side. */
+const FORE_EDGE = 0.22;
 /** The summit crane: the ground eases down this far (scene px × sc) so the camera rises. */
 const SUMMIT_CRANE_PX = 95;
 /** Resting hatch shells fade out over this many days of camera travel away from the hatch. */
 const SHELL_FADE_DAYS = 26;
 
-/** The palette at a focus instant, crossfading ~20 days across each era boundary. */
-function resolvePalette(focusTs: number, eras: DetectedEra[], override?: EraPalette): EraPalette {
+/**
+ * The palette at a focus instant, crossfading (in OKLab) ~20 days across each era boundary. `hold`
+ * settles it into the focus chapter's own palette, so a stop that sits just before a boundary holds
+ * its true colours instead of a half-blend.
+ */
+function resolvePalette(focusTs: number, eras: DetectedEra[], override: EraPalette | undefined, hold: number): EraPalette {
   if (override) return override;
   if (eras.length === 0) return PALETTES.hadean;
   // Era i owns [startTs, next.startTs), the same half-open bounds eraAt uses: no gaps, no flashes.
@@ -171,10 +207,27 @@ function resolvePalette(focusTs: number, eras: DetectedEra[], override?: EraPale
     const start = next.startTs - TRANSITION_DAYS * DAY_MS;
     if (focusTs > start) {
       const t = (focusTs - start) / (TRANSITION_DAYS * DAY_MS);
-      return lerpPalette(base, PALETTES[next.id], t > 1 ? 1 : t);
+      const k = (t > 1 ? 1 : t) * (1 - clamp01(hold));
+      return k > 0 ? lerpPalette(base, PALETTES[next.id], k) : base;
     }
   }
   return base;
+}
+
+/** The scene box's CSS size, so pills and props can respect what `slice` and the push-in crop. */
+function useBoxSize(ref: RefObject<HTMLDivElement | null>): { w: number; h: number } | null {
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => {
+      const { width: w, height: h } = e.contentRect;
+      setBox((b) => (b && Math.abs(b.w - w) < 0.5 && Math.abs(b.h - h) < 0.5 ? b : { w, h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return box;
 }
 
 /** Raw SVG string → one <g>. Builders return SVG markup; this injects it once. */
@@ -239,10 +292,10 @@ function tickerPillText(c: WorldCreaturePlacement): string {
   return metric && metric.startsWith('$') && metric.length <= 9 ? `${ticker} · ${metric}` : ticker;
 }
 
-/** Top and bottom of a creature's art in its local viewBox units, so a pill can sit clear of it. */
-function creatureExtent(name: CreatureKey): { top: number; bottom: number } {
-  const [, minY = 0, , h = 0] = ART[name].viewBox.split(/\s+/).map(Number);
-  return { top: minY, bottom: minY + h };
+/** A creature's art bounds in its local viewBox units, so pills and obstacles can sit clear of it. */
+function creatureExtent(name: CreatureKey): { left: number; right: number; top: number; bottom: number } {
+  const [minX = 0, minY = 0, w = 0, h = 0] = ART[name].viewBox.split(/\s+/).map(Number);
+  return { left: minX, right: minX + w, top: minY, bottom: minY + h };
 }
 
 const SHAFT_HTML_CACHE = new Map<string, string>();
@@ -278,6 +331,10 @@ export function WorldScene(props: WorldSceneProps) {
     spanDays = 300,
     desktop,
     paletteOverride,
+    paletteHold = 0,
+    focusFrac,
+    horizonShift,
+    hudObstacles,
     activeEraId,
     geckoPose = 'walk',
     geckoScale,
@@ -304,15 +361,19 @@ export function WorldScene(props: WorldSceneProps) {
   } = props;
 
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const rootRef = useRef<HTMLDivElement>(null);
   const camRef = useRef<HTMLDivElement>(null);
+  const box = useBoxSize(rootRef);
 
   const vp = useMemo(
-    () => buildViewport({ daily, focusTs, spanDays, desktop }),
-    [daily, focusTs, spanDays, desktop],
+    () => buildViewport({ daily, focusTs, spanDays, desktop, focusFrac, horizonShift }),
+    [daily, focusTs, spanDays, desktop, focusFrac, horizonShift],
   );
+  // Quantised so a slow hold ramp re-blends at most ~25 times, not every frame.
+  const holdQ = Math.round(clamp01(paletteHold) * 24) / 24;
   const palette = useMemo(
-    () => resolvePalette(focusTs, eras, paletteOverride),
-    [focusTs, eras, paletteOverride],
+    () => resolvePalette(focusTs, eras, paletteOverride, holdQ),
+    [focusTs, eras, paletteOverride, holdQ],
   );
   const activeEra = useMemo(
     () => (activeEraId ? eras.find((e) => e.id === activeEraId) : undefined) ?? eraAt(focusTs, eras),
@@ -321,6 +382,33 @@ export function WorldScene(props: WorldSceneProps) {
 
   const { W, H, yTop, yBot, sc, xAtTs, tsAtX, yAtTs } = vp;
   const viewBox = desktop ? '0 0 1600 900' : '0 0 900 1600';
+
+  // ---- what the viewer actually sees: `xMidYMax slice` crops a phone's sides, and the living push-in
+  // crops a little more around its origin. Everything below is in scene px.
+  const cw = box?.w || W;
+  const ch = box?.h || H;
+  const fit = Math.max(cw / W, ch / H); // CSS px per scene px
+  const ox = (cw - W * fit) / 2;
+  const oy = ch - H * fit;
+  const sceneX = (px: number) => (px - ox) / fit;
+  const sceneY = (py: number) => (py - oy) / fit;
+  const crop = reducedMotion ? 0 : 1 - 1 / PUSH_IN;
+  const vis = {
+    l: sceneX(PUSH_ORIGIN.x * cw * crop),
+    r: sceneX(cw - (1 - PUSH_ORIGIN.x) * cw * crop),
+    t: sceneY(PUSH_ORIGIN.y * ch * crop),
+    b: sceneY(ch - (1 - PUSH_ORIGIN.y) * ch * crop),
+  };
+  const insetPx = desktop ? PILL_INSET_PX.desktop : PILL_INSET_PX.portrait;
+  const safeL = Math.max(sceneX(insetPx), vis.l + 12 / fit);
+  const safeR = Math.min(sceneX(cw - insetPx), vis.r - 12 / fit);
+  const obstacles: PillRect[] = (hudObstacles ?? []).map((o) => {
+    const pad = 10; // CSS px of breathing room around the card
+    const x0 = sceneX(o.x - pad);
+    const y0 = sceneY(o.y - pad);
+    return { x: x0, y: y0, w: sceneX(o.x + o.w + pad) - x0, h: sceneY(o.y + o.h + pad) - y0 };
+  });
+  const hitsHud = (r: PillRect) => obstacles.some((o) => overlaps(r, o, 0));
   // Fixed reference scale for the slow sky layers, so camera zoom never slides the clouds.
   const refPxPerDay = W / 300;
   const camDays = focusTs / DAY_MS;
@@ -381,7 +469,60 @@ export function WorldScene(props: WorldSceneProps) {
       frames.push({ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` });
     }
     camRef.current?.animate(frames, { duration: 700, easing: 'linear', composite: 'add' });
-  }, [momentEffect, reducedMotion]);
+    // Every visible creature inside the shockwave flinches for 300ms: a squash, a hop away, a settle.
+    const k = vp.sc;
+    camRef.current?.querySelectorAll<SVGGElement>('[data-flinch]').forEach((el) => {
+      const dx = Number(el.dataset.flinch);
+      if (!Number.isFinite(dx) || Math.abs(dx) > FLINCH_RADIUS_PX * k) return;
+      const away = (dx < 0 ? -1 : 1) * 12 * k;
+      el.animate(
+        [
+          { transform: 'translate(0px, 0px) scale(1, 1)' },
+          { transform: `translate(${(away * 0.4).toFixed(1)}px, 0px) scale(1.12, 0.84)`, offset: 0.22 },
+          { transform: `translate(${away.toFixed(1)}px, ${(-16 * k).toFixed(1)}px) scale(0.94, 1.08)`, offset: 0.55 },
+          { transform: 'translate(0px, 0px) scale(1, 1)' },
+        ],
+        { duration: 300, easing: 'cubic-bezier(.3,.7,.4,1)' },
+      );
+    });
+  }, [momentEffect, reducedMotion, vp.sc]);
+
+  // ---- set pieces in play, and where the gecko stands (the cast and pills stay clear of both) ------
+  const eraMoments = activeEra?.keyMoments ?? [];
+  // A set piece only plays inside its own chapter (no Ice-age meteors).
+  const effect =
+    momentEffect &&
+    (!oneEraPerFrame || !activeEra || (momentEffect.ts >= activeEra.startTs && momentEffect.ts < activeEra.endTs + DAY_MS))
+      ? momentEffect
+      : null;
+  const impactP = effect?.kind === 'impact' ? effect.progress : -1;
+  const summitP = effect?.kind === 'summit' ? effect.progress : -1;
+
+  // Startled by the impact, it hops back a step away from the strike.
+  const hopBack = impactP >= IMPACT.shock ? -26 * sc * geckoFacing * easeOut(seg(impactP, IMPACT.shock, 0.5)) : 0;
+  const gx = xAtTs(focusTs) + hopBack;
+  const gy = yAtTs(focusTs);
+  const pose = geckoPose;
+  const gScale = geckoScale ?? (desktop ? 1.3 : 1.75);
+  // The rig's real bounds × its scale (≈268×168 at 1600w), mirrored with its facing.
+  const geckoBox: PillRect | null =
+    pose === 'none'
+      ? null
+      : {
+          x: gx + (geckoFacing === 1 ? GECKO_BOUNDS.left : -GECKO_BOUNDS.right) * gScale,
+          y: gy + GECKO_BOUNDS.top * gScale,
+          w: (GECKO_BOUNDS.right - GECKO_BOUNDS.left) * gScale,
+          h: (GECKO_BOUNDS.bottom - GECKO_BOUNDS.top) * gScale,
+        };
+
+  // The one ATH flag (the highest summit of the whole life): no flag on lesser cycle peaks.
+  const athTs = useMemo(() => {
+    let best: { ts: number; price: number } | null = null;
+    for (const e of eras) for (const m of e.keyMoments) if (m.kind === 'summit' && (!best || m.price > best.price)) best = m;
+    return best?.ts ?? null;
+  }, [eras]);
+  const flagX = (ts: number) => xAtTs(ts) + FLAG_LEAD_PX * sc;
+  const flagBox = (ts: number): PillRect => ({ x: flagX(ts) - 30 * sc, y: yAtTs(tsAtX(flagX(ts))) - 190 * sc, w: 110 * sc, h: 190 * sc });
 
   // ---- clouds: 0.05× parallax plus a slow CSS drift; the pattern repeats every 6 cells ---------
   const CLOUD_CELL = 520 * sc;
@@ -493,14 +634,16 @@ export function WorldScene(props: WorldSceneProps) {
       backLandmark += glacier(c.x, midY(c.x) + 20 * sc, (150 + 120 * c.h) * sc, (120 + 110 * cellHash(c.i, 0x8d)) * sc, sc);
     }
   } else if (landmark === 'giants') {
+    // A small, far, hazy herd: clearly atmospheric depth, never a giant standing behind the gecko.
     for (const c of midCells(110, 0x8e, 0.65)) {
+      if (Math.abs(c.x - vp.focusX) < 300 * sc) continue;
       herd.push(
         <AnimatedCreature
           key={`herd-${c.i}`}
           name="grazer"
           x={c.x}
           y={midY(c.x) + 7 * sc}
-          scale={(0.3 + 0.08 * c.h) * sc}
+          scale={(0.16 + 0.05 * c.h) * sc}
           flipX={cellHash(c.i, 0x91) < 0.5}
           depthPlane="far"
           phaseSeed={`herd-${c.i}`}
@@ -561,7 +704,9 @@ export function WorldScene(props: WorldSceneProps) {
 
   // ---- foreground flora at 1.35×, anchored to world time, lushness from 24h volume --------------
   // Species come strictly from the active chapter's palette (never from a tile's own date), so no
-  // reef grows in the Hadean and no Mammal-age tree stands in the First Cities.
+  // reef grows in the Hadean and no Mammal-age tree stands in the First Cities. They are framing
+  // silhouettes: only in the outer 22% of the visible frame (free to crop off the edge), shaded
+  // toward ink, fading out as they drift toward the centre, so none ever stands under the gecko.
   const floraKeys = paletteOverride?.flora ?? (activeEra ? PALETTES[activeEra.id].flora : palette.flora);
   const flora: ReactNode[] = [];
   if (floraKeys.length > 0) {
@@ -574,9 +719,13 @@ export function WorldScene(props: WorldSceneProps) {
       if (x < -420 * sc || x > W + 420 * sc) continue;
       const key = floraKeys[Math.floor(cellHash(i, 0x72) * floraKeys.length) % floraKeys.length];
       const s = Math.max(0.6, Math.min(2.2, target / assetHeight(key)));
+      const visW = vis.r - vis.l;
+      const inward = Math.min(x - (vis.l + FORE_EDGE * visW), vis.r - FORE_EDGE * visW - x); // > 0: inside the middle 56%
+      const fade = inward <= 0 ? 1 : 1 - inward / (0.06 * visW);
+      if (fade <= 0) continue;
       const sway = 4.5 + 2.5 * cellHash(i, 0x74);
       flora.push(
-        <g key={i} transform={`translate(${f1(x)} ${H + 6})`}>
+        <g key={i} transform={`translate(${f1(x)} ${H + 6})`} opacity={fade < 1 ? fade.toFixed(2) : undefined}>
           <g
             className={reducedMotion ? undefined : 'ws-sway-flora'}
             style={reducedMotion ? undefined : { animationDuration: `${sway.toFixed(2)}s`, animationDelay: `${(-cellHash(i, 0x75) * sway).toFixed(2)}s` }}
@@ -589,7 +738,11 @@ export function WorldScene(props: WorldSceneProps) {
   }
 
   // ---- one era per frame: only this chapter's cast, only what is on screen ---------------------
+  // Hard obstacles: the gecko, the ATH flag and the HUD copy. A swimmer under the copy sinks until it
+  // clears it; anything still buried fades out (and loses its pill) instead of hiding under a card.
   const inEra = (eraId?: EraId) => !oneEraPerFrame || !eraId || !activeEra || eraId === activeEra.id;
+  const impactX = impactP >= 0 ? xAtTs(effect!.ts + (IMPACT_LEAD_PX * sc) / vp.pxPerMs) : null;
+  const flagTs = athTs !== null && eraMoments.some((m) => m.ts === athTs) && (effect?.kind === 'summit' && effect.ts === athTs ? summitP >= 0.25 : focusTs >= athTs) ? athTs : null;
   const groundCast: ReactNode[] = [];
   const midCast: ReactNode[] = [];
   const tickerPills: Array<{ id: string; text: string; x: number; top: number; bottom: number; ground: boolean }> = [];
@@ -599,27 +752,47 @@ export function WorldScene(props: WorldSceneProps) {
     const factor = mid ? PARALLAX.mid : 1;
     const x = mid ? layerXAtTs(vp, c.ts, factor) : xAtTs(c.ts);
     if (x < -VISIBLE_MARGIN || x > W + VISIBLE_MARGIN) continue;
-    const y = mid ? parallaxRidgeY(vp, x, BANDS.mid) + 8 * sc : yAtTs(c.ts) - (c.dy ?? 0) * sc;
+    const groundY = mid ? parallaxRidgeY(vp, x, BANDS.mid) + 8 * sc : yAtTs(c.ts);
+    let y = mid ? groundY : groundY - (c.dy ?? 0) * sc;
+    const ext = creatureExtent(c.name);
+    const s = c.scale * sc;
+    const left = x + (c.flipX ? -ext.right : ext.left) * s;
+    const w = (ext.right - ext.left) * s;
+    const rectAt = (yy: number): PillRect => ({ x: left, y: yy + ext.top * s, w, h: (ext.bottom - ext.top) * s });
+    for (const o of obstacles) {
+      if (y < groundY && overlaps(rectAt(y), o, 0)) y = Math.min(groundY, o.y + o.h - ext.top * s);
+    }
+    const r = rectAt(y);
+    const hidden =
+      hitsHud(r) ||
+      (geckoBox !== null && overlaps(r, geckoBox, (mid ? 40 : 0) * sc)) ||
+      (mid && flagTs !== null && overlaps(r, flagBox(flagTs), 20 * sc));
     const el = (
-      <AnimatedCreature
+      <g
         key={c.id}
-        name={c.name}
-        x={x}
-        y={y}
-        scale={c.scale * sc}
-        flipX={c.flipX}
-        depthPlane={c.depthPlane ?? 'ground'}
-        phaseSeed={c.id}
-        label={c.label}
-        onInspect={onInspectCreature ? () => onInspectCreature(c) : undefined}
-        reducedMotion={reducedMotion}
-      />
+        className="ws-cast"
+        data-flinch={impactX !== null && !hidden ? f1(x - impactX) : undefined}
+        style={{ opacity: hidden ? 0 : 1 }}
+        pointerEvents={hidden ? 'none' : undefined}
+      >
+        <AnimatedCreature
+          name={c.name}
+          x={x}
+          y={y}
+          scale={s}
+          flipX={c.flipX}
+          depthPlane={c.depthPlane ?? 'ground'}
+          phaseSeed={c.id}
+          label={c.label}
+          onInspect={onInspectCreature && !hidden ? () => onInspectCreature(c) : undefined}
+          reducedMotion={reducedMotion}
+        />
+      </g>
     );
     (mid ? midCast : groundCast).push(el);
+    // A pill only labels a creature the viewer can see: never an orphan for one off-screen or hidden.
     const text = tickerPillText(c);
-    if (text) {
-      const ext = creatureExtent(c.name);
-      const s = c.scale * sc;
+    if (text && !hidden && x > vis.l + 8 * sc && x < vis.r - 8 * sc) {
       tickerPills.push({ id: c.id, text, x, top: y + ext.top * s, bottom: y + ext.bottom * s, ground: !mid });
     }
   }
@@ -644,21 +817,12 @@ export function WorldScene(props: WorldSceneProps) {
   }
 
   // ---- set pieces ---------------------------------------------------------------------------------
-  const eraMoments = activeEra?.keyMoments ?? [];
-  // A set piece only plays inside its own chapter (no Ice-age meteors).
-  const effect =
-    momentEffect &&
-    (!oneEraPerFrame || !activeEra || (momentEffect.ts >= activeEra.startTs && momentEffect.ts < activeEra.endTs + DAY_MS))
-      ? momentEffect
-      : null;
-  const impactP = effect?.kind === 'impact' ? effect.progress : -1;
-  const summitP = effect?.kind === 'summit' ? effect.progress : -1;
 
   // The meteor lands ahead of the gecko on the ground, never on its head. Held in world time (days at
   // the current zoom), so a cooled crater stays put when the walk comes back.
   const impactLeadMs = (IMPACT_LEAD_PX * sc) / vp.pxPerMs;
 
-  // Craters stay (cooled) once an impact has landed; flags stay once planted. This chapter only.
+  // Craters stay (cooled) once an impact has landed; the ATH flag stays once planted. This chapter only.
   const craters: ReactNode[] = [];
   const flags: ReactNode[] = [];
   for (const m of eraMoments) {
@@ -673,8 +837,8 @@ export function WorldScene(props: WorldSceneProps) {
         <Crater key={`cr-${m.ts}`} x={xAtTs(cts)} y={yAtTs(cts)} sc={sc} bloom={bloom} heat={heat} smolder={!reducedMotion} />,
       );
     }
-    if (m.kind === 'summit' && (live ? summitP >= 0.25 : focusTs >= m.ts)) {
-      const fx = x + 86 * sc;
+    if (m.kind === 'summit' && m.ts === flagTs) {
+      const fx = flagX(m.ts);
       const fy = yAtTs(tsAtX(fx));
       const pop = live ? spring(seg(summitP, 0.25, 0.62)) : 1;
       flags.push(
@@ -700,12 +864,25 @@ export function WorldScene(props: WorldSceneProps) {
     const ix = xAtTs(its);
     const iy = yAtTs(its);
     if (impactP < IMPACT.streakEnd + 0.02) {
+      // The head enters at the visible frame's edge on the first frame (no empty sky), on the
+      // 122° approach line: from the top edge, or the right edge where a phone crops it first.
+      const D0 = Math.max(0, Math.min((iy - vis.t + 80 * sc) / 0.85, (vis.r - ix + 80 * sc) / 0.53));
       const e = easeIn(seg(impactP, 0, IMPACT.streakEnd));
-      const D = 1250 * sc * (1 - e);
+      const D = D0 * (1 - e);
       const hx = ix + 0.53 * D;
       const hy = iy - 0.85 * D;
+      // A crisp 150ms glint where it breaks into the sky.
+      const glint = impactP < IMPACT_GLINT ? Math.sin(Math.PI * (impactP / IMPACT_GLINT)) : 0;
+      const gxEntry = ix + 0.53 * D0 * 0.94;
+      const gyEntry = iy - 0.85 * D0 * 0.94;
       meteorEl = (
         <g pointerEvents="none">
+          {glint > 0 && (
+            <g transform={`translate(${f1(gxEntry)} ${f1(gyEntry)}) scale(${(sc * (0.6 + 0.8 * glint)).toFixed(3)})`} opacity={glint.toFixed(3)}>
+              <circle r={70} fill="url(#origins-hot)" />
+              <path d="M0,-58 L7,-7 L58,0 L7,7 L0,58 L-7,7 L-58,0 L-7,-7Z" fill="#fff6c8" />
+            </g>
+          )}
           <circle cx={hx} cy={hy} r={(70 + 120 * e) * sc} fill="url(#origins-hot)" opacity={0.35 + 0.5 * e} />
           <Raw html={meteor(hx, hy, (420 + 300 * e) * sc, 122, (18 + 16 * e) * sc)} />
         </g>
@@ -760,14 +937,8 @@ export function WorldScene(props: WorldSceneProps) {
   const crane = summitP >= 0 ? SUMMIT_CRANE_PX * sc * easeInOutCubic(seg(summitP, 0, 0.7)) : 0;
 
   // ---- the gecko ---------------------------------------------------------------------------------
-  // Startled by the impact, it hops back a step away from the strike.
-  const hopBack = impactP >= IMPACT.shock ? -26 * sc * geckoFacing * easeOut(seg(impactP, IMPACT.shock, 0.5)) : 0;
-  const gx = xAtTs(focusTs) + hopBack;
-  const gy = yAtTs(focusTs);
   const slope = slopeAngleDeg(focusTs, yAtTs, xAtTs);
-  const pose = geckoPose;
   const hatchP = effect?.kind === 'hatch' ? effect.progress : (hatchProgress ?? 1);
-  const gScale = geckoScale ?? (desktop ? 1.3 : 1.75);
   const walked = distanceWalked ?? (focusTs / DAY_MS) * refPxPerDay;
 
   // The hatch's cracked shells stay resting where the egg fell, fading only as the camera leaves.
@@ -807,7 +978,8 @@ export function WorldScene(props: WorldSceneProps) {
     const fs = 12 * sc;
     const ph = 20 * sc;
     const pw = pillWidth(label, fs, 8 * sc);
-    const px = W - 20 * sc - pw;
+    // Inside the visible frame (a phone's cropped sides, the push-in), never clipped at the edge.
+    const px = safeR - pw;
     priceRuler.push(
       <g key={p}>
         <line x1={0} x2={f1(px - 8 * sc)} y1={f1(y)} y2={f1(y)} stroke="#fff" opacity="0.11" strokeWidth={1.5 * sc} strokeDasharray="4 8" />
@@ -836,13 +1008,12 @@ export function WorldScene(props: WorldSceneProps) {
   const pillFs = 14 * sc;
   const pillH = 24 * sc;
   const pillGap = 8 * sc;
-  const pillTop = desktop ? 84 * sc : H * 0.46;
-  const geckoBox: PillRect | null =
-    pose === 'none' ? null : { x: gx - 90 * sc, y: gy - 75 * sc, w: 180 * sc, h: 90 * sc };
+  const pillTop = Math.max(vis.t + 8 * sc, desktop ? 84 * sc : H * 0.46);
+  const pillBottom = Math.min(vis.b, H) - 8 * sc;
   const placedPills: Array<PillRect & { id: string; text: string; ground: boolean }> = [];
   for (const t of tickerPills) {
     const pw = pillWidth(t.text, pillFs, 10 * sc);
-    const clampX = (x: number) => Math.max(12 * sc, Math.min(W - 12 * sc - pw, x));
+    const clampX = (x: number) => Math.max(safeL, Math.min(safeR - pw, x));
     const cx = clampX(t.x - pw / 2);
     const above = t.top - pillGap - pillH;
     const below = t.bottom + pillGap;
@@ -863,9 +1034,12 @@ export function WorldScene(props: WorldSceneProps) {
     ];
     let spot: PillRect | null = null;
     for (const [x, y] of candidates) {
-      if (y < pillTop || y + pillH > H - 8 * sc) continue;
+      if (y < pillTop || y + pillH > pillBottom) continue;
+      // A pill clamped far from its creature would label the wrong thing: drop it instead.
+      if (Math.abs(x + pw / 2 - t.x) > pw * 0.5 + 40 * sc) continue;
       const r = { x, y, w: pw, h: pillH };
       if (geckoBox && overlaps(r, geckoBox, 4 * sc)) continue;
+      if (hitsHud(r)) continue;
       if (placedPills.some((p) => overlaps(r, p, 6 * sc))) continue;
       spot = r;
       break;
@@ -912,6 +1086,7 @@ export function WorldScene(props: WorldSceneProps) {
 
   return (
     <div
+      ref={rootRef}
       className={`origins-scene${className ? ` ${className}` : ''}`}
       role="group"
       aria-label={ariaLabel ?? 'Solana’s ground, drawn from its real price'}
@@ -934,7 +1109,7 @@ export function WorldScene(props: WorldSceneProps) {
           <rect width={W} height={H} fill={`url(#origins-sky-${uid})`} />
           <ellipse cx={W / 2} cy={yTop - 20 * sc} rx={W * 0.75} ry={H * 0.22} fill={`url(#origins-glow-${uid})`} opacity=".7" />
           {palette.sun && (
-            <g transform={`translate(${f1(W * 0.24)} ${f1(yTop - 70 * sc)})`}>
+            <g transform={`translate(${f1(W * 0.68)} ${f1(yTop - 70 * sc)})`}>
               <circle r={200 * sc} fill="url(#origins-sun)" className={reducedMotion ? undefined : 'ws-sun-halo'} />
               <circle r={46 * sc} fill="#fffdf0" />
             </g>
@@ -956,6 +1131,10 @@ export function WorldScene(props: WorldSceneProps) {
               <stop offset=".65" stopColor={palette.sky[2]} stopOpacity=".75" />
               <stop offset="1" stopColor={palette.sky[2]} stopOpacity="0" />
             </linearGradient>
+            {/* Foreground framing props: 30% of the way to ink (#15122a), flat, no blur. */}
+            <filter id={`origins-fore-${uid}`} x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values="0.7 0 0 0 0.025  0 0.7 0 0 0.021  0 0 0.7 0 0.049  0 0 0 1 0" />
+            </filter>
           </defs>
 
           {/* clouds (0.05×) + drift */}
@@ -1092,7 +1271,7 @@ export function WorldScene(props: WorldSceneProps) {
               </g>
             )}
 
-            {flora}
+            {flora.length > 0 && <g filter={`url(#origins-fore-${uid})`}>{flora}</g>}
           </g>
 
           {/* $TICKER pills: the creature IS the token. Above its art (below it when the top would clip
@@ -1159,16 +1338,38 @@ export function WorldScene(props: WorldSceneProps) {
   );
 }
 
+/**
+ * The impact crater, cut into the ground silhouette: a raised, burnt lip either side, a dark bowl
+ * sunk below the surface line and a glowing lava cleft at its floor that cools with `heat`.
+ */
 function Crater({ x, y, sc, bloom, heat, smolder }: { x: number; y: number; sc: number; bloom: number; heat: number; smolder: boolean }) {
   const r = 120 * sc * (0.3 + 0.7 * bloom);
+  const lip = 16 * sc * (0.4 + 0.6 * bloom);
+  const deep = r * 0.34;
+  // Burnt lip: two raised shoulders rising off the ground line, falling into the bowl.
+  const lipPath =
+    `M${f1(x - r * 1.45)},${f1(y + 2 * sc)} Q${f1(x - r * 1.12)},${f1(y - lip * 1.1)} ${f1(x - r * 0.92)},${f1(y - lip)} ` +
+    `L${f1(x - r * 0.8)},${f1(y + 4 * sc)} L${f1(x + r * 0.8)},${f1(y + 4 * sc)} L${f1(x + r * 0.92)},${f1(y - lip)} ` +
+    `Q${f1(x + r * 1.12)},${f1(y - lip * 1.1)} ${f1(x + r * 1.45)},${f1(y + 2 * sc)}Z`;
+  const bowl = `M${f1(x - r * 0.92)},${f1(y - lip)} Q${f1(x - r * 0.6)},${f1(y + deep)} ${f1(x)},${f1(y + deep)} Q${f1(x + r * 0.6)},${f1(y + deep)} ${f1(x + r * 0.92)},${f1(y - lip)}Z`;
+  const ledge = `M${f1(x - r * 0.62)},${f1(y)} Q${f1(x - r * 0.35)},${f1(y + deep * 0.85)} ${f1(x)},${f1(y + deep * 0.85)} Q${f1(x + r * 0.35)},${f1(y + deep * 0.85)} ${f1(x + r * 0.62)},${f1(y)}Z`;
+  // A jagged cleft along the bowl floor.
+  const cy = y + deep * 0.62;
+  const cleft =
+    `M${f1(x - r * 0.42)},${f1(cy)} L${f1(x - r * 0.2)},${f1(cy - 5 * sc)} L${f1(x - r * 0.05)},${f1(cy + 2 * sc)} ` +
+    `L${f1(x + r * 0.14)},${f1(cy - 6 * sc)} L${f1(x + r * 0.4)},${f1(cy)} L${f1(x + r * 0.14)},${f1(cy + 6 * sc)} ` +
+    `L${f1(x - r * 0.05)},${f1(cy + 9 * sc)} L${f1(x - r * 0.2)},${f1(cy + 5 * sc)}Z`;
   return (
     <g pointerEvents="none">
-      <circle cx={x} cy={y} r={r * 2.2} fill="url(#origins-hot)" opacity={0.85 * heat} className={smolder ? 'ws-crack' : undefined} />
-      <ellipse cx={x} cy={y + 6 * sc} rx={r} ry={r * 0.22} fill={INK} opacity={0.55} />
-      <ellipse cx={x} cy={y + 4 * sc} rx={r * 0.86} ry={r * 0.16} fill="none" stroke="#ffb347" strokeWidth={4 * sc} opacity={0.4 + 0.6 * heat} />
-      <ellipse cx={x} cy={y + 6 * sc} rx={r * 0.5} ry={r * 0.08} fill="#fff1b0" opacity={0.7 * heat} />
+      <path d={lipPath} fill="#3a1630" />
+      <path d={lipPath} fill={INK} opacity={0.35} transform={`translate(0 ${f1(lip * 0.45)})`} />
+      <path d={bowl} fill={INK} opacity={0.92} />
+      <path d={ledge} fill="#2a0c24" />
+      <ellipse cx={x} cy={cy} rx={r * 0.5} ry={deep * 0.35} fill="url(#origins-hot)" opacity={0.75 * heat} className={smolder ? 'ws-crack' : undefined} />
+      <path d={cleft} fill="#ff8a2a" opacity={0.35 + 0.65 * heat} />
+      <path d={cleft} fill="#fff1b0" opacity={0.8 * heat} transform={`translate(${f1(x)} ${f1(cy)}) scale(0.55 0.4) translate(${f1(-x)} ${f1(-cy)})`} />
       {smolder && (
-        <g transform={`translate(${f1(x)} ${f1(y)})`}>
+        <g transform={`translate(${f1(x)} ${f1(y - lip)})`}>
           <g className="ws-curl">
             <Raw html={plume(0, 0, 0.5 * sc * (0.4 + 0.6 * bloom), '#5a2a4a')} />
           </g>

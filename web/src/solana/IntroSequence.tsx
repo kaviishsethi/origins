@@ -28,6 +28,8 @@ export interface IntroSequenceProps {
 const COUNT_FROM_S = 4.1;
 const COUNT_TO_S = 7.0;
 const WIPE_MS = 720;
+/** Dates never break across lines on a phone ("2 Dec" / "2026"). */
+const nb = (s: string) => s.replace(/ /g, '\u00A0');
 
 export function IntroSequence({ world, desktop, reducedMotion, onEnter, onWallet, onLab }: IntroSequenceProps) {
   const [leaving, setLeaving] = useState(false);
@@ -58,7 +60,7 @@ export function IntroSequence({ world, desktop, reducedMotion, onEnter, onWallet
   useEffect(() => {
     const write = (day: number) => {
       if (dayRef.current) dayRef.current.textContent = day.toLocaleString('en-US');
-      if (dateRef.current) dateRef.current.textContent = fmtDate(genesisTs + (day - 1) * DAY_MS);
+      if (dateRef.current) dateRef.current.textContent = nb(fmtDate(genesisTs + (day - 1) * DAY_MS));
     };
     if (reducedMotion) {
       write(totalDays);
@@ -135,7 +137,7 @@ export function IntroSequence({ world, desktop, reducedMotion, onEnter, onWallet
 
       <div className="intro-copy">
         <p className="intro-line intro-line-1">
-          {fmtDateStr(world.genesisDate)} · Solana’s genesis
+          {nb(fmtDateStr(world.genesisDate))}{'\u00A0· '}Solana’s genesis
         </p>
         <p className="intro-line intro-line-2">Before the first price, the ground was molten.</p>
 
@@ -144,7 +146,7 @@ export function IntroSequence({ world, desktop, reducedMotion, onEnter, onWallet
             day <span ref={dayRef}>1</span>
           </span>
           <span className="intro-counter-date" ref={dateRef}>
-            {fmtDateStr(world.genesisDate)}
+            {nb(fmtDateStr(world.genesisDate))}
           </span>
         </div>
 

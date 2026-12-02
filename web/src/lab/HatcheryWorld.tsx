@@ -1,0 +1,813 @@
+// Layer 1A · Inside the Volcanic Hatchery (/lab?biome=launchpads): five DEX habitats on terraces of
+// cooled lava, ranked left to right by Day-30 survival and joined by a glowing stepping-stone trail.
+// The rigged gecko walks between them (click a habitat or the dock, ←/→, A/D, 1–5); the World Lens
+// re-lights every habitat's beam for Day-30 survival or 24 h swap activity; the inspector on the right
+// rail (the lower sheet on phones) holds the countable 60-egg cohort, the survival bars with their 95%
+// margins, the live 24 h usage strip and the real pools.
+
+import { useMemo, useState } from 'react';
+import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData } from '../../../shared/types.ts';
+import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
+import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
+import { Attribution } from '../components/Attribution.tsx';
+import { exportExtinctionLabPng } from '../export/mediaCards.ts';
+import { formatTicker } from '../world/cryptoMeta.ts';
+import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/atmosphere.ts';
+import { PALETTES } from '../world/palettes.ts';
+import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
+import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
+import { ICONS, LabIcon } from './LabIcon.tsx';
+import { checkpoint, cohortWindow, fmtCount, labHeadline, margin, pct0, rankDexes } from './labData.ts';
+import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
+import type { Resource } from './useExtinctionLab.ts';
+import {
+  LabDrawer,
+  WalkingGecko,
+  activateOnKey,
+  buildTerrain,
+  cameraTransform,
+  groundBand,
+  surfaceCap,
+  useElementSize,
+  useWorldKeys,
+} from './worldKit.tsx';
+
+const f1 = (n: number) => n.toFixed(1);
+const PAL = PALETTES.asteroid;
+
+type Lens = 'survival' | 'activity';
+
+/** Each habitat's ground colour and how its terrace is dressed (master art only). */
+const HABITAT: Record<DexId, { accent: string; place: string }> = {
+  meteora: { accent: '#2fbf7a', place: 'emerald thermal ledge' },
+  orca: { accent: '#25a6c0', place: 'deep teal lagoon' },
+  'pump-fun': { accent: '#ff7a3a', place: 'volcanic nest craters' },
+  raydium: { accent: '#4a8ee0', place: 'coastal ridge' },
+  pumpswap: { accent: '#ff5a5a', place: 'ember reef' },
+};
+
+/** Terrace heights by rank: the best survivor stands on the highest ledge. 0 = top of the band. */
+const HEIGHTS = [0, 0.82, 0.38, 0.68, 0.24];
+
+export function HatcheryWorld({
+  lab,
+  split,
+  reducedMotion,
+  keysEnabled,
+  onMap,
+  onFirstCities,
+  onDispatch,
+}: {
+  lab: Resource<ExtinctionLabData>;
+  split: boolean;
+  reducedMotion: boolean;
+  keysEnabled: boolean;
+  onMap: () => void;
+  onFirstCities: () => void;
+  onDispatch: () => void;
+}) {
+  const data = lab.data;
+  const ranked = useMemo(() => (data ? rankDexes(data) : []), [data]);
+  const [index, setIndex] = useState(0);
+  const [lens, setLens] = useState<Lens>('survival');
+  const [compare, setCompare] = useState(false);
+  useWorldKeys(keysEnabled && !compare && ranked.length > 0, ranked.length, index, setIndex, onMap);
+
+  const d = ranked[index] ?? null;
+  const finding = data ? labHeadline(data) : '';
+
+  return (
+    <div className={`lab-world lab-world-hatchery${split ? ' is-split' : ''}`}>
+      <HatcheryStage ranked={ranked} index={index} onPick={setIndex} lens={lens} split={split} reducedMotion={reducedMotion} />
+
+      <header className="lab-world-head">
+        <div className="lab-world-nav">
+          <button type="button" className="origins-pill origins-pill-sm lab-back" onClick={onMap}>
+            ← World Map
+          </button>
+          <button type="button" className="origins-pill origins-pill-sm" onClick={onFirstCities}>
+            First Cities →
+          </button>
+        </div>
+        <p className="lab-eyebrow">Token Launchpads · 5 Solana DEXes</p>
+        <h1 className="lab-world-title">Volcanic Hatchery</h1>
+        {!split && data && <p className="lab-world-finding">{finding}</p>}
+      </header>
+
+      {ranked.length > 0 && (
+        <div className="lab-world-hud" role="group" aria-label="Habitats">
+          <LensToggle lens={lens} onLens={setLens} />
+          {!split && <HabitatDock ranked={ranked} index={index} onPick={setIndex} lens={lens} />}
+          {split && (
+            <div className="lab-steppers">
+              <button type="button" className="origins-icon-btn" aria-label="Previous habitat" disabled={index === 0} onClick={() => setIndex(Math.max(0, index - 1))}>
+                ←
+              </button>
+              <button type="button" className="origins-icon-btn" aria-label="Next habitat" disabled={index === ranked.length - 1} onClick={() => setIndex(Math.min(ranked.length - 1, index + 1))}>
+                →
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <aside className="lab-insp" aria-label={d ? `${d.name} habitat` : 'Habitat inspector'}>
+        {!data ? (
+          <LoadingState lab={lab} />
+        ) : (
+          <>
+            {split && <p className="lab-world-finding">{finding}</p>}
+            {split && <HabitatDock ranked={ranked} index={index} onPick={setIndex} lens={lens} />}
+            {d && <HabitatInspector key={d.dexId} d={d} rank={index + 1} count={ranked.length} lab={data} onStep={(dir) => setIndex(Math.max(0, Math.min(ranked.length - 1, index + dir)))} />}
+            <HatcheryActions lab={data} onFirstCities={onFirstCities} onCompare={() => setCompare(true)} onDispatch={onDispatch} />
+          </>
+        )}
+      </aside>
+
+      {compare && data && (
+        <LabDrawer title={`Compare all 5 · launched ${cohortWindow(data)}`} onClose={() => setCompare(false)}>
+          <CompareMatrix lab={data} ranked={ranked} onPick={(i) => { setIndex(i); setCompare(false); }} />
+        </LabDrawer>
+      )}
+    </div>
+  );
+}
+
+function LoadingState({ lab }: { lab: Resource<ExtinctionLabData> }) {
+  return (
+    <div className="lab-state" role={lab.loading ? 'status' : 'alert'}>
+      {lab.loading ? (
+        <p>Sampling 300 launches across five DEXes…</p>
+      ) : (
+        <>
+          <p>{lab.error ?? 'The Hatchery is still warming up.'}</p>
+          <button type="button" className="origins-btn origins-btn-primary" onClick={lab.retry}>
+            Try again
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// --- The stage --------------------------------------------------------------------------------
+
+function lensValue(d: DexSurvivalReport, lens: Lens, maxSwaps: number): number {
+  if (lens === 'survival') return Math.max(0, Math.min(1, d.day30RatePct / 100));
+  return maxSwaps > 0 ? (d.usage24h?.swaps24h ?? 0) / maxSwaps : 0;
+}
+
+function lensLabel(d: DexSurvivalReport, lens: Lens): [string, string] {
+  return lens === 'survival' ? [pct0(d.day30RatePct), 'at day 30'] : [d.usage24h ? fmtCount(d.usage24h.swaps24h) : '—', 'swaps 24h'];
+}
+
+function HatcheryStage({
+  ranked,
+  index,
+  onPick,
+  lens,
+  split,
+  reducedMotion,
+}: {
+  ranked: DexSurvivalReport[];
+  index: number;
+  onPick: (i: number) => void;
+  lens: Lens;
+  split: boolean;
+  reducedMotion: boolean;
+}) {
+  const [ref, { w, h }] = useElementSize<HTMLDivElement>();
+  const n = ranked.length;
+
+  const geo = useMemo(() => {
+    if (!w || !h || n === 0) return null;
+    const railW = split ? 0 : Math.min(430, Math.max(340, w * 0.3));
+    const openR = split ? w : w - railW - 40;
+    // The right margin also absorbs the camera's 5% zoom, so the last habitat never slips under the rail.
+    const marginL = split ? 72 : Math.max(90, openR * 0.07);
+    const marginR = split ? 72 : marginL + openR * 0.06 + 30;
+    const minGap = split ? 170 : 150;
+    const worldW = Math.max(openR, marginL + marginR + (n - 1) * minGap);
+    const gap = n > 1 ? (worldW - marginL - marginR) / (n - 1) : 0;
+    const top = split ? h * 0.66 : Math.max(h * 0.52, 380);
+    const bottom = split ? h * 0.82 : Math.max(top + 50, Math.min(h - 190, top + h * 0.2));
+    const stops: Array<[number, number]> = ranked.map((_, i) => [marginL + i * gap, top + HEIGHTS[i % HEIGHTS.length] * (bottom - top)]);
+    const k = Math.max(0.34, Math.min(0.95, gap / 300, h / 920));
+    const flat = gap * 0.29;
+    const terrain = buildTerrain(stops, flat, 30 * k, stops.map(([x]) => x - flat * 0.78));
+    const beamMax = split ? h * 0.1 : Math.min(130, h * 0.14);
+    const rng = createRng(4711);
+    const veins = cracks(rng, Math.max(2, Math.round(worldW / 420)), -w * 0.2, worldW + w * 0.2, terrain.profile, k);
+    const far = ridgeFn(h * 0.5, 30 * k, 1.3);
+    const mid = ridgeFn(h * 0.58, 24 * k, 2.9);
+    return { railW, openR, worldW, gap, stops, k, flat, terrain, beamMax, veins, far, mid };
+  }, [w, h, n, split, ranked]);
+
+  const maxSwaps = Math.max(0, ...ranked.map((d) => d.usage24h?.swaps24h ?? 0));
+  const leader = 0;
+  const lowest = n - 1;
+  const arrivePose = (i: number): GeckoPose => (i === leader ? 'cheer' : i === lowest ? 'startled' : 'walk');
+
+  let cam = '';
+  let farShift = 0;
+  if (geo) {
+    const [ax, ay] = geo.stops[index] ?? [0, 0];
+    const tx = split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : (geo.openR / 2 - ax) * 0.08;
+    cam = cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : 1.05);
+    farShift = tx * 0.3;
+  }
+
+  return (
+    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}`}>
+      {geo && (
+        <svg className="lab-stage-svg" viewBox={`0 0 ${w} ${h}`} width={w} height={h}>
+          <g dangerouslySetInnerHTML={{ __html: ATMOSPHERE_DEFS }} />
+          <ArtSharedDefs />
+          <defs>
+            <linearGradient id="hx-beam-survival" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stopColor="#14f195" stopOpacity=".85" />
+              <stop offset="1" stopColor="#14f195" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="hx-beam-activity" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stopColor="#ffb347" stopOpacity=".9" />
+              <stop offset="1" stopColor="#ff6a2a" stopOpacity="0" />
+            </linearGradient>
+            <radialGradient id="hx-aura">
+              <stop offset="0" stopColor="#fff1b0" stopOpacity=".7" />
+              <stop offset="1" stopColor="#ff8a3a" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <SkyLayer id="hx" pal={PAL} w={w} h={h} horizon={h * 0.5} starCount={split ? 40 : 80} />
+          <Moon id="hx" cx={split ? w * 0.82 : geo.openR * 0.62} cy={h * (split ? 0.3 : 0.17)} r={Math.min(62, h * 0.07)} kind="lava" />
+
+          <g className="lab-cam" style={{ transform: `translateX(${f1(farShift)}px)` }}>
+            <path d={ridgeBand(geo.far, -w, geo.worldW + w, h)} fill={PAL.far} />
+            {PAL.smoke && <g className="lab-bd-plume" dangerouslySetInnerHTML={{ __html: plume(geo.worldW * 0.86, h * 0.5, Math.max(0.6, geo.k * 1.4), PAL.smoke) }} />}
+            <path d={ridgeBand(geo.mid, -w, geo.worldW + w, h)} fill={PAL.mid} />
+          </g>
+
+          <g className="lab-cam" style={{ transform: cam }}>
+            {PAL.ground.map((c, i) => (
+              <path key={i} d={groundBand(geo.terrain.profile, -w, geo.worldW + w, h + 60, [0, 10, 56, 130, 230][i] * geo.k)} fill={c} />
+            ))}
+            <g className="lab-bd-cracks" dangerouslySetInnerHTML={{ __html: geo.veins }} />
+            {geo.terrain.valleys.map(([vx, vy], i) => (
+              <g key={i} className="lab-hx-lava" style={delay(i * 0.7)}>
+                <ellipse cx={vx} cy={vy + 2} rx={geo.gap * 0.14} ry={9 * geo.k} fill="#ff6a2a" />
+                <ellipse cx={vx} cy={vy + 1} rx={geo.gap * 0.07} ry={4 * geo.k} fill="#fff1b0" />
+              </g>
+            ))}
+            <Trail terrain={geo.terrain} k={geo.k} />
+            {ranked.map((d, i) => {
+              const [x, y] = geo.stops[i];
+              const v = lensValue(d, lens, maxSwaps);
+              const [value, label] = lensLabel(d, lens);
+              return (
+                <Habitat
+                  key={d.dexId}
+                  d={d}
+                  rank={i + 1}
+                  x={x}
+                  y={y}
+                  k={geo.k}
+                  flat={geo.flat}
+                  profile={geo.terrain.profile}
+                  beamMax={geo.beamMax}
+                  v={v}
+                  lens={lens}
+                  value={value}
+                  valueLabel={label}
+                  active={i === index}
+                  reducedMotion={reducedMotion}
+                  onPick={() => onPick(i)}
+                />
+              );
+            })}
+            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={Math.max(0.4, Math.min(0.8, geo.k * 0.85))} reducedMotion={reducedMotion} />
+          </g>
+          <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
+        </svg>
+      )}
+      <ParticleCanvas mode="embers" intensity={0.8} scrollVelocity={0} reducedMotion={reducedMotion} showGrain />
+    </div>
+  );
+}
+
+/** Glowing stepping stones along the walkable line. */
+function Trail({ terrain, k }: { terrain: ReturnType<typeof buildTerrain>; k: number }) {
+  const stones: Array<[number, number]> = [];
+  const step = 26 * Math.max(0.7, k);
+  let next = 0;
+  terrain.pts.forEach(([x, y], i) => {
+    if (terrain.cum[i] >= next) {
+      stones.push([x, y]);
+      next += step;
+    }
+  });
+  return (
+    <g className="lab-hx-trail" aria-hidden>
+      {stones.map(([x, y], i) => (
+        <ellipse key={i} cx={f1(x)} cy={f1(y + 3)} rx={f1(7 * Math.max(0.7, k))} ry={f1(2.6 * Math.max(0.7, k))} style={delay(i * 0.18)} />
+      ))}
+    </g>
+  );
+}
+
+function Habitat({
+  d,
+  rank,
+  x,
+  y,
+  k,
+  flat,
+  profile,
+  beamMax,
+  v,
+  lens,
+  value,
+  valueLabel,
+  active,
+  reducedMotion,
+  onPick,
+}: {
+  d: DexSurvivalReport;
+  rank: number;
+  x: number;
+  y: number;
+  k: number;
+  flat: number;
+  profile: (x: number) => number;
+  beamMax: number;
+  v: number;
+  lens: Lens;
+  value: string;
+  valueLabel: string;
+  active: boolean;
+  reducedMotion: boolean;
+  onPick: () => void;
+}) {
+  const hab = HABITAT[d.dexId];
+  const beamW = 22 * k;
+  const by = y - beamMax * v - 26;
+  const name = d.name;
+  const badgeW = Math.max(86, name.length * 7.4 + 22);
+  return (
+    <g
+      className={`lab-hab${active ? ' is-active' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={active}
+      aria-label={`${rank}. ${d.name} ${d.habitatLabel}: ${pct0(d.day30RatePct)} still trading at day 30${d.usage24h ? `, ${fmtCount(d.usage24h.swaps24h)} swaps in 24 hours` : ''}`}
+      onClick={onPick}
+      onKeyDown={activateOnKey(onPick)}
+      style={{ ['--hab' as string]: hab.accent }}
+    >
+      {/* Hit area: the whole terrace and the air above it. */}
+      <rect x={x - flat} y={by - 30} width={flat * 2} height={y - by + 60} fill="transparent" />
+      <ellipse className="lab-hab-ring" cx={x} cy={y + 2} rx={flat * 1.05} ry={14 * k} />
+      <path d={surfaceCap(profile, x - flat, x + flat, 12 * k)} fill={hab.accent} opacity=".9" />
+      <HabitatArt id={d.dexId} x={x} y={y} k={k} reducedMotion={reducedMotion} />
+      <g className="lab-hab-beam" style={{ opacity: 0.3 + 0.7 * v }}>
+        <ellipse cx={x} cy={y} rx={(40 + 50 * v) * k} ry={12 * k} fill="url(#hx-aura)" />
+        <rect
+          className="lab-hab-beam-bar"
+          x={x - beamW / 2}
+          y={y - beamMax}
+          width={beamW}
+          height={beamMax}
+          rx={beamW / 2}
+          fill={`url(#hx-beam-${lens})`}
+          style={{ transform: `scaleY(${Math.max(0.04, v).toFixed(3)})` }}
+        />
+      </g>
+      <g className="lab-hab-badge" style={{ transform: `translate(${f1(x)}px, ${f1(by)}px)` }}>
+        <rect x={-badgeW / 2} y={-30} width={badgeW} height={44} rx={12} />
+        <text className="lab-hab-badge-value" x={0} y={-12} textAnchor="middle">
+          {value} <tspan className="lab-hab-badge-unit">{valueLabel}</tspan>
+        </text>
+        <text className="lab-hab-badge-name" x={0} y={6} textAnchor="middle">
+          {rank} · {name}
+        </text>
+      </g>
+    </g>
+  );
+}
+
+/** Each habitat dressed in master art only (docs/CHARACTER.md §7): never redrawn, only placed. */
+function HabitatArt({ id, x, y, k, reducedMotion }: { id: DexId; x: number; y: number; k: number; reducedMotion: boolean }) {
+  switch (id) {
+    case 'meteora':
+      return (
+        <g>
+          <ArtSprite name="fern" x={x - 62 * k} y={y + 2} scale={0.5 * k} />
+          <ArtSprite name="fern" x={x + 70 * k} y={y + 2} scale={0.38 * k} flipX />
+          <AnimatedCreature name="grazer" x={x + 6 * k} y={y + 1} scale={0.4 * k} phaseSeed="hx-meteora" reducedMotion={reducedMotion} />
+        </g>
+      );
+    case 'orca':
+      return (
+        <g>
+          <ellipse cx={x} cy={y + 5 * k} rx={92 * k} ry={15 * k} fill="#1a7f9c" />
+          <ellipse cx={x - 14 * k} cy={y + 2 * k} rx={56 * k} ry={6 * k} fill="#6fe0e8" opacity=".35" />
+          <ArtSprite name="reef" x={x - 58 * k} y={y + 4} scale={0.36 * k} />
+          <AnimatedCreature name="jellyfish" x={x + 34 * k} y={y - 62 * k} scale={0.62 * k} depthPlane="mid" phaseSeed="hx-orca" reducedMotion={reducedMotion} />
+        </g>
+      );
+    case 'pump-fun':
+      return (
+        <g>
+          <ArtSprite name="lava-rocks" x={x + 52 * k} y={y + 2} scale={0.42 * k} />
+          {[-46, -18, 10].map((dx, i) => (
+            <g key={dx} className="lab-bd-egg" style={{ ...delay(i * 1.2), transformOrigin: `${f1(x + dx * k)}px ${f1(y)}px` }}>
+              <ArtSprite name="egg" x={x + dx * k} y={y + 1} scale={(0.55 - i * 0.07) * k} shadow={16 * k} />
+            </g>
+          ))}
+          <AnimatedCreature name="hatchling-hunter" x={x - 84 * k} y={y + 1} scale={0.55 * k} phaseSeed="hx-pump" reducedMotion={reducedMotion} />
+        </g>
+      );
+    case 'raydium':
+      return (
+        <g>
+          <ArtSprite name="reef" x={x + 44 * k} y={y + 4} scale={0.4 * k} flipX />
+          <AnimatedCreature name="trilobite" x={x - 34 * k} y={y + 1} scale={0.7 * k} phaseSeed="hx-raydium" reducedMotion={reducedMotion} />
+        </g>
+      );
+    case 'pumpswap':
+      return (
+        <g>
+          <ellipse cx={x} cy={y + 2} rx={86 * k} ry={16 * k} fill="url(#origins-hot)" opacity=".55" />
+          <ArtSprite name="bone" x={x - 70 * k} y={y - 4 * k} scale={0.5 * k} rotate={-12} />
+          <ArtSprite name="ammonite" x={x + 72 * k} y={y - 8 * k} scale={0.34 * k} />
+          <AnimatedCreature name="fire-starter" x={x + 6 * k} y={y + 1} scale={0.55 * k} phaseSeed="hx-pumpswap" reducedMotion={reducedMotion} />
+        </g>
+      );
+  }
+}
+
+// --- HUD --------------------------------------------------------------------------------------
+
+function LensToggle({ lens, onLens }: { lens: Lens; onLens: (l: Lens) => void }) {
+  return (
+    <div className="lab-lens" role="radiogroup" aria-label="World lens">
+      {(
+        [
+          ['survival', 'Day-30 survival'],
+          ['activity', '24h activity'],
+        ] as const
+      ).map(([id, label]) => (
+        <button key={id} type="button" role="radio" aria-checked={lens === id} className={lens === id ? 'is-on' : undefined} onClick={() => onLens(id)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function HabitatDock({ ranked, index, onPick, lens }: { ranked: DexSurvivalReport[]; index: number; onPick: (i: number) => void; lens: Lens }) {
+  return (
+    <nav className="lab-dock" aria-label="Walk to a habitat">
+      {ranked.map((d, i) => {
+        const [value] = lensLabel(d, lens);
+        return (
+          <button
+            key={d.dexId}
+            type="button"
+            className={`lab-dock-chip${i === index ? ' is-on' : ''}`}
+            aria-current={i === index ? 'true' : undefined}
+            style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}
+            onClick={() => onPick(i)}
+          >
+            <span className="lab-dock-key" aria-hidden>
+              {i + 1}
+            </span>
+            <span className="lab-dock-name">{d.name}</span>
+            <span className="lab-dock-value">{value}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function HatcheryActions({ lab, onFirstCities, onCompare, onDispatch }: { lab: ExtinctionLabData; onFirstCities: () => void; onCompare: () => void; onDispatch: () => void }) {
+  const { copied, failed, copy } = useCopy();
+  const save = useSave();
+  return (
+    <div className="lab-actions" role="group" aria-label="Explore, share and download">
+      <button type="button" className="origins-pill origins-pill-sm lab-action lab-action-accent" onClick={onCompare}>
+        Compare all 5
+      </button>
+      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onDispatch}>
+        <LabIcon d={ICONS.dispatch} />
+        Weekly Dispatch
+      </button>
+      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => save.run(() => exportExtinctionLabPng(lab))} disabled={save.state === 'busy'}>
+        <LabIcon d={ICONS.save} />
+        {saveLabel(save.state)}
+      </button>
+      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={() => copy('embed', embedSnippet('/embed/extinction-lab', 'Solana Extinction Lab · Origins'))}>
+        <LabIcon d={ICONS.embed} />
+        {copied === 'embed' ? 'Copied!' : failed === 'embed' ? 'Copy blocked' : 'Copy embed'}
+      </button>
+      <a className="origins-pill origins-pill-sm lab-action" href="/api/survival.csv" download>
+        <LabIcon d={ICONS.csv} />
+        CSV
+      </a>
+      <a className="origins-pill origins-pill-sm lab-action" href="/api/world.json" download>
+        <LabIcon d={ICONS.json} />
+        JSON
+      </a>
+      <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onFirstCities}>
+        First Cities →
+      </button>
+      <span className="lab-credit">
+        <Attribution variant="footer" />
+      </span>
+    </div>
+  );
+}
+
+// --- Inspector --------------------------------------------------------------------------------
+
+const CHECKPOINTS = ['Day 1', 'Day 7', 'Day 30', 'Today'] as const;
+type CheckpointLabel = (typeof CHECKPOINTS)[number];
+
+function HabitatInspector({ d, rank, count, lab, onStep }: { d: DexSurvivalReport; rank: number; count: number; lab: ExtinctionLabData; onStep: (dir: -1 | 1) => void }) {
+  const [tab, setTab] = useState<'survival' | 'pools'>('survival');
+  const [cp, setCp] = useState<CheckpointLabel>('Day 30');
+  const { copied, failed, copy } = useCopy();
+  const c = checkpoint(d, cp);
+  return (
+    <section className="lab-insp-card" style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}>
+      <div className="lab-insp-head">
+        <div>
+          <p className="lab-kicker">
+            #{rank} of {count} · {d.habitatLabel} · {HABITAT[d.dexId].place}
+          </p>
+          <h2>{d.name}</h2>
+          <p className="lab-muted">
+            {d.habitatTag} · n = {d.sampleSize} launches
+          </p>
+        </div>
+        <div className="lab-insp-steps">
+          <button type="button" className="origins-icon-btn" aria-label="Previous habitat" disabled={rank === 1} onClick={() => onStep(-1)}>
+            ‹
+          </button>
+          <button type="button" className="origins-icon-btn" aria-label="Next habitat" disabled={rank === count} onClick={() => onStep(1)}>
+            ›
+          </button>
+        </div>
+      </div>
+
+      <div className="lab-tabs" role="tablist" aria-label={`${d.name} views`}>
+        <button type="button" role="tab" aria-selected={tab === 'survival'} className={tab === 'survival' ? 'is-on' : undefined} onClick={() => setTab('survival')}>
+          Survival
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'pools'} className={tab === 'pools' ? 'is-on' : undefined} onClick={() => setTab('pools')}>
+          Inspect real pools
+        </button>
+      </div>
+
+      {tab === 'survival' ? (
+        <div role="tabpanel" aria-label="Survival">
+          {c && (
+            <>
+              <p className="lab-insp-big">
+                <strong>{pct0(c.survivalRatePct)}</strong>
+                <span>
+                  {c.alivePools} of {c.sampledPools} still trading {cp === 'Today' ? 'today' : `at ${cp.toLowerCase()}`} · {margin(c.marginOfErrorPct)} pts
+                </span>
+              </p>
+              <EggGrid alive={c.alivePools} total={c.sampledPools} label={`${c.alivePools} of ${c.sampledPools} ${d.name} launches alive at ${cp}`} />
+            </>
+          )}
+          <div className="lab-cp" role="radiogroup" aria-label="Checkpoint">
+            {CHECKPOINTS.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={cp === k} className={cp === k ? 'is-on' : undefined} onClick={() => setCp(k)}>
+                {k}
+              </button>
+            ))}
+          </div>
+          <SurvivalBars d={d} />
+          {d.usage24h && <UsageRow u={d.usage24h} />}
+          <p className="lab-footnote">
+            Alive means ${Math.round(lab.liquidityThresholdUsd).toLocaleString('en-US')}+ liquidity and ${Math.round(lab.activeVolumeThresholdUsd).toLocaleString('en-US')}+ traded that day. *Traders are pool-level.
+          </p>
+        </div>
+      ) : (
+        <div role="tabpanel" aria-label="Real pools">
+          <PoolList title="Still alive" tone="alive" pools={d.aliveExamples} note="highest 24h volume first" />
+          <PoolList title="Fossils" tone="fossil" pools={d.fossilExamples} note="newest launch first" />
+        </div>
+      )}
+
+      <button
+        type="button"
+        className="origins-pill origins-pill-sm lab-insp-embed"
+        onClick={() => copy(`embed-${d.dexId}`, embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} survival · Origins`))}
+      >
+        <LabIcon d={ICONS.embed} />
+        {copied === `embed-${d.dexId}` ? 'Copied!' : failed === `embed-${d.dexId}` ? 'Copy blocked' : `Copy ${d.name} embed`}
+      </button>
+    </section>
+  );
+}
+
+/** Kurzgesagt's Tail End: every launch in the cohort as one mark, eggs alive, fossils dim. */
+function EggGrid({ alive, total, label }: { alive: number; total: number; label: string }) {
+  const cols = 10;
+  const rows = Math.max(1, Math.ceil(total / cols));
+  const cell = 26;
+  return (
+    <svg className="lab-eggs" viewBox={`0 0 ${cols * cell} ${rows * cell}`} role="img" aria-label={label}>
+      {Array.from({ length: total }, (_, i) => {
+        const cx = (i % cols) * cell + cell / 2;
+        const cy = Math.floor(i / cols) * cell + cell / 2;
+        return i < alive ? (
+          <g key={i}>
+            <circle cx={cx} cy={cy} r={10} fill="#14f195" opacity=".16" />
+            <ArtSprite name="egg" x={cx} y={cy + 10} scale={0.26} />
+          </g>
+        ) : (
+          <g key={i} opacity=".32">
+            <ArtSprite name="ammonite" x={cx} y={cy} scale={0.19} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Four checkpoint columns on an absolute 0–100% scale, each with its ±95% margin band. */
+export function SurvivalBars({ d, tall = false }: { d: DexSurvivalReport; tall?: boolean }) {
+  const VW = 260;
+  const VH = tall ? 190 : 150;
+  const top = 18;
+  const bottom = VH - 26;
+  const left = 30;
+  const colW = 36;
+  const gap = (VW - left - 4 * colW) / 4;
+  const Y = (p: number) => bottom - (Math.max(0, Math.min(100, p)) / 100) * (bottom - top);
+  return (
+    <svg className="lab-bars" viewBox={`0 0 ${VW} ${VH}`} role="img" aria-label={`${d.name}: ${CHECKPOINTS.map((k) => `${k} ${pct0(checkpoint(d, k)?.survivalRatePct ?? NaN)}`).join(', ')}`}>
+      {[0, 50, 100].map((t) => (
+        <g key={t}>
+          <line x1={left - 4} x2={VW} y1={Y(t)} y2={Y(t)} className="lab-bars-grid" />
+          <text x={left - 8} y={Y(t)} dy="0.35em" textAnchor="end" className="lab-bars-axis">
+            {t}
+          </text>
+        </g>
+      ))}
+      {CHECKPOINTS.map((k, i) => {
+        const c = checkpoint(d, k);
+        if (!c) return null;
+        const x = left + gap / 2 + i * (colW + gap);
+        const r = c.survivalRatePct;
+        const m = c.marginOfErrorPct;
+        const labelY = Math.max(top - 4, Y(Math.min(100, r + m)) - 6);
+        return (
+          <g key={k} className={k === 'Today' ? 'is-today' : k === 'Day 30' ? 'is-key' : undefined}>
+            <rect x={x} y={Y(r)} width={colW} height={Math.max(1, bottom - Y(r))} rx={6} className="lab-bars-bar" />
+            <rect x={x - 3} y={Y(r + m)} width={colW + 6} height={Math.max(1, Y(r - m) - Y(r + m))} rx={4} className="lab-bars-band" />
+            <line x1={x + colW / 2} x2={x + colW / 2} y1={Y(r + m)} y2={Y(r - m)} className="lab-bars-whisker" />
+            <text x={x + colW / 2} y={labelY} textAnchor="middle" className="lab-bars-value">
+              {pct0(r)}
+            </text>
+            <text x={x + colW / 2} y={VH - 8} textAnchor="middle" className="lab-bars-label">
+              {k === 'Today' ? 'Today' : k.replace('Day ', 'D')}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** The DEX's live 24 h activity across its top pools: swaps, traders*, volume and the buy/sell split. */
+function UsageRow({ u }: { u: DexUsage24h }) {
+  const buy = Math.max(0, Math.min(100, u.buySharePct));
+  return (
+    <div
+      className="lab-usage"
+      role="img"
+      aria-label={`Last 24 hours across ${u.sampledTopPools} top pools: ${fmtCount(u.swaps24h)} swaps, ${fmtCount(u.uniqueTraders24h)} pool-level traders, ${fmtCompactUsd(u.volume24hUsd)} volume, ${Math.round(buy)}% buys`}
+    >
+      <span className="lab-usage-kicker">Live 24h · top {u.sampledTopPools} pools</span>
+      <span className="lab-usage-stats">
+        <span>
+          <strong>{fmtCount(u.swaps24h)}</strong> swaps
+        </span>
+        <span>
+          <strong>{fmtCount(u.uniqueTraders24h)}</strong> traders*
+        </span>
+        <span>
+          <strong>{fmtCompactUsd(u.volume24hUsd)}</strong> vol
+        </span>
+      </span>
+      <span className="lab-usage-split">
+        <span className="lab-usage-bar">
+          <i style={{ width: `${buy}%` }} />
+        </span>
+        <span className="lab-usage-split-label">
+          <b className="is-buy">{Math.round(buy)}% buys</b>
+          <b className="is-sell">{Math.round(100 - buy)}% sells</b>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+const geckoTerminal = (address: string) => `https://www.geckoterminal.com/solana/pools/${address}`;
+
+/** Real pools as compact rows (no wide table, so nothing clips on a 390 px phone). */
+function PoolList({ title, tone, pools, note }: { title: string; tone: 'alive' | 'fossil'; pools: DexSurvivalReport['aliveExamples']; note: string }) {
+  return (
+    <div className={`lab-pools lab-pools-${tone}`}>
+      <h3>
+        <span className="lab-pools-dot" aria-hidden />
+        {title} <span className="lab-muted">· {note}</span>
+      </h3>
+      {pools.length === 0 ? (
+        <p className="lab-muted">None in this cohort.</p>
+      ) : (
+        <ul className="lab-pool-rows">
+          <li className="lab-pool-row is-head" aria-hidden>
+            <span>Token</span>
+            <span>Liquidity</span>
+            <span>24h vol</span>
+            <span>Days</span>
+          </li>
+          {pools.map((p) => (
+            <li key={p.address} className="lab-pool-row">
+              <span className="lab-pool-token">
+                <a href={geckoTerminal(p.address)} target="_blank" rel="noopener noreferrer" title={`${p.name} on GeckoTerminal`}>
+                  <span className="lab-ticker">{formatTicker(p.baseSymbol) || '—'}</span>
+                </a>
+                <small>{fmtDateStr(p.createdAt.slice(0, 10))}</small>
+              </span>
+              <span>{fmtCompactUsd(p.liquidityUsd)}</span>
+              <span>{fmtCompactUsd(p.volume24hUsd)}</span>
+              <span aria-label={`${p.activeDays} days traded`}>{p.activeDays}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CompareMatrix({ lab, ranked, onPick }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; onPick: (i: number) => void }) {
+  return (
+    <>
+      <div className="lab-matrix-wrap">
+        <table className="lab-matrix">
+          <thead>
+            <tr>
+              <th scope="col">Habitat</th>
+              {CHECKPOINTS.map((k) => (
+                <th key={k} scope="col" className="num">
+                  {k}
+                </th>
+              ))}
+              <th scope="col" className="num">
+                Swaps 24h
+              </th>
+              <th scope="col" className="num">
+                Buys
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.map((d, i) => (
+              <tr key={d.dexId}>
+                <th scope="row">
+                  <button type="button" className="lab-matrix-name" onClick={() => onPick(i)} style={{ ['--hab' as string]: HABITAT[d.dexId].accent }}>
+                    {i + 1}. {d.name}
+                    <small>{d.habitatLabel}</small>
+                  </button>
+                </th>
+                {CHECKPOINTS.map((k) => {
+                  const c = checkpoint(d, k);
+                  return (
+                    <td key={k} className={`num${k === 'Day 30' ? ' is-key' : ''}`}>
+                      {c ? pct0(c.survivalRatePct) : '—'}
+                      {c && <small>{margin(c.marginOfErrorPct)}</small>}
+                    </td>
+                  );
+                })}
+                <td className="num">{d.usage24h ? fmtCount(d.usage24h.swaps24h) : '—'}</td>
+                <td className="num">{d.usage24h ? `${Math.round(d.usage24h.buySharePct)}%` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="lab-kicker lab-matrix-method">Method · n = {lab.totalSampledPools}</p>
+      <p className="lab-muted">{lab.method}</p>
+      <p className="lab-footnote">
+        Updated {new Date(lab.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC · {lab.weeklyHistory.length} weekly snapshot
+        {lab.weeklyHistory.length === 1 ? '' : 's'} so far · <Attribution variant="footer" />
+      </p>
+    </>
+  );
+}

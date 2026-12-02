@@ -150,17 +150,28 @@ export const SAFE = {
 /** The 5 strata offsets (lip, surface, band, band, deep), in gecko units × scene scale. */
 export const STRATA_OFFSETS = [0, 11, 62, 140, 250] as const;
 
+/** Where the gecko stands across the frame by default (fraction of W). */
+export const FOCUS_FRAC = { desktop: 0.6, portrait: 0.55 } as const;
+
 export function buildViewport(opts: {
   daily: DailyPoint[];
   focusTs: number;
   spanDays: number;
   desktop: boolean;
+  /** The gecko's x as a fraction of W (a shot can stand it further left to open the frame ahead). */
+  focusFrac?: number;
+  /** Lowers the whole ground band by this many scene px (a low-angle shot: more sky). */
+  horizonShift?: number;
 }): TerrainViewport {
   const { daily, focusTs, spanDays, desktop } = opts;
   const C = desktop
-    ? { W: 1600, H: 900, yTop: SAFE.desktop.yTop, yBot: SAFE.desktop.yBot, sc: 1, focusFrac: 0.6 }
-    : { W: 900, H: 1600, yTop: SAFE.portrait.yTop, yBot: SAFE.portrait.yBot, sc: 1.3, focusFrac: 0.55 };
-  const { W, H, yTop, yBot, sc, focusFrac } = C;
+    ? { W: 1600, H: 900, yTop: SAFE.desktop.yTop, yBot: SAFE.desktop.yBot, sc: 1 }
+    : { W: 900, H: 1600, yTop: SAFE.portrait.yTop, yBot: SAFE.portrait.yBot, sc: 1.3 };
+  const { W, H, sc } = C;
+  const shift = opts.horizonShift ?? 0;
+  const yTop = C.yTop + shift;
+  const yBot = C.yBot + shift;
+  const focusFrac = opts.focusFrac ?? (desktop ? FOCUS_FRAC.desktop : FOCUS_FRAC.portrait);
 
   const { lo, hi } = computeLogBounds(daily);
   const priceAt = buildPriceSampler(daily);

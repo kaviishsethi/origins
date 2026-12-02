@@ -9,9 +9,10 @@
 // HUD: top-left brand + Solana's life | Extinction Lab | Your wallet switch + sound; top-right the corner label; upper-left
 // the story card for the stop; bottom-left the stepper; bottom-right the three tool pills.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
   WorldScene,
+  type HudObstacle,
   type WorldCreaturePlacement,
   type WorldFossilPlacement,
   type WorldMomentEffect,
@@ -25,6 +26,7 @@ import { ShowRulesPanel } from './ShowRulesPanel.tsx';
 import { IntroSequence } from './IntroSequence.tsx';
 import {
   DAY_MS,
+  PARALLAX,
   buildPriceSampler,
   cellHash,
   dayNumber,
@@ -67,12 +69,14 @@ const SCALE_RANGE: Record<CreatureKind, [number, number]> = {
 const CAST_PER_CHAPTER = 4; // 1 hero + 3 accents
 /** Least spacing between two creatures of one chapter. */
 const MIN_GAP_DAYS = 30;
-/** No creature stands this close to a stop's focus, so none ever hides behind the gecko. */
-const GECKO_CLEAR_DAYS = 22;
+/** No creature stands closer than this to a stop's focus (days ahead / behind): none touches the gecko. */
+const GECKO_CLEAR = { ahead: 42, behind: 32 } as const;
+/** No creature stands this close (days) to an impact point or the ATH flag. */
+const SET_PIECE_CLEAR_DAYS = 38;
 /** The frame around a stop (days): ~60% of it behind the gecko, ~40% ahead. */
 const FRAME_DAYS: [number, number] = [-150, 105];
 /** Where a creature stands relative to a chapter's stop when its birth date is out of frame: ahead first. */
-const SLOT_OFFSETS_DAYS = [48, 88, -62, -108, 30, -140, 70];
+const SLOT_OFFSETS_DAYS = [56, 92, -60, -104, 128, -140, 74];
 /** The hero (the chapter's biggest living token) reads a size up from the accents. */
 const HERO_BOOST = 1.18;
 
@@ -109,16 +113,27 @@ function chapterBounds(era: DetectedEra, eras: DetectedEra[]): [number, number] 
   return [era.startTs, eras[i + 1]?.startTs ?? era.endTs];
 }
 
+/** Whether an offset from a stop's focus (ms, + is ahead) keeps a creature clear of the gecko. */
+const clearOfGecko = (dMs: number) => dMs >= GECKO_CLEAR.ahead * DAY_MS || dMs <= -GECKO_CLEAR.behind * DAY_MS;
+
+/** A set piece's scene-px lead ahead of the gecko, in days at that set piece's span. */
+function setPieceLeadDays(leadPx: number, spanDays: number, desktop: boolean): number {
+  const W = desktop ? 1600 : 900;
+  const sc = desktop ? 1 : 1.3;
+  return (leadPx * sc * spanFor(spanDays, desktop)) / W;
+}
+
 /** Placement ids are per chapter (one token can live through several); this recovers the coin id. */
 const coinIdOf = (placementId: string) => placementId.slice(placementId.indexOf(':') + 1);
 
 /**
  * Each chapter's census: the living tokens present during it (born before its end). Tokens born inside
  * the chapter come first, then the biggest earlier tokens still alive in that era. At most 1 hero + 3
- * accents, at least 22 days from every stop's focus (so none hides behind the gecko), in frame of the
- * chapter's stops, with species matched to the chapter.
+ * accents, at least 42 days ahead of / 32 behind every stop's focus (so none touches the gecko) and
+ * 38 days from every impact point and the ATH flag, in frame of the chapter's stops, with species
+ * matched to the chapter.
  */
-function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[], latestTs: number): WorldCreaturePlacement[] {
+function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[], latestTs: number, desktop: boolean): WorldCreaturePlacement[] {
   const alive = world.creatures
     .filter((c) => !c.isFossil && c.bornDate && c.marketCapUsd > 0)
     .map((c) => ({ c, born: tsOf(c.bornDate!) }))
@@ -126,7 +141,12 @@ function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[
   const maxMc = Math.max(1, ...alive.map((x) => x.c.marketCapUsd));
   const stopTs = keyMoments.filter((m) => STOP_MOMENTS.has(m.kind)).map((m) => m.ts);
   stopTs.push(latestTs);
-  const clearDays = GECKO_CLEAR_DAYS * DAY_MS;
+  // Where the set pieces land: each meteor strikes ahead of the gecko; the ATH flag stands ahead of it.
+  const athMoment = keyMoments.filter((m) => m.kind === 'summit').reduce<KeyMoment | null>((a, m) => (!a || m.price > a.price ? m : a), null);
+  const setPiecePts = [
+    ...keyMoments.filter((m) => m.kind === 'impact').map((m) => m.ts + setPieceLeadDays(300, SET_PIECE_SPAN.impact, desktop) * DAY_MS),
+    ...(athMoment ? [athMoment.ts + setPieceLeadDays(158, SET_PIECE_SPAN.summit, desktop) * DAY_MS] : []),
+  ];
 
   const out: WorldCreaturePlacement[] = [];
   for (const era of eras) {
@@ -137,22 +157,26 @@ function buildCast(world: WorldData, eras: DetectedEra[], keyMoments: KeyMoment[
     if (hi <= lo) continue;
     const anchors = stopTs.filter((t) => t >= a && t < b);
     if (anchors.length === 0) anchors.push((a + b) / 2); // the era's own rest stop centres on its cast
-    const inFrame = (ts: number) => anchors.some((t) => ts - t >= FRAME_DAYS[0] * DAY_MS && ts - t <= FRAME_DAYS[1] * DAY_MS);
-    const slots = anchors.flatMap((t) => SLOT_OFFSETS_DAYS.map((d) => t + d * DAY_MS)).filter((t) => t >= lo && t <= hi);
+    // Sauropods stand on the mid ridge (0.35× parallax): a world-day there moves 0.35× as far on
+    // screen, so their clearances and slots are measured in screen days.
+    const k = era.id === 'giants' ? PARALLAX.mid : 1;
+    const inFrame = (ts: number) => anchors.some((t) => (ts - t) * k >= FRAME_DAYS[0] * DAY_MS && (ts - t) * k <= FRAME_DAYS[1] * DAY_MS);
+    const slots = anchors.flatMap((t) => SLOT_OFFSETS_DAYS.map((d) => t + (d / k) * DAY_MS)).filter((t) => t >= lo && t <= hi);
 
     const picked: Array<{ c: EcosystemCreature; ts: number; born: number }> = [];
     const free = (ts: number) =>
       ts >= lo &&
       ts <= hi &&
-      stopTs.every((t) => Math.abs(t - ts) >= clearDays) &&
-      picked.every((p) => Math.abs(p.ts - ts) >= MIN_GAP_DAYS * DAY_MS);
+      stopTs.every((t) => clearOfGecko((ts - t) * k)) &&
+      setPiecePts.every((t) => Math.abs(ts - t) * k >= SET_PIECE_CLEAR_DAYS * DAY_MS) &&
+      picked.every((p) => Math.abs(p.ts - ts) * k >= MIN_GAP_DAYS * DAY_MS);
     const place = (born: number | null): number | null => {
       const tries: number[] = [];
       if (born !== null && inFrame(born)) {
         tries.push(born);
         // Born right where the gecko stands: step it just clear of the stop, ahead first.
-        const near = stopTs.find((t) => Math.abs(t - born) < clearDays);
-        if (near !== undefined) tries.push(near + clearDays * 1.15, near - clearDays * 1.15);
+        const near = stopTs.find((t) => !clearOfGecko((born - t) * k));
+        if (near !== undefined) tries.push(near + ((GECKO_CLEAR.ahead * 1.15) / k) * DAY_MS, near - ((GECKO_CLEAR.behind * 1.15) / k) * DAY_MS);
       }
       tries.push(...slots);
       return tries.find(free) ?? null;
@@ -239,6 +263,8 @@ interface Milestone {
   label: string;
   body: string;
   setPiece: SetPiece | null;
+  /** Lowers the horizon (scene px) for a low-angle shot. */
+  horizon: number;
   today: boolean;
   /** The stop's own price (e.g. the official ATH), shown in the corner HUD while holding on it. */
   hudPrice?: number;
@@ -255,8 +281,19 @@ const ERA_SCENE: Partial<Record<EraId, string>> = {
 };
 const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth'];
 const STOP_MOMENTS = new Set<KeyMoment['kind']>(['first-price', 'atl', 'impact', 'summit']);
-/** The camera pushes in a little on a set piece. */
-const SET_PIECE_SPAN: Record<SetPiece, number> = { hatch: 140, impact: 260, summit: 150 };
+/**
+ * Kurzgesagt shot variety (days of horizon, desktop framing; a phone frames ~13% tighter): wide
+ * panoramas open and close the film, the hatch is an intimate close-up, the impact a low-angle shot
+ * whose sky dominates, and the ATH summit cranes out to reveal the whole mountain.
+ */
+const SHOT = { wide: 760, establishing: 380, close: 210, peak: 420 } as const;
+const SET_PIECE_SPAN: Record<SetPiece, number> = { hatch: 75, impact: 260, summit: 150 };
+/** The ATH crane-out: the span widens to this while the camera rises, so the full peak reads. */
+const SUMMIT_REVEAL_SPAN = 500;
+/** The impact's low angle: the ground drops this far (scene px) so the meteor's sky towers. */
+const IMPACT_HORIZON = { desktop: 70, portrait: 120 } as const;
+/** Phone framing: ~13% tighter, except the hatch close-up, which is already as tight as it goes. */
+const spanFor = (days: number, desktop: boolean) => (desktop || days <= SET_PIECE_SPAN.hatch ? days : Math.round(days * 0.87));
 
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -285,7 +322,7 @@ function eraRestTs(t0: number, t1: number, cast: WorldCreaturePlacement[], spanD
     const f = lo + ((hi - lo) * k) / 40;
     let score = 0;
     for (const c of inEra) {
-      if (Math.abs(c.ts - f) < GECKO_CLEAR_DAYS * DAY_MS) score -= 2;
+      if (!clearOfGecko(c.ts - f)) score -= 2;
       else if (c.ts > f - 0.55 * span && c.ts < f + 0.36 * span) score += 1;
     }
     score -= Math.abs(f - mid) / (t1 - t0); // ties go to the middle of the era
@@ -303,8 +340,9 @@ function buildMilestones(
   eras: DetectedEra[],
   keyMoments: KeyMoment[],
   cast: WorldCreaturePlacement[],
-  o: { baseSpanDays: number; windowDays: number; priceAt: (ts: number) => number; genesisTs: number; latestTs: number },
+  o: { desktop: boolean; windowDays: number; priceAt: (ts: number) => number; genesisTs: number; latestTs: number },
 ): Milestone[] {
+  const span = (days: number) => spanFor(days, o.desktop);
   const out: Milestone[] = [];
   const atl = world.atl.price;
   // Counted across every chapter, so a Rules re-cut never produces two "First impact" stops.
@@ -322,8 +360,8 @@ function buildMilestones(
       const hero = era.fieldNotes.heroStat;
       out.push({
         key: `era-${era.id}-${era.startDate}`,
-        ts: era.id === 'hadean' ? era.startTs : eraRestTs(era.startTs, end, cast, o.baseSpanDays),
-        spanDays: o.baseSpanDays,
+        ts: era.id === 'hadean' ? era.startTs : eraRestTs(era.startTs, end, cast, span(SHOT.establishing)),
+        spanDays: span(era.id === 'hadean' ? SHOT.wide : SHOT.establishing),
         era,
         name: era.earthEra,
         when: yearRange(era.startTs, end),
@@ -334,6 +372,7 @@ function buildMilestones(
             ? `Solana’s mainnet launches on ${fmtDateStr(world.genesisDate)} into a molten world with no market yet.`
             : `${sentence(era.triggerReason)} ${scene}`.trim(),
         setPiece: null,
+        horizon: 0,
         today: false,
       });
       return;
@@ -341,11 +380,11 @@ function buildMilestones(
 
     for (const m of moments) {
       const date = fmtDateStr(m.date);
-      const base = { key: `${m.kind}-${m.date}`, ts: m.ts, era, when: date, today: false, spanDays: o.baseSpanDays, setPiece: null, hudPrice: m.price };
+      const base = { key: `${m.kind}-${m.date}`, ts: m.ts, era, when: date, today: false, spanDays: span(SHOT.close), setPiece: null, horizon: 0, hudPrice: m.price };
       if (m.kind === 'first-price') {
         out.push({
           ...base,
-          spanDays: SET_PIECE_SPAN.hatch,
+          spanDays: span(SET_PIECE_SPAN.hatch),
           setPiece: 'hatch',
           name: 'The hatch',
           big: fmtUsd(m.price),
@@ -367,7 +406,7 @@ function buildMilestones(
         const mult = atl > 0 ? Math.round(m.price / atl).toLocaleString('en-US') : '—';
         out.push({
           ...base,
-          spanDays: isAth ? SET_PIECE_SPAN.summit : o.baseSpanDays,
+          spanDays: span(isAth ? SET_PIECE_SPAN.summit : SHOT.peak),
           setPiece: isAth ? 'summit' : null,
           name: isAth ? 'All-time high' : m.label,
           big: fmtUsd(m.price),
@@ -383,7 +422,8 @@ function buildMilestones(
         const nth = ORDINAL[impacts] ?? `Impact ${impacts + 1}`;
         out.push({
           ...base,
-          spanDays: SET_PIECE_SPAN.impact,
+          spanDays: span(SET_PIECE_SPAN.impact),
+          horizon: o.desktop ? IMPACT_HORIZON.desktop : IMPACT_HORIZON.portrait,
           setPiece: 'impact',
           name: `${nth} impact`,
           big: Number.isFinite(drop) ? `−${drop.toFixed(1)}%` : '—',
@@ -404,7 +444,7 @@ function buildMilestones(
     out.push({
       key: `today-${world.latestDate}`,
       ts: o.latestTs,
-      spanDays: o.baseSpanDays,
+      spanDays: span(SHOT.wide),
       era: last,
       name: 'Today',
       when: fmtDate(o.latestTs),
@@ -412,8 +452,16 @@ function buildMilestones(
       label: `SOL today · ${fmtPct(live.change24hPct)} in 24h`,
       body: `Day ${dayNumber(o.latestTs, o.genesisTs).toLocaleString('en-US')}. Ahead is fog: the unwritten future. Now drop your own egg onto this ground.`,
       setPiece: null,
+      horizon: 0,
       today: true,
     });
+  }
+  // Never the same shot twice in a row: a plain stop framed like its neighbour is pushed wider or tighter.
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1];
+    const b = out[i];
+    if (b.setPiece || b.horizon !== a.horizon || Math.abs(b.spanDays - a.spanDays) / a.spanDays >= 0.2) continue;
+    b.spanDays = Math.round(b.spanDays * (b.spanDays >= span(SHOT.establishing) ? 0.7 : 1.4));
   }
   return out;
 }
@@ -430,19 +478,47 @@ const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 
 interface Camera {
   focusTs: number;
   spanDays: number;
+  /** Horizon drop (scene px), eased between stops like the span. */
+  horizon: number;
   /** Ground travelled (scene px), so the gecko's gait matches the glide. */
   walked: number;
   facing: 1 | -1;
   /** Scene px per second (wind, particles). */
   v: number;
+  /** Glide progress 0..1 (1 while holding). */
+  t: number;
   /** The stop the camera is holding on, or null mid-glide. */
   arrived: string | null;
 }
 
-/** Glides the camera to `to` (eased, rAF) and reports when it holds there. */
-function useGlide(to: Milestone, sceneW: number, reducedMotion: boolean): Camera {
-  const camRef = useRef<Camera>({ focusTs: to.ts, spanDays: to.spanDays, walked: 0, facing: 1, v: 0, arrived: to.key });
+/** The chapter wipe's opaque band crosses the frame's middle this long after it starts (0.6s sweep). */
+const WIPE_PEAK_MS = 300;
+
+/**
+ * Glides the camera to `to` (eased, rAF) and reports when it holds there. `holdSpan` overrides the
+ * held span (the summit crane-out), and the next glide starts from it, so leaving never jumps.
+ * `onCrossSoon` fires WIPE_PEAK_MS before the focus crosses each of `boundaries`, so a chapter wipe's
+ * opaque peak lands exactly on the terrain's colour handoff.
+ */
+function useGlide(
+  to: Milestone,
+  sceneW: number,
+  reducedMotion: boolean,
+  holdSpan: number | undefined,
+  boundaries: number[],
+  onCrossSoon: (boundaryTs: number, forward: boolean) => void,
+): Camera {
+  const camRef = useRef<Camera>({ focusTs: to.ts, spanDays: to.spanDays, horizon: to.horizon, walked: 0, facing: 1, v: 0, t: 1, arrived: to.key });
   const [cam, setCam] = useState<Camera>(camRef.current);
+  const crossRef = useRef(onCrossSoon);
+  crossRef.current = onCrossSoon;
+  const boundsRef = useRef(boundaries);
+  boundsRef.current = boundaries;
+
+  // Holding with an override (the crane-out): the next glide leaves from the span on screen.
+  if (holdSpan !== undefined && camRef.current.arrived === to.key && camRef.current.spanDays !== holdSpan) {
+    camRef.current = { ...camRef.current, spanDays: holdSpan };
+  }
 
   useEffect(() => {
     const from = camRef.current;
@@ -451,13 +527,30 @@ function useGlide(to: Milestone, sceneW: number, reducedMotion: boolean): Camera
       camRef.current = c;
       setCam(c);
     };
-    if (reducedMotion || (days < 0.5 && Math.abs(to.spanDays - from.spanDays) < 1)) {
-      commit({ ...from, focusTs: to.ts, spanDays: to.spanDays, v: 0, arrived: to.key });
+    if (reducedMotion || (days < 0.5 && Math.abs(to.spanDays - from.spanDays) < 1 && Math.abs(to.horizon - from.horizon) < 1)) {
+      commit({ ...from, focusTs: to.ts, spanDays: to.spanDays, horizon: to.horizon, v: 0, t: 1, arrived: to.key });
       return;
     }
     const duration = GLIDE_MS + Math.min(GLIDE_MS_EXTRA, days * 0.3);
     const widen = Math.min(GLIDE_WIDEN_MAX, days * 0.35);
     const facing: 1 | -1 = days < 0.5 ? from.facing : to.ts > from.focusTs ? 1 : -1;
+    const focusAt = (t: number) => from.focusTs + (to.ts - from.focusTs) * easeInOut(t);
+
+    // Schedule a wipe for every chapter boundary the glide crosses (bisection on the eased path).
+    const timers: number[] = [];
+    const forward = to.ts > from.focusTs;
+    for (const bTs of boundsRef.current) {
+      if (!(forward ? from.focusTs < bTs && to.ts >= bTs : from.focusTs >= bTs && to.ts < bTs)) continue;
+      let lo = 0;
+      let hi = 1;
+      for (let k = 0; k < 24; k++) {
+        const mid = (lo + hi) / 2;
+        if (forward ? focusAt(mid) < bTs : focusAt(mid) >= bTs) lo = mid;
+        else hi = mid;
+      }
+      timers.push(window.setTimeout(() => crossRef.current(bTs, forward), Math.max(0, hi * duration - WIPE_PEAK_MS)));
+    }
+
     let raf = 0;
     let start = 0;
     let lastNow = 0;
@@ -467,21 +560,25 @@ function useGlide(to: Milestone, sceneW: number, reducedMotion: boolean): Camera
       if (!start) start = lastNow = now;
       const t = Math.min(1, (now - start) / duration);
       const e = easeInOut(t);
-      const focusTs = from.focusTs + (to.ts - from.focusTs) * e;
+      const focusTs = focusAt(t);
       const spanDays = from.spanDays + (to.spanDays - from.spanDays) * e + widen * Math.sin(Math.PI * t);
+      const horizon = from.horizon + (to.horizon - from.horizon) * e;
       const dPx = ((focusTs - lastTs) / DAY_MS) * (sceneW / spanDays);
       const dt = (now - lastNow) / 1000;
       walked += Math.abs(dPx);
       lastTs = focusTs;
       lastNow = now;
-      commit({ focusTs, spanDays, walked, facing, v: t < 1 && dt > 0 ? dPx / dt : 0, arrived: t >= 1 ? to.key : null });
+      commit({ focusTs, spanDays, horizon, walked, facing, v: t < 1 && dt > 0 ? dPx / dt : 0, t, arrived: t >= 1 ? to.key : null });
       if (t < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [to.key, to.ts, to.spanDays, sceneW, reducedMotion]);
+    return () => {
+      cancelAnimationFrame(raf);
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [to.key, to.ts, to.spanDays, to.horizon, sceneW, reducedMotion]);
 
-  return cam;
+  return holdSpan !== undefined && cam.arrived === to.key ? { ...cam, spanDays: holdSpan } : cam;
 }
 
 // --- The life ------------------------------------------------------------------------------------
@@ -527,35 +624,66 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   const ruleOverlays: WorldRuleOverlays | undefined =
     rulesOn && overlays ? { enabled: true, overlays, thresholds } : undefined;
 
-  const baseSpanDays = desktop ? 300 : 260;
-  const cast = useMemo(() => buildCast(world, eras, keyMoments, latestTs), [world, eras, keyMoments, latestTs]);
+  const cast = useMemo(() => buildCast(world, eras, keyMoments, latestTs, desktop), [world, eras, keyMoments, latestTs, desktop]);
   const fossilBeds = useMemo(() => buildFossilBeds(world, eras), [world, eras]);
   const creatureById = useMemo(() => new Map(world.creatures.map((c) => [c.id, c])), [world.creatures]);
 
   const milestones = useMemo(
     () =>
       buildMilestones(world, eras, keyMoments, cast, {
-        baseSpanDays,
+        desktop,
         windowDays: thresholds.asteroidWindowDays,
         priceAt,
         genesisTs,
         latestTs,
       }),
-    [world, eras, keyMoments, cast, baseSpanDays, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
+    [world, eras, keyMoments, cast, desktop, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
   );
   const count = milestones.length;
   const [active, setActive] = useState(0);
   const index = clamp(active, 0, count - 1);
   const stop = milestones[index];
 
+  // ---- chapter wipe: a soft gradient band sweeps the frame as the camera crosses into a chapter ----
+  // Timed off the glide itself (useGlide), so its opaque peak covers the terrain's colour handoff.
+  const [wipe, setWipe] = useState<{ n: number; a: string; b: string } | null>(null);
+  const boundaries = useMemo(() => eras.slice(1).map((e) => e.startTs), [eras]);
+  const onCrossSoon = useCallback(
+    (bTs: number, forward: boolean) => {
+      const into = eraAt(forward ? bTs : bTs - 1, eras);
+      if (!into) return;
+      const sky = PALETTES[into.id].sky;
+      setWipe((w) => ({ n: (w?.n ?? 0) + 1, a: sky[1], b: sky[2] }));
+    },
+    [eras],
+  );
+
   // ---- the camera glides to the stop, then holds; a set piece plays once on arrival -----------
-  const cam = useGlide(stop, desktop ? 1600 : 900, reducedMotion);
+  // The ATH summit cranes out: while it plays, the held span widens to reveal the whole mountain.
+  const [craneSpan, setCraneSpan] = useState<number | undefined>(undefined);
+  const cam = useGlide(stop, desktop ? 1600 : 900, reducedMotion, craneSpan, boundaries, onCrossSoon);
   const arrived = cam.arrived === stop.key;
   const momentKind = arrived ? stop.setPiece : null;
   const momentP = useMomentClock(momentKind ? stop.key : null, momentKind, reducedMotion);
   const momentEffect: WorldMomentEffect | null = momentKind ? { kind: momentKind, progress: momentP, ts: stop.ts } : null;
+  const reveal = momentKind === 'summit' ? easeInOut(clamp(momentP / 0.7, 0, 1)) : null;
+  const nextCrane = reveal === null ? undefined : stop.spanDays + (spanFor(SUMMIT_REVEAL_SPAN, desktop) - stop.spanDays) * reveal;
+  useEffect(() => setCraneSpan(nextCrane), [nextCrane]);
 
   const era = eraAt(cam.focusTs, eras);
+
+  // ---- the story card follows the camera's live chapter: it swaps to the new stop the moment the
+  // camera crosses into that stop's chapter (under the wipe), never ahead of the terrain.
+  const [cardKey, setCardKey] = useState(stop.key);
+  useEffect(() => {
+    if (arrived || era?.id === stop.era.id) setCardKey(stop.key);
+  }, [arrived, era?.id, stop.era.id, stop.key]);
+  const cardIndex = Math.max(0, milestones.findIndex((m) => m.key === cardKey));
+  const card = milestones.find((m) => m.key === cardKey) ?? stop;
+
+  // Settle into the chapter's own palette at both ends of a glide (and while holding), so a stop that
+  // sits just before an era boundary never holds a half-blended mud.
+  const paletteHold = arrived ? 1 : clamp(Math.max(1 - cam.t / 0.18, (cam.t - 0.82) / 0.18), 0, 1);
 
   // ---- navigation: scroll snap (desktop), keys, stepper, taps (portrait) -----------------------
   const trackRef = useRef<HTMLDivElement>(null);
@@ -606,16 +734,6 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   }, [era?.id, era]);
   useEffect(() => setInspecting(null), [stop.key]);
 
-  // ---- chapter wipe: moving to a stop in a different chapter sweeps a soft gradient band --------
-  const [wipe, setWipe] = useState<{ n: number; a: string; b: string } | null>(null);
-  const prevChapter = useRef(stop.era.id);
-  useEffect(() => {
-    const prev = prevChapter.current;
-    prevChapter.current = stop.era.id;
-    if (prev === stop.era.id || reducedMotion) return;
-    const sky = PALETTES[stop.era.id].sky;
-    setWipe((w) => ({ n: (w?.n ?? 0) + 1, a: sky[1], b: sky[2] }));
-  }, [stop.era.id, reducedMotion]);
   const wipeEl = wipe && (
     <div
       key={wipe.n}
@@ -641,20 +759,35 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   const dayIdx = Math.round((cam.focusTs - firstDailyTs) / DAY_MS);
   const weather = dayIdx >= 0 ? world.weather[Math.min(world.weather.length - 1, dayIdx)] : undefined;
 
+  // The story card (desktop) and the hero copy band (phone, at least the top 46%) are hard obstacles
+  // for the cast and its pills.
+  const [cardRect, cardRef] = useOffsetRect();
+  const obstacles = useMemo<HudObstacle[]>(() => {
+    if (!cardRect) return [];
+    if (desktop) return [cardRect];
+    return [{ x: 0, y: 0, w: 1e5, h: Math.max(cardRect.y + cardRect.h, 0.46 * cardRect.parentH) }];
+  }, [cardRect, desktop]);
+
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const onInspectCreature = useCallback((c: WorldCreaturePlacement) => {
     const pt = lastPointer.current ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.55 };
     setInspecting({ c, x: pt.x, y: pt.y });
   }, []);
 
+  // The close-up pushes in on the gecko too: tighter than ~150 days, it grows (up to 1.3×) with the zoom.
+  const closeUp = clamp(Math.sqrt(150 / cam.spanDays), 1, 1.3);
+
   const sceneProps: WorldSceneProps = {
     daily: world.daily,
     eras,
     focusTs: cam.focusTs,
     spanDays: cam.spanDays,
+    horizonShift: cam.horizon,
     desktop,
+    paletteHold,
     activeEraId: era?.id,
     geckoPose,
+    geckoScale: (desktop ? 1.3 : 1.75) * closeUp,
     geckoFacing: cam.facing,
     distanceWalked: cam.walked,
     hatchProgress: momentEffect?.kind === 'hatch' ? mp : 1,
@@ -666,6 +799,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     fossils: fossilBeds,
     oneEraPerFrame: true,
     onInspectCreature,
+    hudObstacles: obstacles,
     ruleOverlays,
     showTodayFog: true,
     reducedMotion,
@@ -685,7 +819,8 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
 
   const day = dayNumber(cam.focusTs, genesisTs);
   // Holding on a stop, the HUD shows that stop's own price (one ATH everywhere: $293.31, not the close).
-  const solPrice = arrived && stop.hudPrice !== undefined ? stop.hudPrice : priceAt(cam.focusTs);
+  // Before the first daily price (the Hadean) there is no market: the HUD reads "SOL —".
+  const solPrice = cam.focusTs < firstDailyTs ? NaN : arrived && stop.hudPrice !== undefined ? stop.hudPrice : priceAt(cam.focusTs);
   const eraIdx = era ? eras.indexOf(era) : -1;
   const eraEnd = era ? (eras[eraIdx + 1]?.startTs ?? era.endTs) : 0;
   const eraProgress = era && eraEnd > era.startTs ? (cam.focusTs - era.startTs) / (eraEnd - era.startTs) : 0;
@@ -741,11 +876,12 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             <TopBar muted={muted} onToggleSound={toggleSound} onNavigate={onNavigate} />
             <CornerHud era={era} progress={eraProgress} day={day} date={fmtDate(cam.focusTs)} price={solPrice} />
             <StoryCard
-              key={stop.key}
-              m={stop}
-              index={index}
+              key={card.key}
+              cardRef={cardRef}
+              m={card}
+              index={cardIndex}
               count={count}
-              hint={index === 0 ? 'Scroll or press → to walk through time' : null}
+              hint={cardIndex === 0 ? 'Scroll or press → to walk through time' : null}
               onWallet={onSwitchWallet}
             />
             <StoryStepper index={index} count={count} label={stop.name} names={names} onGo={goTo} />
@@ -770,8 +906,9 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             {wipeEl}
           </div>
           <MobileHud
-            stop={stop}
-            index={index}
+            stop={card}
+            heroRef={cardRef}
+            index={cardIndex}
             count={count}
             era={era}
             day={day}
@@ -846,6 +983,44 @@ function eraKicker(era: DetectedEra): string {
   return `${era.earthEra} · ${ERA_CRYPTO_META[era.id].marketName}`;
 }
 
+/** Non-breaking spaces inside a date or number group, so a phone never wraps "2 Dec" from "2026". */
+const nb = (s: string) => s.replace(/ /g, '\u00A0');
+/** " · " that keeps its left neighbour on the line (a wrap may only fall after the dot). */
+const DOT = '\u00A0· ';
+
+/** "03 / 11 · Asteroid · 2022 Crash · 2022": the stop's year is dropped when the market name already says it. */
+function stopKicker(m: Milestone, index: number, count: number): string {
+  const market = ERA_CRYPTO_META[m.era.id].marketName;
+  const years = m.when.match(/\d{4}/g) ?? [];
+  const redundant = /^\d{4}(–\d{4})?$/.test(m.when) && years.every((y) => market.includes(y));
+  return [`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}`, nb(m.era.earthEra), nb(market), ...(redundant ? [] : [nb(m.when)])].join(DOT);
+}
+
+/** The corner HUD's meta line with every group unbreakable: "day 1,234 · 2 Dec 2026 · SOL $142.10". */
+const hudMeta = (day: number, date: string, price: number) =>
+  [nb(`day ${day.toLocaleString('en-US')}`), nb(date), nb(`SOL ${Number.isFinite(price) ? fmtUsd(price) : '—'}`)].join(DOT);
+
+/** An element's offset box (unaffected by its entrance transform), kept fresh as it resizes. */
+function useOffsetRect(): [(HudObstacle & { parentH: number }) | null, (el: HTMLElement | null) => void] {
+  const [rect, setRect] = useState<(HudObstacle & { parentH: number }) | null>(null);
+  const roRef = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLElement | null) => {
+    roRef.current?.disconnect();
+    roRef.current = null;
+    if (!el) return;
+    const measure = () => {
+      const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, parentH: el.offsetParent?.clientHeight ?? window.innerHeight };
+      setRect((r) => (r && r.x === next.x && r.y === next.y && r.w === next.w && r.h === next.h && r.parentH === next.parentH ? r : next));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      roRef.current = new ResizeObserver(measure);
+      roRef.current.observe(el);
+    }
+  }, []);
+  return [rect, ref];
+}
+
 function CornerHud({
   era,
   progress,
@@ -868,9 +1043,7 @@ function CornerHud({
       </div>
       <div className="origins-corner-text">
         <span className="origins-corner-era">{era?.earthEra ?? '…'}</span>
-        <span className="origins-corner-meta">
-          day {day.toLocaleString('en-US')} · {date} · SOL {fmtUsd(price)}
-        </span>
+        <span className="origins-corner-meta">{hudMeta(day, date, price)}</span>
       </div>
     </div>
   );
@@ -882,18 +1055,18 @@ function StoryCard({
   count,
   hint,
   onWallet,
+  cardRef,
 }: {
   m: Milestone;
   index: number;
   count: number;
   hint: string | null;
   onWallet: () => void;
+  cardRef: (el: HTMLElement | null) => void;
 }) {
   return (
-    <section className="story-card" aria-live="polite" aria-label={`Stop ${index + 1} of ${count}: ${m.name}`}>
-      <p className="story-card-kicker">
-        {pad2(index + 1)} / {pad2(count)} · {eraKicker(m.era)} · {m.when}
-      </p>
+    <section ref={cardRef} className="story-card" aria-live="polite" aria-label={`Stop ${index + 1} of ${count}: ${m.name}`}>
+      <p className="story-card-kicker">{stopKicker(m, index, count)}</p>
       <h2 className="story-card-big">{m.big}</h2>
       <p className="story-card-label">{m.label}</p>
       <p className="story-card-body">{m.body}</p>
@@ -1004,6 +1177,7 @@ function CreatureCard({
 
 function MobileHud(p: {
   stop: Milestone;
+  heroRef: (el: HTMLElement | null) => void;
   index: number;
   count: number;
   era: DetectedEra | undefined;
@@ -1022,8 +1196,8 @@ function MobileHud(p: {
   return (
     <>
       <div className="origins-mobile-tap">
-        <button className="origins-tap-zone" onClick={p.onPrev} aria-label="Previous stop" disabled={p.index <= 0} />
-        <button className="origins-tap-zone" onClick={p.onNext} aria-label="Next stop" disabled={p.index >= p.count - 1} />
+        <button className="origins-tap-zone" onClick={(e) => tapThrough(e, p.onPrev)} aria-label="Previous stop" disabled={p.index <= 0} />
+        <button className="origins-tap-zone" onClick={(e) => tapThrough(e, p.onNext)} aria-label="Next stop" disabled={p.index >= p.count - 1} />
       </div>
 
       <div className="origins-mobile-top">
@@ -1044,16 +1218,12 @@ function MobileHud(p: {
         </div>
         <div className="origins-mobile-era">
           <span>{p.era?.earthEra ?? '…'}</span>
-          <span className="origins-mobile-era-meta">
-            day {p.day.toLocaleString('en-US')} · {p.date} · SOL {fmtUsd(p.price)}
-          </span>
+          <span className="origins-mobile-era-meta">{hudMeta(p.day, p.date, p.price)}</span>
         </div>
       </div>
 
-      <div key={m.key} className="origins-mobile-hero" aria-live="polite">
-        <span className="origins-kicker">
-          {pad2(p.index + 1)} / {pad2(p.count)} · {eraKicker(m.era)} · {m.when}
-        </span>
+      <div key={m.key} ref={p.heroRef} className="origins-mobile-hero" aria-live="polite">
+        <span className="origins-kicker">{stopKicker(m, p.index, p.count)}</span>
         <span className="origins-mobile-big">{m.big}</span>
         <span className="origins-mobile-sub">{m.label}</span>
         <p className="origins-mobile-body">{m.body}</p>
@@ -1071,4 +1241,17 @@ function MobileHud(p: {
       </div>
     </>
   );
+}
+
+/** The edge tap strips sit over the scene: a tap on a creature inspects it; anywhere else (or a key) steps. */
+function tapThrough(e: ReactMouseEvent, step: () => void): void {
+  const creature =
+    e.detail > 0
+      ? document
+          .elementsFromPoint(e.clientX, e.clientY)
+          .map((el) => el.closest('[data-creature][role="button"]'))
+          .find((el) => el !== null)
+      : undefined;
+  if (creature) creature.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  else step();
 }

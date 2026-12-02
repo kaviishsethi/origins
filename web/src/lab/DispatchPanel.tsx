@@ -1,22 +1,19 @@
 // The Weekly Field Dispatch: a deterministic note assembled server-side from computed CoinGecko facts,
 // with its four-post X thread ready to copy.
 
-import { forwardRef } from 'react';
 import type { FieldDispatchData } from '../../../shared/types.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import { numberedThread, useCopy } from './share.ts';
 import { Attribution } from '../components/Attribution.tsx';
 
-export const DispatchPanel = forwardRef<HTMLElement, { dispatch: Resource<FieldDispatchData> }>(function DispatchPanel(
-  { dispatch },
-  ref,
-) {
+/** The dispatch as it reads inside the Lab's drawer (the drawer carries the title). */
+export function DispatchPanel({ dispatch }: { dispatch: Resource<FieldDispatchData> }) {
   const { copied, failed, copy } = useCopy();
   const d = dispatch.data;
 
   return (
-    <section ref={ref} id="dispatch" className="lab-card lab-dispatch" aria-labelledby="lab-dispatch-title" tabIndex={-1}>
-      <p className="lab-kicker">Weekly Field Dispatch{d ? ` · ${d.weekLabel}` : ''}</p>
+    <section id="dispatch" className="lab-dispatch" aria-labelledby="lab-dispatch-title">
+      {d && <p className="lab-kicker">{d.weekLabel}</p>}
       {!d ? (
         dispatch.loading ? (
           <p className="lab-muted" role="status">Writing this week’s dispatch…</p>
@@ -31,9 +28,20 @@ export const DispatchPanel = forwardRef<HTMLElement, { dispatch: Resource<FieldD
       ) : (
         <DispatchBody d={d} copied={copied} failed={failed} copy={copy} />
       )}
+      <div className="lab-dispatch-downloads">
+        <a className="origins-pill origins-pill-sm" href="/api/survival.csv" download>
+          Survival CSV
+        </a>
+        <a className="origins-pill origins-pill-sm" href="/api/rwa.csv" download>
+          RWA CSV
+        </a>
+        <a className="origins-pill origins-pill-sm" href="/api/world.json" download>
+          World JSON
+        </a>
+      </div>
     </section>
   );
-});
+}
 
 function DispatchBody({
   d,

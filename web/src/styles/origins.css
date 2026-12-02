@@ -278,13 +278,21 @@ textarea {
   backdrop-filter: blur(var(--glass-blur));
 }
 
+/* A frosted ink pill behind the corner HUD keeps its white type razor-sharp over any sky, including
+   Today's bright snow fog. */
 .origins-corner {
   position: absolute;
-  top: 26px;
-  right: 26px;
+  top: 22px;
+  right: 22px;
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 10px 18px 11px;
+  border-radius: 22px;
+  background: rgba(21, 18, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   pointer-events: none;
 }
 .origins-corner-rule {
@@ -328,14 +336,6 @@ textarea {
   color: rgba(242, 240, 250, 0.95);
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px rgba(21, 18, 42, 0.6), 0 1px 8px rgba(10, 5, 32, 0.6);
-}
-/* Over the light Today fog the corner gets a soft ink backing so it never washes out. */
-.origins-sticky > .origins-corner::before {
-  content: '';
-  position: absolute;
-  inset: -26px -26px -30px -80px;
-  z-index: -1;
-  background: radial-gradient(closest-side, rgba(21, 18, 42, 0.32), rgba(21, 18, 42, 0));
 }
 
 /* Incubating & wallet slot ------------------------------------------------------ */
@@ -479,6 +479,7 @@ textarea {
   text-transform: uppercase;
   color: var(--mute);
   margin: 0 0 4px;
+  text-wrap: balance;
 }
 .origins-sub {
   font: 500 14px/1.4 var(--font);
@@ -839,8 +840,11 @@ textarea {
   right: 0;
   width: 22%;
 }
+/* A disabled strip (first / last stop) lets taps fall straight through to the creatures under it; an
+   enabled one forwards a tap that lands on a creature (SolanaLife tapThrough). */
 .origins-tap-zone:disabled {
   cursor: default;
+  pointer-events: none;
 }
 .origins-mobile-attribution {
   position: absolute;
@@ -1036,6 +1040,13 @@ textarea {
 .ws-crane {
   transition: transform 0.9s cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* A cast member under the HUD copy (or the gecko) fades out instead of hiding there; the 300ms impact
+   flinch squashes it about its feet. */
+.ws-cast {
+  transition: opacity 0.3s ease;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
 /* The SOL price ruler recedes during holds and brightens while the camera glides. */
 .ws-ruler {
   transition: opacity 0.45s ease;
@@ -1207,6 +1218,7 @@ textarea {
   font: 600 12px/1.35 var(--font);
   letter-spacing: 0.14em;
   text-transform: uppercase;
+  text-wrap: balance;
   color: rgba(242, 240, 250, 0.8);
   font-variant-numeric: tabular-nums;
 }
@@ -1644,11 +1656,11 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 16px;
   animation: intro-counter var(--intro) ease both;
 }
 .intro-counter-day {
-  font: 800 clamp(48px, 9vw, 120px) / 1 var(--font);
+  font: 800 clamp(48px, 9vw, 120px) / 1.12 var(--font);
   color: #fff;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -2858,4 +2870,39 @@ textarea {
 .field-notes-share .origins-pill:disabled {
   opacity: 0.7;
   cursor: progress;
+}
+
+/* Portrait tablets (e.g. 768×1024, 1024×1366) use the portrait framing but must not inherit the
+   390px phone type: the HUD scales up with the frame. */
+@media (orientation: portrait) and (min-width: 700px) {
+  .origins-mobile-era span:first-child {
+    font-size: 26px;
+  }
+  .origins-mobile-era-meta {
+    font-size: 16px;
+  }
+  .origins-mobile-hero {
+    width: min(640px, 82%);
+  }
+  .origins-mobile-hero .origins-kicker {
+    font-size: 15px;
+  }
+  .origins-mobile-big {
+    font-size: clamp(64px, 9vw, 96px);
+  }
+  .origins-mobile-sub {
+    font-size: 20px;
+  }
+  .origins-mobile-body {
+    max-width: 40ch;
+    font-size: 19px;
+  }
+  .origins-mobile-attribution {
+    font-size: 14px;
+  }
+  .origins-switch-compact button {
+    font-size: 14px;
+    min-height: 38px;
+    padding: 9px 14px;
+  }
 }

@@ -211,9 +211,9 @@ export const CHAPTERS: readonly ChapterWording[] = [
     regime: 'Long drawdown',
     phase: 'decline',
     rule: (c) =>
-      `A fall below ${pctOf(c.iceAgeBelowHigh)} of the all-time high lasting ${c.iceAgeMinDays}+ days, with no ${pctOf(c.asteroidDrawdown)} crash`,
+      `A fall below ${pctOf(c.iceAgeBelowHigh)} of the peak daily close lasting ${c.iceAgeMinDays}+ days, with no ${pctOf(c.asteroidDrawdown)} crash`,
     reason: (c, s) =>
-      `${s.value} days below ${pctOf(c.iceAgeBelowHigh)} of the all-time high (${fmtUsd(s.peakPrice)} daily close)`,
+      `${s.value} days below ${pctOf(c.iceAgeBelowHigh)} of its ${fmtUsd(s.peakPrice)} peak daily close`,
   },
 ];
 
@@ -692,7 +692,7 @@ export function detectEras(
         hero = { value: `${Math.round(stats.value)}×`, label: 'recovery from the cycle low' };
         break;
       case 'ice-age': {
-        // Quote the same high the overlay's half line uses: the running all-time high.
+        // Quote the same high the overlay's half line uses: the running peak daily close (never the intraday ATH).
         const high = seg.peak >= 0 ? Math.max(price[seg.peak], ov.ath[seg.peak]) : ov.ath[seg.start];
         stats.peakPrice = high;
         stats.value = daysBelow(cfg.iceAgeBelowHigh * high, seg.start, seg.end);
