@@ -1,16 +1,17 @@
 // Origins App — one world, three views.
 //
-// Routes: `/` Solana's life · `/lab` the Extinction Lab · `/dispatch` the Lab opened on its Weekly
-// Field Dispatch · `/wallet` the wallet picker · `/?wallet=<address>` that wallet's walk ·
+// Routes: `/` Solana's life · `/lab` the Data Biome · `/dispatch` the Lab opened on its Weekly
+// Field Dispatch · `/wrapped` the Solana Wrapped pack table · `/wrapped?wallet=<address>` that wallet's
+// pack (old `/wallet` and `/?wallet=<address>` links land on Wrapped too) ·
 // `/embed/*` bare iframe views (no world, no chrome). The mode lives in the URL, so a refresh or a
 // shared link lands on the same view, and Back/Forward move between views.
 
 import { useCallback, useEffect, useState } from 'react';
 import { SolanaLife } from './solana/SolanaLife.tsx';
-import { WalletLife } from './wallet/WalletLife.tsx';
+import { SolanaWrapped } from './wrapped/SolanaWrapped.tsx';
 import { ExtinctionLab } from './lab/ExtinctionLab.tsx';
 import { EmbedView } from './embed/EmbedView.tsx';
-import { readWalletFromUrl, writeWalletToUrl } from './wallet/walletConnect.ts';
+import { readWalletFromUrl } from './wallet/walletConnect.ts';
 import { useWorldData } from './hooks/useWorldData.ts';
 import { ArtSprite } from './art/registry.ts';
 import markUrl from './art/gecko/mark.svg';
@@ -27,11 +28,11 @@ function readRoute(): Route {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/lab') return { mode: 'lab', dispatch: false };
   if (path === '/dispatch') return { mode: 'lab', dispatch: true };
-  if (path === '/wallet' || readWalletFromUrl()) return { mode: 'wallet', dispatch: false };
+  if (path === '/wrapped' || path === '/wallet' || readWalletFromUrl()) return { mode: 'wallet', dispatch: false };
   return { mode: 'solana', dispatch: false };
 }
 
-const PATHS: Record<AppMode, string> = { solana: '/', lab: '/lab', wallet: '/wallet' };
+const PATHS: Record<AppMode, string> = { solana: '/', wallet: '/wrapped', lab: '/lab' };
 
 export function App() {
   if (window.location.pathname.startsWith('/embed/')) return <EmbedView />;
@@ -65,16 +66,14 @@ function FullApp() {
   }, []);
 
   const pickWallet = useCallback((next: string) => {
-    // A walked wallet is a shareable `/?wallet=` link.
-    window.history.replaceState(null, '', '/');
-    writeWalletToUrl(next);
+    // A wallet's pack is a shareable `/wrapped?wallet=` link.
+    window.history.replaceState(null, '', `${PATHS.wallet}?wallet=${encodeURIComponent(next)}`);
     setAddress(next);
   }, []);
   const anotherWallet = useCallback(() => {
     window.history.replaceState(null, '', PATHS.wallet);
     setAddress(null);
   }, []);
-  const toSolana = useCallback(() => navigate('solana'), [navigate]);
 
   if (loading) return <Incubating />;
   if (error || !world) return <WorldError error={error} retry={retry} />;
@@ -82,12 +81,11 @@ function FullApp() {
   if (route.mode === 'lab') return <ExtinctionLab world={world} focusDispatch={route.dispatch} onNavigate={navigate} />;
   if (route.mode === 'wallet') {
     return (
-      <WalletLife
+      <SolanaWrapped
         world={world}
         address={address}
         onPick={pickWallet}
         onAnotherWallet={anotherWallet}
-        onSolana={toSolana}
         onNavigate={navigate}
       />
     );

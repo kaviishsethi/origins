@@ -405,6 +405,73 @@ export function playWhoosh(): void {
   noiseBurst(ac, bp, t, 0.8);
 }
 
+/** Metallic foil booster tear: a band-passed noise sweep (900 → 3400 Hz) and a bright snap. */
+export function playPackRip(): void {
+  if (muted || !ctx || !master) return;
+  const ac = ctx;
+  const out = master;
+  const t = ac.currentTime + 0.005;
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 2.4;
+  bp.frequency.setValueAtTime(900, t);
+  bp.frequency.exponentialRampToValueAtTime(3400, t + 0.2);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.42, t + 0.03);
+  g.gain.setValueAtTime(0.42, t + 0.16);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+  bp.connect(g).connect(out);
+  noiseBurst(ac, bp, t, 0.24);
+  // The snap as the foil gives way.
+  const hp = ac.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 4200;
+  hp.connect(env(ac, out, t + 0.19, 0.5, 0.001, 0.035));
+  noiseBurst(ac, hp, t + 0.19, 0.05);
+  tone(ac, out, t + 0.19, 2637, 0.05, 0.12, 'triangle');
+}
+
+/** Card flick: a short filtered paper burst and a woody tap; a rare card adds a warm shimmer. */
+export function playCardFlip(rare = false): void {
+  if (muted || !ctx || !master) return;
+  const ac = ctx;
+  const out = master;
+  const t = ac.currentTime + 0.005;
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 1.6;
+  bp.frequency.setValueAtTime(2600, t);
+  bp.frequency.exponentialRampToValueAtTime(1500, t + 0.065);
+  bp.connect(env(ac, out, t, 0.32, 0.003, 0.06));
+  noiseBurst(ac, bp, t, 0.07);
+  const tap = ac.createOscillator();
+  tap.frequency.setValueAtTime(320, t + 0.03);
+  tap.frequency.exponentialRampToValueAtTime(190, t + 0.08);
+  tap.connect(env(ac, out, t + 0.03, 0.22, 0.002, 0.06));
+  tap.start(t + 0.03);
+  tap.stop(t + 0.12);
+  tap.onended = () => tap.disconnect();
+  if (rare) {
+    tone(ac, out, t + 0.06, 523.25, 0.08, 0.7, 'triangle');
+    tone(ac, out, t + 0.1, 659.25, 0.07, 0.8, 'triangle');
+  }
+}
+
+/** Holo reveal: a warm ascending major-9th bell arpeggio (C5 E5 G5 B5 D6 over ~480 ms). */
+export function playHoloReveal(): void {
+  if (muted || !ctx || !master) return;
+  const ac = ctx;
+  const out = master;
+  const t = ac.currentTime + 0.005;
+  [523.25, 659.25, 783.99, 987.77, 1174.66].forEach((hz, i) => {
+    const at = t + i * 0.12;
+    tone(ac, out, at, hz, 0.14, 1.5, 'triangle');
+    tone(ac, out, at, hz * 2, 0.04, 0.9); // soft octave shimmer
+    tone(ac, out, at, hz * 3, 0.015, 0.45);
+  });
+}
+
 /** Tear everything down and return to the muted, context-free initial state. */
 export function dispose(): void {
   clearTimeout(suspendTimer);
