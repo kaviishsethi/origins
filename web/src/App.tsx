@@ -14,7 +14,7 @@ export function App() {
 
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24 }}>
-      <h1>GeckoGraphica: Solana, A Natural History</h1>
+      <h1>Origins: Solana, A Natural History</h1>
       <p>SOL now: {price}</p>
       <p>{ERA_RULES.length} era rules loaded.</p>
       <p style={{ fontSize: 12, opacity: 0.7 }}>Data from CoinGecko</p>

@@ -1,5 +1,5 @@
 {
-  "name": "geckographica-server",
+  "name": "origins-server",
   "private": true,
   "type": "module",
   "scripts": {

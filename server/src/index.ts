@@ -25,5 +25,5 @@ app.get('/api/sol/price', async (_req, res) => {
 
 const port = Number(process.env.PORT ?? 8792);
 app.listen(port, '127.0.0.1', () => {
-  console.log(`GeckoGraphica API on http://127.0.0.1:${port} (CoinGecko ${cfg.plan}, key ${cfg.apiKey ? 'set' : 'missing'})`);
+  console.log(`Origins API on http://127.0.0.1:${port} (CoinGecko ${cfg.plan}, key ${cfg.apiKey ? 'set' : 'missing'})`);
 });

@@ -1,7 +1,7 @@
-# GeckoGraphica: vision and path
+# Origins: vision and path
 
 Agreed with the founder on December 1, 2026. The working home for ideas, decisions and the roadmap is the
-[GeckoGraphica HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec76b) in Notion (Decisions, Ideas and Roadmap
+[Origins HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec76b) in Notion (Decisions, Ideas and Roadmap
 databases). This file is the build's copy of what was decided, so that anyone working in the repo knows the goal without
 opening Notion. When the two differ, Notion's Decisions database wins: update this file to match.
 
@@ -19,7 +19,7 @@ Win the **Analytics, Data & Media** track of
 
 ## 2. The vision
 
-**GeckoGraphica: Solana, A Natural History.** Walk through Solana's whole life, then your wallet's, in a world built
+**Origins: Solana, A Natural History.** Walk through Solana's whole life, then your wallet's, in a world built
 from live CoinGecko data.
 
 A gecko walks through the history of life on Earth, and **the ground under its feet is SOL's real price**. Hills are
