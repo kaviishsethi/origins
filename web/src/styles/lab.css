@@ -288,6 +288,15 @@
   opacity: 0.7;
   cursor: progress;
 }
+.lab-arrowed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lab-arrow {
+  display: block;
+  flex: none;
+}
 .lab-action-accent {
   border-color: rgba(20, 241, 149, 0.55);
 }
@@ -556,6 +565,9 @@
   font-variant-numeric: tabular-nums;
 }
 .lab-map-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-top: 6px;
   padding: 8px 13px;
   border-radius: 999px;
@@ -740,10 +752,16 @@
   display: flex;
   gap: 8px;
 }
+.lab-steppers .origins-icon-btn,
+.lab-insp-steps .origins-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
 .lab-steppers .origins-icon-btn {
   width: 44px;
   height: 44px;
-  font-size: 18px;
   background: rgba(21, 18, 42, 0.86);
 }
 .lab-steppers .origins-icon-btn:disabled,
@@ -816,10 +834,6 @@
   display: flex;
   gap: 6px;
   flex: none;
-}
-.lab-insp-steps .origins-icon-btn {
-  font-size: 20px;
-  line-height: 1;
 }
 .lab-insp-big {
   display: flex;

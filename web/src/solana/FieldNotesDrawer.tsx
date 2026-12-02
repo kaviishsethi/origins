@@ -10,6 +10,7 @@ import { fmtCompactUsd, fmtDateStr, fmtPct, fmtUsd } from '../world/terrain.ts';
 import { Attribution } from '../components/Attribution.tsx';
 import { ERA_CRYPTO_META } from '../world/cryptoMeta.ts';
 import { exportEraFieldNotesPng } from '../export/mediaCards.ts';
+import { CloseIcon } from './ShortcutOverlay.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from '../lab/share.ts';
 
 export interface FieldNotesDrawerProps {
@@ -41,7 +42,7 @@ export function FieldNotesDrawer({ era, world, open, onClose }: FieldNotesDrawer
         ['Return', fmtPct(f.returnPct)],
         ['Max drawdown', `−${f.maxDrawdownPct.toFixed(1)}%`],
         ['Days', `${f.days}`],
-        ['Start → end', `${fmtUsd(f.startPrice)} → ${fmtUsd(f.endPrice)}`],
+        ['Start to end', `${fmtUsd(f.startPrice)} to ${fmtUsd(f.endPrice)}`],
         ['Peak', `${fmtUsd(f.peakPrice)} · ${fmtDateStr(f.peakDate)}`],
         ['Trough', `${fmtUsd(f.troughPrice)} · ${fmtDateStr(f.troughDate)}`],
         ['Best week', fmtPct(f.bestWeekPct)],
@@ -75,7 +76,7 @@ export function FieldNotesDrawer({ era, world, open, onClose }: FieldNotesDrawer
             </p>
           </div>
           <button className="origins-icon-btn" onClick={onClose} aria-label="Close field notes">
-            ✕
+            <CloseIcon />
           </button>
         </div>
 

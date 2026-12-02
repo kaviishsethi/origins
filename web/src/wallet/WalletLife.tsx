@@ -26,6 +26,7 @@ import { ERA_COLORS, HABITAT_COLORS, buildIncubatingStop, buildWalletStops, habi
 import { useWalletLife } from './useWalletLife.ts';
 import { WalletPicker } from './WalletPicker.tsx';
 import { WalletLedgerDrawer } from './WalletLedgerDrawer.tsx';
+import { ArrowIcon, ShortcutOverlay, isTypingTarget } from '../solana/ShortcutOverlay.tsx';
 import '../styles/wallet.css';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
@@ -522,15 +523,16 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
   );
   useWheelStep(trackRef, (dir) => goTo(Math.round(targetRef.current) + dir), true);
   const [ledgerOpen, setLedgerOpen] = useState(false);
-  const ledgerOpenRef = useRef(ledgerOpen);
-  ledgerOpenRef.current = ledgerOpen;
+  const shortcuts = useWalkShortcuts(ledgerOpen, setLedgerOpen);
+  const blockedRef = useRef(false);
+  blockedRef.current = ledgerOpen || shortcuts.open;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (ledgerOpenRef.current) return; // the drawer owns the keyboard while it is open
+      if (blockedRef.current) return; // an open drawer or guide owns the keyboard
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (isTypingTarget(el)) return;
       const space = e.key === ' ';
       if (space && el?.tagName === 'BUTTON') return; // a focused button owns Space
       const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || (space && !e.shiftKey);
@@ -567,7 +569,12 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
             names={m.stops.map((st) => st.name)}
             onGo={goTo}
           />
-          {m.activeIndex === 0 && <p className="wallet-hint">Scroll or press → to walk</p>}
+          {m.activeIndex === 0 && (
+            <p className="wallet-hint">
+              Scroll or press <ArrowIcon /> to walk
+            </p>
+          )}
+          {shortcuts.overlay}
         </div>
         <div className="wallet-track" style={{ height: `${(n - 1) * 75}vh` }}>
           {m.stops.map((st, i) => (
@@ -592,14 +599,14 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
   const prev = () => setIndex((i) => clamp(i - 1, 0, n - 1));
   const next = () => setIndex((i) => clamp(i + 1, 0, n - 1));
   const [ledgerOpen, setLedgerOpen] = useState(false);
-  const ledgerOpenRef = useRef(ledgerOpen);
-  ledgerOpenRef.current = ledgerOpen;
+  const shortcuts = useWalkShortcuts(ledgerOpen, setLedgerOpen);
+  const blockedRef = useRef(false);
+  blockedRef.current = ledgerOpen || shortcuts.open;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (ledgerOpenRef.current) return; // the drawer owns the keyboard while it is open
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      if (blockedRef.current) return; // an open drawer or guide owns the keyboard
+      if (isTypingTarget(e.target)) return;
       if (e.key === 'ArrowRight') setIndex((i) => clamp(i + 1, 0, n - 1));
       else if (e.key === 'ArrowLeft') setIndex((i) => clamp(i - 1, 0, n - 1));
     };
@@ -648,8 +655,34 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
       <InspectCard creature={inspected} />
       <LedgerDock life={life} onPick={onPick} open={ledgerOpen} onOpenChange={setLedgerOpen} />
       <p className="origins-mobile-attribution"><Attribution variant="compact" /></p>
+      {shortcuts.overlay}
     </div>
   );
+}
+
+/**
+ * The walk's letter keys: "?" opens the Field Guide controls, L opens the Ledger & compare drawer.
+ * Both stand down while either is open or a text field has focus.
+ */
+function useWalkShortcuts(ledgerOpen: boolean, setLedgerOpen: (open: boolean) => void): { open: boolean; overlay: ReactNode } {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => {
+    if (open || ledgerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target)) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        setOpen(true);
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setLedgerOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, ledgerOpen, setLedgerOpen]);
+  return { open, overlay: <ShortcutOverlay open={open} onClose={close} /> };
 }
 
 /** The tap zones cover the scene: a tap on a creature inspects it; anywhere else (or a key press) walks. */

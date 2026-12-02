@@ -16,7 +16,7 @@ import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/
 import { PALETTES } from '../world/palettes.ts';
 import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { ICONS, LabIcon } from './LabIcon.tsx';
+import { ArrowLeftIcon, ArrowRightIcon, ICONS, LabIcon } from './LabIcon.tsx';
 import { checkpoint, cohortWindow, fmtCount, labHeadline, margin, pct0, rankDexes } from './labData.ts';
 import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
@@ -83,11 +83,13 @@ export function HatcheryWorld({
 
       <header className="lab-world-head">
         <div className="lab-world-nav">
-          <button type="button" className="origins-pill origins-pill-sm lab-back" onClick={onMap}>
-            ← World Map
+          <button type="button" className="origins-pill origins-pill-sm lab-back lab-arrowed" onClick={onMap}>
+            <ArrowLeftIcon />
+            World Map
           </button>
-          <button type="button" className="origins-pill origins-pill-sm" onClick={onFirstCities}>
-            First Cities →
+          <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onFirstCities}>
+            First Cities
+            <ArrowRightIcon />
           </button>
         </div>
         <p className="lab-eyebrow">Token Launchpads · 5 Solana DEXes</p>
@@ -102,10 +104,10 @@ export function HatcheryWorld({
           {split && (
             <div className="lab-steppers">
               <button type="button" className="origins-icon-btn" aria-label="Previous habitat" disabled={index === 0} onClick={() => setIndex(Math.max(0, index - 1))}>
-                ←
+                <ArrowLeftIcon />
               </button>
               <button type="button" className="origins-icon-btn" aria-label="Next habitat" disabled={index === ranked.length - 1} onClick={() => setIndex(Math.min(ranked.length - 1, index + 1))}>
-                →
+                <ArrowRightIcon />
               </button>
             </div>
           )}
@@ -602,7 +604,8 @@ function HatcheryActions({ lab, onFirstCities, onCompare, onDispatch }: { lab: E
         JSON
       </a>
       <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onFirstCities}>
-        First Cities →
+        First Cities
+        <ArrowRightIcon />
       </button>
       <span className="lab-credit">
         <Attribution variant="footer" />
@@ -658,10 +661,10 @@ function HabitatInspector({
         </div>
         <div className="lab-insp-steps">
           <button type="button" className="origins-icon-btn" aria-label="Previous habitat" disabled={rank === 1} onClick={() => onStep(-1)}>
-            ‹
+            <ArrowLeftIcon />
           </button>
           <button type="button" className="origins-icon-btn" aria-label="Next habitat" disabled={rank === count} onClick={() => onStep(1)}>
-            ›
+            <ArrowRightIcon />
           </button>
         </div>
       </div>
@@ -811,8 +814,9 @@ function BridgeCard({ b, active, ranked, onJump }: { b: GraduationBridge; active
               <b>{pct0(s.today)}</b> alive today
             </span>
             {s.id !== active && (
-              <button type="button" className="lab-bridge-jump" onClick={() => onJump(s.id)}>
-                Walk to {s.name} →
+              <button type="button" className="lab-bridge-jump lab-arrowed" onClick={() => onJump(s.id)}>
+                Walk to {s.name}
+                <ArrowRightIcon />
               </button>
             )}
           </div>

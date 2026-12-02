@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { ERA_SLIDERS } from '../../../shared/eras.ts';
 import type { EraThresholds } from '../../../shared/types.ts';
 import { RULE_COLORS } from '../world/WorldScene.tsx';
+import { CloseIcon } from './ShortcutOverlay.tsx';
 
 export interface ShowRulesPanelProps {
   open: boolean;
@@ -46,8 +47,8 @@ export function ShowRulesPanel({ open, onClose, thresholds, onChange, onReset }:
   const legend = [
     { swatch: 'line', color: '#fff', label: 'Running all-time high' },
     { swatch: 'dot', color: '#fff', label: `Decline line (${pct(thresholds.iceAgeBelowHigh)} of the high)` },
-    { swatch: 'band', color: RULE_COLORS.crash, label: `Crash ≥ ${pct(thresholds.asteroidDrawdown)} in ${Math.round(thresholds.asteroidWindowDays)}d` },
-    { swatch: 'band', color: RULE_COLORS.surge, label: `90-day surge ≥ ${FORMAT.cambrianReturn90d!(thresholds.cambrianReturn90d)}` },
+    { swatch: 'band', color: RULE_COLORS.crash, label: `Crash of at least ${pct(thresholds.asteroidDrawdown)} in ${Math.round(thresholds.asteroidWindowDays)}d` },
+    { swatch: 'band', color: RULE_COLORS.surge, label: `90-day surge of at least ${FORMAT.cambrianReturn90d!(thresholds.cambrianReturn90d)}` },
     { swatch: 'band', color: RULE_COLORS.storm, label: 'Storm (high volatility)' },
   ];
 
@@ -59,7 +60,7 @@ export function ShowRulesPanel({ open, onClose, thresholds, onChange, onReset }:
           <h2>Chapter thresholds</h2>
         </div>
         <button className="origins-icon-btn" onClick={onClose} aria-label="Hide the rules">
-          ✕
+          <CloseIcon />
         </button>
       </div>
 

@@ -16,6 +16,7 @@ import { buildTowers, delay } from './BiomeBackdrop.tsx';
 import type { BiomeId } from './biomes.ts';
 import { fmtCount, fmtShare, pct0, rankDexes, topHolder } from './labData.ts';
 import type { Resource } from './useExtinctionLab.ts';
+import { ArrowRightIcon } from './LabIcon.tsx';
 import { GroupedTowerRow, useElementSize } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
@@ -165,7 +166,10 @@ export function BiomeWorldMap({
               <span className="lab-kicker">{p.kicker}</span>
               <strong>{p.title}</strong>
               <span className="lab-map-stat">{p.stat}</span>
-              <span className="lab-map-cta">{p.cta}</span>
+              <span className="lab-map-cta">
+                {p.cta}
+                <ArrowRightIcon />
+              </span>
             </button>
           );
         })}
@@ -190,13 +194,13 @@ function usePlaques(lab: Resource<ExtinctionLabData>, rwa: Resource<RwaBiomeData
       city = [eq ? `${fmtShare(eq.sharePct)} of US stocks onchain` : '', top?.holdersCount ? `$${top.symbol} ${fmtCount(top.holdersCount)} holders` : ''].filter(Boolean).join(' · ');
     }
     return {
-      launchpads: { kicker: 'West Island · Token Launchpads', title: 'Volcanic Hatchery', stat: hatch, cta: 'Enter Hatchery →' },
-      rwa: { kicker: 'East Metropolis · RWAs vs. TradFi', title: 'First Cities', stat: city, cta: 'Enter First Cities →' },
+      launchpads: { kicker: 'West Island · Token Launchpads', title: 'Volcanic Hatchery', stat: hatch, cta: 'Enter Hatchery' },
+      rwa: { kicker: 'East Metropolis · RWAs vs. TradFi', title: 'First Cities', stat: city, cta: 'Enter First Cities' },
       outpost: {
         kicker: 'South Outpost',
         title: 'Weekly Field Dispatch',
         stat: dispatch.data ? `${dispatch.data.weekLabel} · X thread · CSV/JSON` : 'X thread · CSV/JSON',
-        cta: 'Open Dispatch →',
+        cta: 'Open Dispatch',
       },
     };
   }, [lab.data, lab.loading, rwa.data, rwa.loading, dispatch.data]);

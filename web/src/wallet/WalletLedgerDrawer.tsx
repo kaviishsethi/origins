@@ -158,10 +158,12 @@ function survivalText(l: WalletLife): string {
 function compareRows(l: WalletLife): Array<[string, string]> {
   const best = l.bestTrade;
   const worst = l.worstTrade;
+  // The ledger's own living rule (no stablecoins, spam dust or fossils), so Compare's count matches "N living".
+  const living = buildLedger(l).filter((r) => r.status === 'living').length;
   return [
     ['Wallet age', `${l.daysAlive.toLocaleString('en-US')} days · since ${fmtDateStr(l.hatchDate)}`],
     ['Survival vs Solana 30d launch avg', survivalText(l)],
-    ['Holdings today', `${fmtCompactUsd(l.aliveToday.totalValueUsd)} · ${l.aliveToday.holdingsCount.toLocaleString('en-US')} ${l.aliveToday.holdingsCount === 1 ? 'token' : 'tokens'}`],
+    ['Holdings today', `${fmtCompactUsd(l.aliveToday.totalValueUsd)} · ${living.toLocaleString('en-US')} ${living === 1 ? 'token' : 'tokens'}`],
     ['Fossils collected', l.graveyard.totalBuried.toLocaleString('en-US')],
     ['Best trade', best ? `${ticker(best.symbol)} ${formatBestTradeBig(best)}` : 'None yet'],
     ['Worst trade', isCrater(worst) ? `${ticker(worst.symbol)} ${formatWorstTradeBig(worst)}` : 'Not a single crater'],
@@ -258,9 +260,10 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
     };
   }, [open, onClose]);
 
-  // The sample list loads once, on first open: it names a sample wallet and feeds Compare.
+  // The sample list loads once, as the walk mounts (before any open): it names a sample wallet in the
+  // title from the drawer's very first frame, and feeds Compare.
   useEffect(() => {
-    if (!open || samples !== null) return;
+    if (samples !== null) return;
     let cancelled = false;
     fetch('/api/samples', { headers: { accept: 'application/json' } })
       .then((r) => {
@@ -278,7 +281,7 @@ export function WalletLedgerDrawer({ life, open, onClose, onWalk }: WalletLedger
     return () => {
       cancelled = true;
     };
-  }, [open, samples, life.address]);
+  }, [samples, life.address]);
 
   // A picked sample's life is fetched once Compare is open, and kept for the drawer's lifetime.
   useEffect(() => {

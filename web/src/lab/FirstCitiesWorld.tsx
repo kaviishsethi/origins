@@ -19,7 +19,7 @@ import { ATMOSPHERE_DEFS, createRng, filmFinish } from '../world/atmosphere.ts';
 import { FIRST_CITIES_PALETTE } from '../world/palettes.ts';
 import { fmtCompactUsd } from '../world/terrain.ts';
 import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { ICONS, LabIcon, SkyIcon } from './LabIcon.tsx';
+import { ArrowLeftIcon, ArrowRightIcon, ICONS, LabIcon, SkyIcon } from './LabIcon.tsx';
 import { fmtCount, fmtShare, rwaHeadline } from './labData.ts';
 import { ClockPane, MintPane, PlazaPane, SCALE_NAME, VaultPane } from './RwaBiome.tsx';
 import { embedSnippet, saveLabel, useCopy, useSave } from './share.ts';
@@ -117,11 +117,13 @@ export function FirstCitiesWorld({
 
       <header className="lab-world-head">
         <div className="lab-world-nav">
-          <button type="button" className="origins-pill origins-pill-sm lab-back" onClick={onMap}>
-            ← World Map
+          <button type="button" className="origins-pill origins-pill-sm lab-back lab-arrowed" onClick={onMap}>
+            <ArrowLeftIcon />
+            World Map
           </button>
-          <button type="button" className="origins-pill origins-pill-sm" onClick={onHatchery}>
-            Hatchery →
+          <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onHatchery}>
+            Hatchery
+            <ArrowRightIcon />
           </button>
         </div>
         <p className="lab-eyebrow">RWAs vs. TradFi · 24/7 onchain</p>
@@ -134,10 +136,10 @@ export function FirstCitiesWorld({
         {split && (
           <div className="lab-steppers">
             <button type="button" className="origins-icon-btn" aria-label="Previous district" disabled={index === 0} onClick={() => go(index - 1)}>
-              ←
+              <ArrowLeftIcon />
             </button>
             <button type="button" className="origins-icon-btn" aria-label="Next district" disabled={index === DISTRICTS.length - 1} onClick={() => go(index + 1)}>
-              →
+              <ArrowRightIcon />
             </button>
           </div>
         )}
@@ -171,10 +173,10 @@ export function FirstCitiesWorld({
                 </div>
                 <div className="lab-insp-steps">
                   <button type="button" className="origins-icon-btn" aria-label="Previous district" disabled={index === 0} onClick={() => go(index - 1)}>
-                    ‹
+                    <ArrowLeftIcon />
                   </button>
                   <button type="button" className="origins-icon-btn" aria-label="Next district" disabled={index === DISTRICTS.length - 1} onClick={() => go(index + 1)}>
-                    ›
+                    <ArrowRightIcon />
                   </button>
                 </div>
               </div>
@@ -244,7 +246,8 @@ function CityActions({ data, onHatchery, onDispatch }: { data: RwaBiomeData; onH
         CSV
       </a>
       <button type="button" className="origins-pill origins-pill-sm lab-action" onClick={onHatchery}>
-        Hatchery →
+        Hatchery
+        <ArrowRightIcon />
       </button>
       <span className="lab-credit">
         <Attribution variant="footer" />

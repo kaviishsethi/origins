@@ -38,3 +38,18 @@ export function SkyIcon({ day, x, y }: { day: boolean; x?: number; y?: number })
     </svg>
   );
 }
+
+/**
+ * Drawn arrows for nav pills, CTAs and steppers. The Unicode arrows (U+2190, U+2192) and guillemets are not in Outfit, so typing them
+ * fell back to a system font with its own weight and baseline; these inherit `currentColor` and sit on the text's centre line.
+ */
+function Arrow({ d }: { d: string }) {
+  return (
+    <svg className="lab-arrow" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+
+export const ArrowLeftIcon = () => <Arrow d="M13 8H3M7.5 3.5 3 8l4.5 4.5" />;
+export const ArrowRightIcon = () => <Arrow d="M3 8h10M8.5 3.5 13 8l-4.5 4.5" />;

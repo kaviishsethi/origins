@@ -165,6 +165,9 @@ textarea {
   color: var(--paper);
 }
 .origins-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -3019,31 +3022,32 @@ textarea {
     font-size: 12px;
   }
 
+  /* Capped to the frame's left ~38%, so every stop's gecko (Second impact stands at 0.56) has room. */
   .story-card {
     top: 60px;
     left: 16px;
-    width: min(340px, 36vw);
-    max-width: min(340px, 36vw);
+    width: min(300px, 38vw);
+    max-width: min(300px, 38vw);
     max-height: calc(100dvh - 130px);
     overflow: hidden;
-    padding: 12px 16px 14px;
-    border-radius: 18px;
+    padding: 10px 14px 12px;
+    border-radius: 16px;
   }
   .story-card-kicker {
     font-size: 11px;
   }
   .story-card-big {
-    margin-top: 6px;
-    font-size: clamp(1.6rem, 6vh, 2.4rem);
+    margin-top: 5px;
+    font-size: clamp(1.5rem, 5.6vh, 2.2rem);
   }
   .story-card-label {
-    margin-top: 4px;
-    font-size: 14px;
+    margin-top: 3px;
+    font-size: 13px;
   }
   .story-card-body {
-    margin-top: 6px;
-    font-size: 13.5px;
-    line-height: 1.4;
+    margin-top: 5px;
+    font-size: 12.5px;
+    line-height: 1.38;
   }
   .story-card-cta {
     margin-top: 10px;
@@ -3056,5 +3060,128 @@ textarea {
     left: 16px;
     bottom: 12px;
     padding: 4px;
+  }
+}
+
+/* Inline SVG arrows (ShortcutOverlay ArrowIcon): Outfit has no arrow glyphs, so UI arrows are drawn,
+   never a system-font fallback. They sit on the text's x-height and take its colour. */
+.origins-arrow {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.12em;
+}
+.origins-btn .origins-arrow {
+  margin-left: 6px;
+}
+
+/* Field Guide controls (ShortcutOverlay): one frosted card, centred, above every drawer. */
+.shortcut-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 5, 32, 0.5);
+  animation: shortcut-fade 0.18s ease-out;
+}
+.shortcut-panel {
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px 24px 26px;
+  border-radius: 22px;
+  color: var(--paper);
+  font-family: var(--font);
+  background: rgba(21, 18, 42, 0.94);
+  border: 1px solid var(--glass-brd);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 24px 60px rgba(10, 5, 32, 0.4);
+  outline: none;
+}
+.shortcut-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.shortcut-head h2 {
+  margin: 0;
+  font: 800 26px/1.1 var(--font);
+  letter-spacing: -0.01em;
+}
+.shortcut-groups {
+  display: grid;
+  gap: 18px;
+}
+.shortcut-group h3 {
+  margin: 0 0 8px;
+  font: 600 12px/1.2 var(--font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.shortcut-group dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(132px, auto) 1fr;
+  align-items: center;
+  gap: 14px;
+}
+.shortcut-row dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shortcut-row dd {
+  margin: 0;
+  font: 500 15px/1.3 var(--font);
+  color: rgba(242, 240, 250, 0.92);
+}
+.shortcut-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  font: 600 13px/1 var(--font);
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--glass-brd);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+.shortcut-key .origins-arrow {
+  vertical-align: 0;
+}
+.shortcut-or {
+  font: 500 12px/1 var(--font);
+  color: var(--mute);
+}
+@keyframes shortcut-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shortcut-scrim {
+    animation: none;
+  }
+}
+@media (max-width: 480px) {
+  .shortcut-panel {
+    padding: 20px 18px 22px;
+  }
+  .shortcut-row {
+    grid-template-columns: minmax(112px, auto) 1fr;
+    gap: 10px;
   }
 }

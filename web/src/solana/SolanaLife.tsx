@@ -27,6 +27,7 @@ import { useViewport } from '../hooks/useViewport.ts';
 import { FieldNotesDrawer } from './FieldNotesDrawer.tsx';
 import { ShowRulesPanel } from './ShowRulesPanel.tsx';
 import { IntroSequence } from './IntroSequence.tsx';
+import { ArrowIcon, ShortcutOverlay, isTypingTarget } from './ShortcutOverlay.tsx';
 import {
   DAY_MS,
   FOCUS_FRAC,
@@ -330,13 +331,15 @@ interface Shot {
  * Each impact gets its own shot, so two back-to-back impacts never repeat a frame: the first a
  * 260-day low angle; the second (the FTX collapse) an intimate 165-day close-up (145 on a phone) with a
  * larger foreground gecko stood further left and a horizon 40px deeper, so the crimson sky fills the
- * frame; a third a wide 360-day catastrophic panorama.
+ * frame; a third a wide 360-day catastrophic panorama. A short landscape phone (844×390) stands that
+ * close-up gecko right of centre instead, clear of the story card that fills the frame's left third.
  */
-function impactShot(n: number, desktop: boolean): Shot {
+const SHORT_LANDSCAPE_SECOND_IMPACT_FRAC = 0.56;
+function impactShot(n: number, desktop: boolean, shortLandscape = false): Shot {
   const k = n % 3;
   const low = desktop ? IMPACT_HORIZON.desktop : IMPACT_HORIZON.portrait;
   const frac = desktop ? undefined : IMPACT_FRAC_PORTRAIT;
-  if (k === 1) return { spanDays: desktop ? 165 : 145, horizon: low + 40, focusFrac: desktop ? 0.34 : frac, geckoBoost: 1.18 };
+  if (k === 1) return { spanDays: desktop ? 165 : 145, horizon: low + 40, focusFrac: desktop ? (shortLandscape ? SHORT_LANDSCAPE_SECOND_IMPACT_FRAC : 0.34) : frac, geckoBoost: 1.18 };
   return { spanDays: spanFor(k === 0 ? SET_PIECE_SPAN.impact : 360, desktop), horizon: low, focusFrac: frac, geckoBoost: 1 };
 }
 /**
@@ -395,7 +398,7 @@ function buildMilestones(
   eras: DetectedEra[],
   keyMoments: KeyMoment[],
   cast: WorldCreaturePlacement[],
-  o: { desktop: boolean; tablet: boolean; windowDays: number; priceAt: (ts: number) => number; genesisTs: number; latestTs: number },
+  o: { desktop: boolean; tablet: boolean; shortLandscape: boolean; windowDays: number; priceAt: (ts: number) => number; genesisTs: number; latestTs: number },
 ): Milestone[] {
   const span = (days: number) => spanFor(days, o.desktop);
   const out: Milestone[] = [];
@@ -477,7 +480,7 @@ function buildMilestones(
         const nth = ORDINAL[impacts] ?? `Impact ${impacts + 1}`;
         out.push({
           ...base,
-          ...impactShot(impacts, o.desktop),
+          ...impactShot(impacts, o.desktop, o.shortLandscape),
           setPiece: 'impact',
           name: `${nth} impact`,
           big: Number.isFinite(drop) ? `−${drop.toFixed(1)}%` : '—',
@@ -859,14 +862,38 @@ interface Inspecting {
   y: number;
 }
 
+const STOP_PARAM = 'stop';
+/** The 0-based stop a `?stop=1..11` link names, else null (the film opens at its intro). */
+function readStopParam(): number | null {
+  const raw = new URLSearchParams(window.location.search).get(STOP_PARAM);
+  if (raw === null || !/^\d{1,2}$/.test(raw)) return null;
+  const n = Number(raw);
+  return n >= 1 && n <= 11 ? n - 1 : null;
+}
+/** Writes the current stop into the URL in place, keeping every other query param and the hash. */
+function syncStopParam(index: number): void {
+  const url = new URL(window.location.href);
+  if (index <= 0) url.searchParams.delete(STOP_PARAM);
+  else url.searchParams.set(STOP_PARAM, String(index + 1));
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(window.history.state, '', next);
+  }
+}
+
 export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeProps) {
   const onSwitchWallet = useCallback(() => onNavigate('wallet'), [onNavigate]);
   const onLab = useCallback(() => onNavigate('lab'), [onNavigate]);
   const { desktop, reducedMotion } = useViewport();
   const { vw, vh } = useWindowSize();
   const tablet = !desktop && vw >= TABLET_MIN_W;
+  /** A short landscape phone (e.g. 844×390): the desktop layout in a third of its height. */
+  const shortLandscape = desktop && vh <= 480 && vw > vh;
 
-  const [showIntro, setShowIntro] = useState(!skipIntro);
+  // A shared `/?stop=N` link opens straight on that chapter, past the intro film.
+  const [deepStop] = useState(readStopParam);
+  const [showIntro, setShowIntro] = useState(!skipIntro && deepStop === null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [rulesOn, setRulesOn] = useState(false);
   const [fieldNotesOpen, setFieldNotesOpen] = useState(false);
   const [thresholds, setThresholds] = useState<EraThresholds>({ ...ERA_THRESHOLDS });
@@ -900,14 +927,14 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   // the same landing the scene draws, so the census never stands a creature in the crater.
   const impactZone = useCallback(
     (n: number): [number, number] => {
-      const shot = impactShot(n, desktop);
+      const shot = impactShot(n, desktop, shortLandscape);
       const gs = (desktop || tablet ? 1.3 : 1.75) * clamp(Math.sqrt(150 / shot.spanDays), 1, 1.3) * shot.geckoBoost;
       const lead = impactLeadPx({ desktop, boxW: vw, boxH: vh, focusFrac: shot.focusFrac, geckoScale: gs, reducedMotion });
       const sc = desktop ? 1 : 1.3;
       const clear = (CRATER_HALF_PX + 70) * sc;
       return [Math.min(0, impactLeadDays(lead - clear, shot.spanDays, desktop)), impactLeadDays(lead + clear, shot.spanDays, desktop)];
     },
-    [desktop, tablet, vw, vh, reducedMotion],
+    [desktop, tablet, shortLandscape, vw, vh, reducedMotion],
   );
   const cast = useMemo(
     () => buildCast(world, eras, keyMoments, latestTs, desktop, impactZone),
@@ -921,19 +948,20 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       buildMilestones(world, eras, keyMoments, cast, {
         desktop,
         tablet,
+        shortLandscape,
         windowDays: thresholds.asteroidWindowDays,
         priceAt,
         genesisTs,
         latestTs,
       }),
-    [world, eras, keyMoments, cast, desktop, tablet, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
+    [world, eras, keyMoments, cast, desktop, tablet, shortLandscape, thresholds.asteroidWindowDays, priceAt, genesisTs, latestTs],
   );
   const milestones = useMemo(
     () => (tablet ? withTabletHorizons(baseMilestones, world, priceAt, vw, vh, firstDailyTs) : baseMilestones),
     [tablet, baseMilestones, world, priceAt, vw, vh, firstDailyTs],
   );
   const count = milestones.length;
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(deepStop ?? 0);
   const index = clamp(active, 0, count - 1);
   const stop = milestones[index];
 
@@ -980,6 +1008,8 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
 
   const indexRef = useRef(index);
   indexRef.current = index;
+  /** The M shortcut calls the latest toggle (it re-binds the chapter bed to the live era). */
+  const toggleSoundRef = useRef<() => void>(() => {});
 
   // ---- navigation: scroll snap (desktop), keys, stepper, taps (portrait) -----------------------
   const trackRef = useRef<HTMLDivElement>(null);
@@ -992,6 +1022,16 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     },
     [count],
   );
+  // A deep link lands on its stop once the scroll track exists (desktop snaps by scrollTop).
+  useEffect(() => {
+    if (deepStop !== null) goTo(deepStop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The address bar follows the walk: `/?stop=5` on stop 5, a clean `/` on stop 1.
+  useEffect(() => {
+    if (showIntro) return;
+    syncStopParam(index);
+  }, [index, showIntro]);
 
   // ---- Play film: the walk steps itself 01 → 11 with documentary pacing; any manual step pauses ----
   const [playing, setPlaying] = useState(false);
@@ -1022,8 +1062,8 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   }, [playing, index, count, dwellMs, goTo]);
   // Opening a drawer, the rules or a creature card hands control back to the viewer.
   useEffect(() => {
-    if (fieldNotesOpen || rulesOn || inspecting || showIntro) setPlaying(false);
-  }, [fieldNotesOpen, rulesOn, inspecting, showIntro]);
+    if (fieldNotesOpen || rulesOn || inspecting || showIntro || shortcutsOpen) setPlaying(false);
+  }, [fieldNotesOpen, rulesOn, inspecting, showIntro, shortcutsOpen]);
   const onScroll = () => {
     const el = trackRef.current;
     if (!el || el.clientHeight === 0) return;
@@ -1031,15 +1071,28 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   };
 
   useWheelStep(trackRef, (dir) => userGo(indexRef.current + dir), desktop && !showIntro);
-  const dialogOpen = fieldNotesOpen;
+  const dialogOpen = fieldNotesOpen || shortcutsOpen;
   useEffect(() => {
     if (showIntro || dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (isTypingTarget(t)) return;
       if (e.key === 'Escape') {
         setInspecting(null);
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      const letter = e.key.toLowerCase();
+      if (letter === 'f' || letter === 'r' || letter === 'm') {
+        e.preventDefault();
+        if (letter === 'f') setFieldNotesOpen(true);
+        else if (letter === 'r') setRulesOn((on) => !on);
+        else toggleSoundRef.current();
         return;
       }
       if (e.key === ' ') {
@@ -1163,6 +1216,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
     sound.toggleMute();
     if (era) sound.setChapter(era.id);
   };
+  toggleSoundRef.current = toggleSound;
 
   const day = dayNumber(cam.focusTs, genesisTs);
   // Holding on a stop, the HUD shows that stop's own price (one ATH everywhere: $293.31, not the close).
@@ -1174,6 +1228,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   const inspected = inspecting ? creatureById.get(coinIdOf(inspecting.c.id)) : undefined;
   const names = milestones.map((m) => m.name);
 
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const overlaysUi = (
     <>
       {inspecting && (
@@ -1191,6 +1246,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
         onChange={setThresholds}
         onReset={() => setThresholds({ ...ERA_THRESHOLDS })}
       />
+      <ShortcutOverlay open={shortcutsOpen} onClose={closeShortcuts} />
     </>
   );
 
@@ -1232,7 +1288,13 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
               m={card}
               index={cardIndex}
               count={count}
-              hint={cardIndex === 0 ? 'Scroll or press → to walk through time' : null}
+              hint={
+                cardIndex === 0 ? (
+                  <>
+                    Scroll or press <ArrowIcon /> to walk through time
+                  </>
+                ) : null
+              }
               onWallet={onSwitchWallet}
             />
             <StoryStepper index={index} count={count} label={stop.name} names={names} onGo={userGo} />
@@ -1437,7 +1499,7 @@ function StoryCard({
   m: Milestone;
   index: number;
   count: number;
-  hint: string | null;
+  hint: ReactNode;
   onWallet: () => void;
   cardRef: (el: HTMLElement | null) => void;
 }) {
@@ -1449,7 +1511,7 @@ function StoryCard({
       <p className="story-card-body">{m.body}</p>
       {m.today && (
         <button type="button" className="origins-btn origins-btn-primary story-card-cta" onClick={onWallet}>
-          Walk your wallet →
+          Walk your wallet <ArrowIcon />
         </button>
       )}
       {hint && <p className="story-card-hint">{hint}</p>}
@@ -1631,7 +1693,7 @@ function MobileHud(p: {
         <p className="origins-mobile-body">{m.body}</p>
         {m.today && (
           <button type="button" className="origins-btn origins-btn-primary story-card-cta" onClick={p.onSwitchWallet}>
-            Walk your wallet →
+            Walk your wallet <ArrowIcon />
           </button>
         )}
         {p.index === 0 && <p className="story-card-hint">Tap the right edge to walk through time</p>}
