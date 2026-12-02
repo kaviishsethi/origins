@@ -346,7 +346,7 @@ function impactShot(n: number, desktop: boolean): Shot {
  * copy; if the stop also plants the ATH flag, the gecko stays nearer centre so the flag keeps in frame.
  * A tablet keeps the default framing (its horizon already clears the copy).
  */
-const GIANTS_SHOT = { desktopFrac: 0.5, phoneFrac: 0.59, phoneFlagFrac: 0.5, phoneBoost: 0.9, phoneHorizon: 90 } as const;
+const GIANTS_SHOT = { desktopFrac: 0.5, phoneFrac: 0.59, phoneFlagFrac: 0.5, phoneAthFrac: 0.4, phoneBoost: 0.9, phoneHorizon: 90 } as const;
 /** Phone framing: ~13% tighter, except the hatch close-up, which is already as tight as it goes. */
 const spanFor = (days: number, desktop: boolean) => (desktop || days <= SET_PIECE_SPAN.hatch ? days : Math.round(days * 0.87));
 
@@ -518,6 +518,11 @@ function buildMilestones(
     giants.geckoBoost = GIANTS_SHOT.phoneBoost;
     giants.horizon = Math.max(giants.horizon, GIANTS_SHOT.phoneHorizon);
   }
+  // A phone's ATH summit stands the gecko left of centre so the planted flag (pole + cloth) lands
+  // whole in frame and clear of the price ruler's tags.
+  if (!o.desktop && !o.tablet) {
+    for (const m of out) if (m.setPiece === 'summit' && m !== giants) m.focusFrac = GIANTS_SHOT.phoneAthFrac;
+  }
   // Never the same shot twice in a row: a plain stop framed like its neighbour is pushed wider or tighter.
   for (let i = 1; i < out.length; i++) {
     const a = out[i - 1];
@@ -677,6 +682,8 @@ const TABLET_HORIZON_MAX = 300;
 /** The rigged gecko's crest and side reach in rig units (WorldScene GECKO_BOUNDS: worst of both facings). */
 const GECKO_CREST = 122;
 const GECKO_REACH = 118;
+/** The rigged gecko's full width, tail tip → snout (WorldScene GECKO_BOUNDS: 118 + 88). */
+const GECKO_WIDTH = 206;
 
 function useWindowSize(): { vw: number; vh: number } {
   const read = () => ({ vw: window.innerWidth, vh: window.innerHeight });
@@ -724,7 +731,7 @@ function withTabletHorizons(milestones: Milestone[], world: WorldData, priceAt: 
 /** The hero giant is the biggest living token born in the Age of giants, or this long before it. */
 const HERO_GIANT_LOOKBACK_DAYS = 180;
 /** The sauropod's on-screen scale (scene px per art unit, before the portrait ×1.3) and its target x. */
-const HERO_GIANT = { maxScale: 1.05, minScale: 0.5, targetFrac: 0.8 } as const;
+const HERO_GIANT = { maxScale: 1.05, minScale: 0.5, targetFrac: 0.8, phoneWidthOverGecko: 1.05, phoneMaxScale: 1.4 } as const;
 
 /** The visible scene-px frame for a window (`xMidYMax slice`, less the living push-in's crop). */
 function visibleFrame(desktop: boolean, vw: number, vh: number, reducedMotion: boolean) {
@@ -804,8 +811,13 @@ function withHeroGiant(
     x = centre + ((extL - extR) / 2) * s;
   } else {
     const lo = frame.l + 14 * sc;
-    const hi = gx - reach - gap;
-    s = clamp((hi - lo) / artW, HERO_GIANT.minScale, 1);
+    // The gecko is drawn over the ground cast, so on a phone the giant may stand on under its lifted
+    // tail (nose and chest tucked behind the tail tip, never past its feet) until it is a true giant:
+    // at least 1.05× the gecko's own width, whole inside the frame's left edge.
+    const geckoW = GECKO_WIDTH * geckoScaleFor(heldSpan, phone) * (stop.geckoBoost ?? 1);
+    const clearHi = gx - reach - gap;
+    const hi = phone ? Math.min(gx - 0.25 * reach, Math.max(clearHi, lo + HERO_GIANT.phoneWidthOverGecko * geckoW)) : clearHi;
+    s = clamp((hi - lo) / artW, HERO_GIANT.minScale, phone ? HERO_GIANT.phoneMaxScale : 1);
     // Its back stays below the hero copy (the cast's obstacle band: the top 46%, or the tablet's 52%).
     const { lo: pLo, hi: pHi } = computeLogBounds(world.daily);
     const groundY = priceToY(o.priceAt(tsAtX(hi - (artW * s) / 2)), pLo, pHi, SAFE.portrait.yTop + stop.horizon, SAFE.portrait.yBot + stop.horizon);
@@ -826,6 +838,7 @@ function withHeroGiant(
     dy: 0,
     depthPlane: 'ground',
     flipX,
+    hero: true,
     ...tokenFields(token, eras),
   };
   const screenX = (c: WorldCreaturePlacement) => gx + ((c.ts - stop.ts) / DAY_MS) * pxPerDay * (c.depthPlane === 'mid' || c.depthPlane === 'far' ? PARALLAX.mid : 1);
@@ -1331,7 +1344,7 @@ const DOT = ' ·\u00A0';
 
 /**
  * The stop kicker as two deliberate lines at every width: the chapter ("05 / 11 · Age of giants") and
- * its market and date ("2021 Cycle peak ($259) · 7 Nov 2021"). Line 2's groups are unbreakable flex
+ * its market and date ("2021 Cycle peak ($259) · 7 Nov 2021"). Both lines' groups are unbreakable flex
  * items, each dot bound to the end of the group before it, so a narrow wrap never opens with "·".
  * The year is dropped when the market name says it.
  */
@@ -1342,7 +1355,10 @@ function stopKicker(m: Milestone, index: number, count: number): ReactNode {
   const sub = redundant ? [market] : [market, m.when];
   return (
     <>
-      <span className="kicker-top">{`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}${DOT}${nb(m.era.earthEra)}`}</span>
+      <span className="kicker-top">
+        <span>{`${pad2(index + 1)}\u00A0/\u00A0${pad2(count)}\u00A0·`}</span>
+        <span>{nb(m.era.earthEra)}</span>
+      </span>
       <span className="kicker-sub">
         {sub.map((g, i) => (
           <span key={i}>{i < sub.length - 1 ? `${nb(g)}\u00A0·` : nb(g)}</span>

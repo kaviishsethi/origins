@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   assembleLab,
+  buildCohortWaves,
   buildDexReport,
+  buildGraduationBridge,
   CSV_HEADER,
   csvField,
   DEXES,
@@ -24,11 +26,12 @@ import {
   recordWeeklySnapshot,
   toMeasuredPool,
   upsertWeeklyHistory,
+  withUsage,
 } from '../src/extinction.ts';
 import type { MeasuredPool, RawLabPool } from '../src/extinction.ts';
 import { ATTRIBUTION, buildFieldDispatch, buildSectorPulse } from '../src/dispatch.ts';
 import { CHAPTERS, ERA_THRESHOLDS } from '../../shared/eras.ts';
-import type { DetectedEra, DexId, ExtinctionHistoryPoint, ExtinctionLabData, WorldData } from '../../shared/types.ts';
+import type { DetectedEra, DexId, DexUsage24h, ExtinctionHistoryPoint, ExtinctionLabData, WorldData } from '../../shared/types.ts';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z'); // a Wednesday
 
@@ -198,6 +201,91 @@ test('CSV export is RFC 4180: header, CRLF rows, quoting and escaping', () => {
   assert.equal(csvField('two\nlines'), '"two\nlines"');
   const weird = { ...lab, dexes: [{ ...lab.dexes[0], name: 'Pump, "fun"' }] };
   assert.match(formatSurvivalCsv(weird).split('\r\n')[1], /^pump-fun,"Pump, ""fun""",2026/);
+});
+
+test('cohort waves: 14d and 60d use the alive-today rule, the core 30d wave reuses the n = 60 cohort', () => {
+  const zombie = { reserve: 50_000, vol24h: 99 }; // locked liquidity, no trading: dead
+  const recent = [
+    ...Array.from({ length: 10 }, () => pool([], ALIVE)),
+    ...Array.from({ length: 5 }, () => pool([], zombie)),
+    ...Array.from({ length: 25 }, () => pool([], DEAD)),
+  ];
+  const lab = labFixture();
+  const waves = buildCohortWaves(lab.dexes, { 'recent-14d': { 'pump-fun': [...recent, recent[0]] } }, NOW);
+  assert.deepEqual(waves.map((w) => w.id), ['recent-14d', 'core-30d']); // the empty 60d wave is left out
+  const [r, core] = waves;
+  assert.equal(r.label, '14–21 days old');
+  assert.equal(r.launchedFrom, '2026-11-11');
+  assert.equal(r.launchedTo, '2026-11-18');
+  assert.deepEqual(r.dexes, [
+    // 40 unique pools (the duplicate counts once); 10 alive → 25% ± 1.96·√(.25·.75/40) = 13.4 pts.
+    { dexId: 'pump-fun', dexName: 'Pump.fun', sampleSize: 40, aliveToday: 10, aliveTodayPct: 25, marginPct: 13.4, medianVolume24hUsd: 0 },
+  ]);
+  assert.equal(core.launchedFrom, lab.cohortLaunchedFrom);
+  const orca = core.dexes.find((d) => d.dexId === 'orca')!;
+  const orcaReport = lab.dexes.find((d) => d.dexId === 'orca')!;
+  assert.deepEqual(orca, {
+    dexId: 'orca',
+    dexName: 'Orca',
+    sampleSize: 60,
+    aliveToday: 18,
+    aliveTodayPct: orcaReport.todayRatePct,
+    marginPct: marginOfErrorPct(0.3, 60),
+    medianVolume24hUsd: orcaReport.medianVolume24hUsd,
+  });
+  // The lab always carries the core wave; with no extra waves the method and CSV are unchanged.
+  assert.deepEqual(lab.cohortWaves?.map((w) => w.id), ['core-30d']);
+  assert.doesNotMatch(lab.method, /comparison waves/);
+  assert.equal(buildCohortWaves([], {}, NOW).length, 0);
+});
+
+test('CSV appends one alive-today row per DEX for the 14d and 60d waves', () => {
+  const base = labFixture();
+  const veteran = [pool([], ALIVE), pool([], DEAD)];
+  const lab = assembleLab(base.dexes, NOW, [], { 'veteran-60d': { orca: veteran } });
+  assert.match(lab.method, /comparison waves/);
+  const rows = formatSurvivalCsv(lab).trimEnd().split('\r\n');
+  assert.equal(rows.length, 1 + 5 * 4 + 1);
+  assert.equal(rows[21], 'orca,Orca,2026-09-18,2026-10-03,2,Today (60d wave),1,1,50,69.3,,1000,2026-12-02T12:00:00.000Z,,,,');
+});
+
+function usage(volume: number, swaps: number, traders: number): DexUsage24h {
+  return { sampledTopPools: 20, uniqueTraders24h: traders, swaps24h: swaps, buys24h: swaps / 2, sells24h: swaps / 2, buySharePct: 50, volume24hUsd: volume, tvlUsd: 0 };
+}
+
+test('graduation bridge: exact ratios of PumpSwap over Pump.fun and a summary of only those numbers', () => {
+  const lab = withUsage(labFixture(), {
+    'pump-fun': usage(1_000_000, 50_000, 4_000),
+    pumpswap: usage(39_400_000, 905_000, 15_000),
+  });
+  const b = lab.graduationBridge!;
+  assert.deepEqual(
+    { ...b, summary: undefined },
+    {
+      fromDexId: 'pump-fun',
+      toDexId: 'pumpswap',
+      fromDay30Pct: 3.3,
+      toDay30Pct: 20,
+      fromAliveTodayPct: 1.7,
+      toAliveTodayPct: 15,
+      volumeMultiple: 39, // 39.4 → whole above 10×
+      swapsMultiple: 18, // 18.1
+      tradersMultiple: 3.8, // 3.75 → one decimal below 10×
+      summary: undefined,
+    },
+  );
+  assert.equal(
+    b.summary,
+    'Pump.fun launches: 3% still trading at day 30, 2% alive today. PumpSwap launches: 20% and 15%. ' +
+      "PumpSwap's top pools carry 39× the 24 h volume, 18× the swaps and 3.8× the traders of Pump.fun's.",
+  );
+  // No usage: multiples are null and the summary states survival only.
+  const bare = buildGraduationBridge(labFixture().dexes)!;
+  assert.equal(bare.volumeMultiple, null);
+  assert.equal(bare.summary, 'Pump.fun launches: 3% still trading at day 30, 2% alive today. PumpSwap launches: 20% and 15%.');
+  // A zero side never divides; an unsampled side drops the bridge.
+  assert.equal(buildGraduationBridge(withUsage(labFixture(), { 'pump-fun': usage(0, 0, 0), pumpswap: usage(5, 5, 5) }).dexes)!.swapsMultiple, null);
+  assert.equal(buildGraduationBridge(labFixture().dexes.filter((d) => d.dexId !== 'pumpswap')), undefined);
 });
 
 test('weekly history: keyed by UTC Monday, updated in place, capped at 52 weeks', () => {

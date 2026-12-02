@@ -6,7 +6,7 @@
 // margins, the live 24 h usage strip and the real pools.
 
 import { useMemo, useState } from 'react';
-import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData } from '../../../shared/types.ts';
+import type { CohortDecayWave, DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, GraduationBridge } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
 import { Attribution } from '../components/Attribution.tsx';
@@ -71,6 +71,7 @@ export function HatcheryWorld({
   const [index, setIndex] = useState(0);
   const [lens, setLens] = useState<Lens>('survival');
   const [compare, setCompare] = useState(false);
+  const [tab, setTab] = useState<InspectorTab>('survival');
   useWorldKeys(keysEnabled && !compare && ranked.length > 0, ranked.length, index, setIndex, onMap);
 
   const d = ranked[index] ?? null;
@@ -118,7 +119,23 @@ export function HatcheryWorld({
           <>
             {split && <p className="lab-world-finding">{finding}</p>}
             {split && <HabitatDock ranked={ranked} index={index} onPick={setIndex} lens={lens} />}
-            {d && <HabitatInspector key={d.dexId} d={d} rank={index + 1} count={ranked.length} lab={data} onStep={(dir) => setIndex(Math.max(0, Math.min(ranked.length - 1, index + dir)))} />}
+            {d && (
+              <HabitatInspector
+                key={d.dexId}
+                d={d}
+                rank={index + 1}
+                count={ranked.length}
+                lab={data}
+                ranked={ranked}
+                tab={tab}
+                onTab={setTab}
+                onStep={(dir) => setIndex(Math.max(0, Math.min(ranked.length - 1, index + dir)))}
+                onJump={(id) => {
+                  const i = ranked.findIndex((r) => r.dexId === id);
+                  if (i >= 0) setIndex(i);
+                }}
+              />
+            )}
             <HatcheryActions lab={data} onFirstCities={onFirstCities} onCompare={() => setCompare(true)} onDispatch={onDispatch} />
           </>
         )}
@@ -579,8 +596,31 @@ function HatcheryActions({ lab, onFirstCities, onCompare, onDispatch }: { lab: E
 const CHECKPOINTS = ['Day 1', 'Day 7', 'Day 30', 'Today'] as const;
 type CheckpointLabel = (typeof CHECKPOINTS)[number];
 
-function HabitatInspector({ d, rank, count, lab, onStep }: { d: DexSurvivalReport; rank: number; count: number; lab: ExtinctionLabData; onStep: (dir: -1 | 1) => void }) {
-  const [tab, setTab] = useState<'survival' | 'pools'>('survival');
+type InspectorTab = 'survival' | 'pools' | 'waves';
+
+function HabitatInspector({
+  d,
+  rank,
+  count,
+  lab,
+  ranked,
+  tab: requested,
+  onTab: setTab,
+  onStep,
+  onJump,
+}: {
+  d: DexSurvivalReport;
+  rank: number;
+  count: number;
+  lab: ExtinctionLabData;
+  ranked: DexSurvivalReport[];
+  tab: InspectorTab;
+  onTab: (t: InspectorTab) => void;
+  onStep: (dir: -1 | 1) => void;
+  onJump: (id: DexId) => void;
+}) {
+  const hasWaves = Boolean(lab.cohortWaves?.length || lab.graduationBridge);
+  const tab: InspectorTab = requested === 'waves' && !hasWaves ? 'survival' : requested;
   const [cp, setCp] = useState<CheckpointLabel>('Day 30');
   const { copied, failed, copy } = useCopy();
   const c = checkpoint(d, cp);
@@ -613,6 +653,11 @@ function HabitatInspector({ d, rank, count, lab, onStep }: { d: DexSurvivalRepor
         <button type="button" role="tab" aria-selected={tab === 'pools'} className={tab === 'pools' ? 'is-on' : undefined} onClick={() => setTab('pools')}>
           Inspect real pools
         </button>
+        {hasWaves && (
+          <button type="button" role="tab" aria-selected={tab === 'waves'} className={tab === 'waves' ? 'is-on' : undefined} onClick={() => setTab('waves')}>
+            Waves
+          </button>
+        )}
       </div>
 
       {tab === 'survival' ? (
@@ -641,10 +686,15 @@ function HabitatInspector({ d, rank, count, lab, onStep }: { d: DexSurvivalRepor
             Alive means ${Math.round(lab.liquidityThresholdUsd).toLocaleString('en-US')}+ liquidity and ${Math.round(lab.activeVolumeThresholdUsd).toLocaleString('en-US')}+ traded that day. *Traders are pool-level.
           </p>
         </div>
-      ) : (
+      ) : tab === 'pools' ? (
         <div role="tabpanel" aria-label="Real pools">
           <PoolList title="Still alive" tone="alive" pools={d.aliveExamples} note="highest 24h volume first" />
           <PoolList title="Fossils" tone="fossil" pools={d.fossilExamples} note="newest launch first" />
+        </div>
+      ) : (
+        <div role="tabpanel" aria-label="Waves" className="lab-waves">
+          {lab.cohortWaves?.length ? <VintageDecay d={d} waves={lab.cohortWaves} lab={lab} /> : null}
+          {lab.graduationBridge && <BridgeCard b={lab.graduationBridge} active={d.dexId} ranked={ranked} onJump={onJump} />}
         </div>
       )}
 
@@ -656,6 +706,102 @@ function HabitatInspector({ d, rank, count, lab, onStep }: { d: DexSurvivalRepor
         <LabIcon d={ICONS.embed} />
         {copied === `embed-${d.dexId}` ? 'Copied!' : failed === `embed-${d.dexId}` ? 'Copy blocked' : `Copy ${d.name} embed`}
       </button>
+    </section>
+  );
+}
+
+/** Three independent launch waves of the active DEX, each scored today on the alive-today rule. */
+function VintageDecay({ d, waves, lab }: { d: DexSurvivalReport; waves: CohortDecayWave[]; lab: ExtinctionLabData }) {
+  const rows = waves.map((w) => ({ w, p: w.dexes.find((x) => x.dexId === d.dexId) }));
+  const liq = Math.round(lab.liquidityThresholdUsd).toLocaleString('en-US');
+  const vol = Math.round(lab.activeVolumeThresholdUsd).toLocaleString('en-US');
+  return (
+    <section className="lab-vintage" aria-label={`${d.name} launch vintages`}>
+      <h3 className="lab-usage-kicker">Launch vintages · alive today</h3>
+      <ul>
+        {rows.map(({ w, p }) => {
+          const clamp = (n: number) => Math.max(0, Math.min(100, n));
+          return (
+            <li key={w.id}>
+              <span className="lab-vintage-label">
+                <b>{w.ageDaysLabel}</b> {w.label}
+              </span>
+              {p ? (
+                <>
+                  <span className="lab-vintage-track" role="img" aria-label={`${w.label}: ${pct0(p.aliveTodayPct)} alive today, ${margin(p.marginPct)} points`}>
+                    <i className="lab-vintage-fill" style={{ width: `${clamp(p.aliveTodayPct)}%` }} />
+                    <i className="lab-vintage-band" style={{ left: `${clamp(p.aliveTodayPct - p.marginPct)}%`, width: `${clamp(p.aliveTodayPct + p.marginPct) - clamp(p.aliveTodayPct - p.marginPct)}%` }} />
+                  </span>
+                  <span className="lab-vintage-value">
+                    <strong>{pct0(p.aliveTodayPct)}</strong> {margin(p.marginPct)}
+                  </span>
+                  <span className="lab-vintage-meta">
+                    {p.aliveToday} / {p.sampleSize} alive · median {fmtCompactUsd(p.medianVolume24hUsd)} 24h vol
+                  </span>
+                </>
+              ) : (
+                <span className="lab-vintage-meta">No {d.name} launches sampled in this wave.</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="lab-footnote">
+        Three independent launch cohorts measured by the same rule today: ${liq}+ liquidity and ${vol}+ 24h volume.
+      </p>
+    </section>
+  );
+}
+
+const fmtMultiple = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)}×`;
+
+/** Pump.fun's bonding-curve nest next to PumpSwap's graduated reef: survival and live 24 h activity. */
+function BridgeCard({ b, active, ranked, onJump }: { b: GraduationBridge; active: DexId; ranked: DexSurvivalReport[]; onJump: (id: DexId) => void }) {
+  const name = (id: DexId, fallback: string) => ranked.find((r) => r.dexId === id)?.name ?? fallback;
+  const sides = [
+    { id: b.fromDexId, name: name(b.fromDexId, 'Pump.fun'), role: 'Hatchery', d30: b.fromDay30Pct, today: b.fromAliveTodayPct },
+    { id: b.toDexId, name: name(b.toDexId, 'PumpSwap'), role: 'Graduated Reef', d30: b.toDay30Pct, today: b.toAliveTodayPct },
+  ];
+  const chips = [
+    { v: b.volumeMultiple, unit: 'vol' },
+    { v: b.swapsMultiple, unit: 'swaps' },
+    { v: b.tradersMultiple, unit: 'traders*' },
+  ].filter((c): c is { v: number; unit: string } => c.v != null && Number.isFinite(c.v));
+  return (
+    <section className="lab-bridge" aria-label={`${sides[0].name} versus ${sides[1].name}`}>
+      <h3 className="lab-usage-kicker">The graduation bridge</h3>
+      <div className="lab-bridge-cols">
+        {sides.map((s) => (
+          <div key={s.id} className={`lab-bridge-col${s.id === active ? ' is-here' : ''}`} style={{ ['--hab' as string]: HABITAT[s.id].accent }}>
+            <span className="lab-bridge-name">{s.name}</span>
+            <span className="lab-bridge-role">{s.role}</span>
+            <strong>{pct0(s.d30)}</strong>
+            <span className="lab-bridge-stat">alive at day 30</span>
+            <span className="lab-bridge-stat">
+              <b>{pct0(s.today)}</b> alive today
+            </span>
+            {s.id !== active && (
+              <button type="button" className="lab-bridge-jump" onClick={() => onJump(s.id)}>
+                Walk to {s.name} →
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {chips.length > 0 && (
+        <p className="lab-bridge-chips" aria-label={`${sides[1].name} 24h activity relative to ${sides[0].name}`}>
+          <span className="lab-bridge-chips-label">{sides[1].name} 24h vs {sides[0].name}</span>
+          {chips.map((c) => (
+            <span key={c.unit} className="lab-bridge-chip">
+              <b>{fmtMultiple(c.v)}</b> {c.unit}
+            </span>
+          ))}
+        </p>
+      )}
+      <p className="lab-footnote">
+        {b.summary}
+        {b.tradersMultiple != null && ' *Traders are pool-level.'}
+      </p>
     </section>
   );
 }

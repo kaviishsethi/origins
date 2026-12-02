@@ -485,7 +485,7 @@ function ClockTower({ x, y, k, day, ts, onSky, compact }: { x: number; y: number
   };
   const label = day ? 'NYSE open' : 'NYSE closed';
   // Icon and label sit left-aligned behind a fixed 12 px inset; the pill hugs each label's width.
-  const bw = day ? 104 : 116;
+  const bw = day ? 104 : 113;
   return (
     <g>
       <path d={`M${f1(x - tw * 0.38)},${f1(top)} L${f1(x)},${f1(top - 54 * k)} L${f1(x + tw * 0.38)},${f1(top)}Z`} fill="#3a4cb4" />

@@ -2738,3 +2738,180 @@
     margin-left: 0;
   }
 }
+
+/* --- Hatchery inspector: Waves tab (launch vintages + the Pump.fun → PumpSwap bridge) -------- */
+/* Three tabs stay on one row at 390 px: labels never wrap, padding tightens on phones. */
+.lab-tabs button {
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .lab-tabs button {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+}
+.lab-waves {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lab-waves h3 {
+  margin: 0 0 8px;
+}
+.lab-vintage ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lab-vintage li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+.lab-vintage-label {
+  grid-column: 1 / -1;
+  font: 500 12px/1.3 var(--font);
+  color: var(--mute);
+}
+.lab-vintage-label b {
+  margin-right: 4px;
+  color: #fff;
+  font-weight: 800;
+}
+.lab-vintage-track {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.lab-vintage-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 6px;
+  background: var(--hab);
+  box-shadow: 0 0 12px color-mix(in oklab, var(--hab) 55%, transparent);
+}
+.lab-vintage-band {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-inline: 1.5px solid rgba(255, 255, 255, 0.85);
+}
+.lab-vintage-value {
+  font: 500 11px/1 var(--font);
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lab-vintage-value strong {
+  font: 800 15px/1 var(--font);
+  color: #fff;
+}
+.lab-vintage-meta {
+  grid-column: 1 / -1;
+  font: 500 11px/1.3 var(--font);
+  color: rgba(242, 240, 250, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+.lab-bridge {
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-bridge-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.lab-bridge-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(21, 18, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-bridge-col.is-here {
+  border-color: var(--hab);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--hab) 35%, transparent);
+}
+.lab-bridge-name {
+  font: 800 14px/1.2 var(--font);
+  color: var(--hab);
+}
+.lab-bridge-role {
+  font: 700 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.lab-bridge-col strong {
+  margin-top: 6px;
+  font: 800 28px/1 var(--font);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.lab-bridge-stat {
+  font: 500 11px/1.3 var(--font);
+  color: rgba(242, 240, 250, 0.78);
+}
+.lab-bridge-stat b {
+  color: #ffd27a;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.lab-bridge-jump {
+  appearance: none;
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--hab) 60%, transparent);
+  background: color-mix(in oklab, var(--hab) 14%, transparent);
+  color: #fff;
+  font: 700 11px/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.lab-bridge-jump:hover {
+  background: color-mix(in oklab, var(--hab) 26%, transparent);
+}
+.lab-bridge-jump:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.lab-bridge-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.lab-bridge-chips-label {
+  flex-basis: 100%;
+  font: 600 11px/1.2 var(--font);
+  color: var(--mute);
+}
+.lab-bridge-chip {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(255, 90, 90, 0.14);
+  border: 1px solid rgba(255, 122, 90, 0.5);
+  box-shadow: 0 0 12px rgba(255, 106, 70, 0.28);
+  font: 600 12px/1 var(--font);
+  color: rgba(242, 240, 250, 0.88);
+}
+.lab-bridge-chip b {
+  color: #fff;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}

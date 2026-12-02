@@ -526,6 +526,54 @@ export interface ExtinctionLabData {
   /** Oldest first, at most 52 weeks. */
   weeklyHistory: ExtinctionHistoryPoint[];
   totalSampledPools: number;
+  /** Alive-today rates of three launch waves (14d, the core 30d cohort, 60d) across the same DEXes. */
+  cohortWaves?: CohortDecayWave[];
+  /** Pump.fun vs PumpSwap: survival and live 24 h usage side by side (absent unless both are measured). */
+  graduationBridge?: GraduationBridge;
+}
+
+/** One DEX inside a launch wave, measured only on the alive-today rule. */
+export interface CohortWaveDexPoint {
+  dexId: string;
+  dexName: string;
+  sampleSize: number;
+  aliveToday: number;
+  aliveTodayPct: number;
+  /** 95% margin of error of aliveTodayPct, in percentage points. */
+  marginPct: number;
+  medianVolume24hUsd: number;
+}
+
+/** A launch wave of one age band, e.g. pools launched 14–21 days ago. */
+export interface CohortDecayWave {
+  id: 'recent-14d' | 'core-30d' | 'veteran-60d';
+  /** e.g. '14–21 days old'. */
+  label: string;
+  /** e.g. '14d'. */
+  ageDaysLabel: string;
+  /** 'YYYY-MM-DD'. */
+  launchedFrom: string;
+  launchedTo: string;
+  /** Only DEXes with at least one sampled pool. */
+  dexes: CohortWaveDexPoint[];
+}
+
+/** Bonding-curve launches (Pump.fun) next to graduated launches (PumpSwap). Separate cohorts, not the same tokens. */
+export interface GraduationBridge {
+  fromDexId: 'pump-fun';
+  toDexId: 'pumpswap';
+  fromDay30Pct: number;
+  toDay30Pct: number;
+  fromAliveTodayPct: number;
+  toAliveTodayPct: number;
+  /** PumpSwap 24 h volume / Pump.fun 24 h volume (top pools); null when either is unmeasured or zero. */
+  volumeMultiple: number | null;
+  /** PumpSwap 24 h swaps / Pump.fun 24 h swaps. */
+  swapsMultiple: number | null;
+  /** PumpSwap 24 h pool-level traders / Pump.fun 24 h pool-level traders. */
+  tradersMultiple: number | null;
+  /** One factual sentence assembled only from the numbers above. */
+  summary: string;
 }
 
 // --- The Weekly Field Dispatch ---

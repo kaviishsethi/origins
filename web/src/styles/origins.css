@@ -1230,16 +1230,17 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 /* The stop kicker (SolanaLife stopKicker) is two deliberate lines at every width: the chapter, then
-   its market and date as unbreakable groups that wrap whole, never opening a line with "·". */
-.kicker-top {
-  display: block;
-}
+   its market and date; both lines are unbreakable groups that wrap whole, never opening a line with "·". */
+.kicker-top,
 .kicker-sub {
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.45em;
+}
+.kicker-sub {
   margin-top: 3px;
 }
+.kicker-top > span,
 .kicker-sub > span {
   white-space: nowrap;
 }

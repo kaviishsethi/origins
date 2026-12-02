@@ -25,6 +25,7 @@ import { ShareCard } from './ShareCard.tsx';
 import { ERA_COLORS, HABITAT_COLORS, buildIncubatingStop, buildWalletStops, habitatLegend, survivalBadge, type WalletStop } from './stops.ts';
 import { useWalletLife } from './useWalletLife.ts';
 import { WalletPicker } from './WalletPicker.tsx';
+import { WalletLedgerDrawer } from './WalletLedgerDrawer.tsx';
 import '../styles/wallet.css';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
@@ -56,6 +57,7 @@ export function WalletLife({ world, address, onPick, onAnotherWallet, onSolana, 
       onAnotherWallet={onAnotherWallet}
       onSolana={onSolana}
       onNavigate={onNavigate}
+      onPick={onPick}
     />
   );
 }
@@ -280,6 +282,7 @@ interface WalkProps {
   onAnotherWallet: () => void;
   onSolana: () => void;
   onNavigate: (mode: AppMode) => void;
+  onPick: (address: string) => void;
 }
 
 function WalletWalk(props: WalkProps) {
@@ -488,7 +491,7 @@ function InspectCard({ creature }: { creature: WorldCreaturePlacement | null }) 
 
 // --- Desktop --------------------------------------------------------------------------------
 
-function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onNavigate }: WalkProps & { life: WalletLifeData }) {
+function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onNavigate, onPick }: WalkProps & { life: WalletLifeData }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState(0);
   const pos = useEased(target, reducedMotion);
@@ -551,6 +554,7 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
           )}
 
           <InspectCard creature={inspected} />
+          <LedgerDock life={life} onPick={onPick} />
 
           <StoryStepper
             index={m.activeIndex}
@@ -574,7 +578,7 @@ function DesktopWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, on
 
 // --- Mobile -----------------------------------------------------------------------------------
 
-function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onNavigate }: WalkProps & { life: WalletLifeData }) {
+function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onNavigate, onPick }: WalkProps & { life: WalletLifeData }) {
   const [index, setIndex] = useState(0);
   const pos = useEased(index, reducedMotion, 0.14);
   const [summitCopy, heroRef] = useSummitCopyBottom();
@@ -634,6 +638,7 @@ function MobileWalk({ world, life, reducedMotion, onAnotherWallet, onSolana, onN
       )}
 
       <InspectCard creature={inspected} />
+      <LedgerDock life={life} onPick={onPick} />
       <p className="origins-mobile-attribution"><Attribution variant="compact" /></p>
     </div>
   );
@@ -693,6 +698,25 @@ function MobileTop({
 }
 
 // --- HUD pieces -------------------------------------------------------------------------------
+
+/** The bottom-right utility dock: one frosted pill that opens the Specimen Ledger & Compare drawer. */
+function LedgerDock({ life, onPick }: { life: WalletLifeData; onPick: (address: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <div className="wallet-dock">
+      <button type="button" className="origins-pill origins-pill-sm wallet-dock-ledger" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
+        <svg viewBox="0 0 24 24" aria-hidden>
+          <path d="M5 5.5h9M5 10h9M5 14.5h6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          <path d="M17 9v10M14 16l3 3 3-3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </svg>
+        <span className="wallet-dock-long">Ledger &amp; compare</span>
+        <span className="wallet-dock-short">Ledger</span>
+      </button>
+      <WalletLedgerDrawer life={life} open={open} onClose={close} onWalk={onPick} />
+    </div>
+  );
+}
 
 /** Muted by default; the first unmute is a user gesture, which is what lets Web Audio start. */
 function SoundToggle() {

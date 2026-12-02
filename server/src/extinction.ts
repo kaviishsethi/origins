@@ -13,12 +13,15 @@ import { cgGet, cgGetUncached, CoinGeckoError } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { DiskCache } from './cache.ts';
 import type {
+  CohortDecayWave,
+  CohortWaveDexPoint,
   DexId,
   DexPoolSample,
   DexSurvivalReport,
   DexUsage24h,
   ExtinctionHistoryPoint,
   ExtinctionLabData,
+  GraduationBridge,
   SurvivalCohort,
 } from '../../shared/types.ts';
 
@@ -46,10 +49,28 @@ export const CHECKPOINT_DAYS = [1, 7, 30] as const;
 /** Launched 31–45 days ago, in 4 evenly spaced slices; megafilter pages hold 20 pools. */
 export const COHORT = { hoursMin: 31 * 24, hoursMax: 45 * 24, slices: 4, target: 60 } as const;
 
+/**
+ * Two comparison launch waves, measured on the alive-today rule alone: megafilter already returns live
+ * liquidity and 24 h volume, so they need no OHLCV calls. 2 slices × 20 pools = up to 40 per DEX.
+ */
+export type ExtraWaveId = 'recent-14d' | 'veteran-60d';
+export interface WaveSpec {
+  id: ExtraWaveId;
+  label: string;
+  ageDaysLabel: string;
+  hoursMin: number;
+  hoursMax: number;
+}
+export const EXTRA_WAVES: readonly WaveSpec[] = [
+  { id: 'recent-14d', label: '14–21 days old', ageDaysLabel: '14d', hoursMin: 14 * 24, hoursMax: 21 * 24 },
+  { id: 'veteran-60d', label: '60–75 days old', ageDaysLabel: '60d', hoursMin: 60 * 24, hoursMax: 75 * 24 },
+];
+export const WAVE_SAMPLE = { slices: 2, target: 40 } as const;
+
 const DAY_MS = 86_400_000;
 const LAB_TTL_MS = 6 * 60 * 60_000;
 const POOL_TTL_MS = 6 * 60 * 60_000;
-const LAB_KEY = 'origins:extinction-lab:v1';
+const LAB_KEY = 'origins:extinction-lab:v2';
 const USAGE_TTL_MS = 15 * 60_000;
 const HISTORY_WEEKS = 52;
 const EXAMPLES = 5;
@@ -335,7 +356,124 @@ export const USAGE_METHOD =
 export function withUsage(lab: ExtinctionLabData, usage: Partial<Record<DexId, DexUsage24h>>): ExtinctionLabData {
   const dexes = lab.dexes.map((d) => (usage[d.dexId] ? { ...d, usage24h: usage[d.dexId] } : d));
   const any = dexes.some((d) => d.usage24h);
-  return { ...lab, dexes, method: any && !lab.method.includes(USAGE_METHOD) ? lab.method + USAGE_METHOD : lab.method };
+  const graduationBridge = buildGraduationBridge(dexes);
+  return {
+    ...lab,
+    dexes,
+    method: any && !lab.method.includes(USAGE_METHOD) ? lab.method + USAGE_METHOD : lab.method,
+    ...(graduationBridge ? { graduationBridge } : {}),
+  };
+}
+
+// --- Launch waves and the graduation bridge (pure) ---
+
+/** Live pools from one wave, measured only on alive today. Duplicate addresses count once. */
+export type WavePools = Partial<Record<ExtraWaveId, Partial<Record<DexId, MeasuredPool[]>>>>;
+
+export function waveDexPoint(meta: DexMeta, pools: MeasuredPool[]): CohortWaveDexPoint | null {
+  const unique = [...new Map(pools.map((p) => [p.address, p])).values()];
+  const n = unique.length;
+  if (n === 0) return null;
+  const alive = unique.filter(isAliveToday).length;
+  return {
+    dexId: meta.id,
+    dexName: meta.name,
+    sampleSize: n,
+    aliveToday: alive,
+    aliveTodayPct: round1((alive / n) * 100),
+    marginPct: marginOfErrorPct(alive / n, n),
+    medianVolume24hUsd: round2(median(unique.map((p) => p.volume24hUsd))),
+  };
+}
+
+/** The core cohort's alive-today point, read straight from its report (no extra calls). */
+function coreDexPoint(r: DexSurvivalReport): CohortWaveDexPoint | null {
+  const today = r.checkpoints.find((c) => c.day === null);
+  if (r.sampleSize === 0 || !today) return null;
+  return {
+    dexId: r.dexId,
+    dexName: r.name,
+    sampleSize: r.sampleSize,
+    aliveToday: today.alivePools,
+    aliveTodayPct: today.survivalRatePct,
+    marginPct: today.marginOfErrorPct,
+    medianVolume24hUsd: r.medianVolume24hUsd,
+  };
+}
+
+const windowOf = (nowMs: number, hoursMin: number, hoursMax: number): { from: string; to: string } => ({
+  from: isoDay(nowMs - hoursMax * 3_600_000),
+  to: isoDay(nowMs - hoursMin * 3_600_000),
+});
+
+/** 14d, core 30d and 60d waves, youngest first. A wave with no sampled DEX is left out, never faked. */
+export function buildCohortWaves(reports: DexSurvivalReport[], extra: WavePools, nowMs: number): CohortDecayWave[] {
+  const core = windowOf(nowMs, COHORT.hoursMin, COHORT.hoursMax);
+  const coreWave: CohortDecayWave = {
+    id: 'core-30d',
+    label: `${COHORT.hoursMin / 24}–${COHORT.hoursMax / 24} days old`,
+    ageDaysLabel: '30d',
+    launchedFrom: core.from,
+    launchedTo: core.to,
+    dexes: DEXES.map((meta) => reports.find((r) => r.dexId === meta.id))
+      .map((r) => (r ? coreDexPoint(r) : null))
+      .filter((p): p is CohortWaveDexPoint => p !== null),
+  };
+  const extraWave = (spec: WaveSpec): CohortDecayWave => {
+    const { from, to } = windowOf(nowMs, spec.hoursMin, spec.hoursMax);
+    return {
+      id: spec.id,
+      label: spec.label,
+      ageDaysLabel: spec.ageDaysLabel,
+      launchedFrom: from,
+      launchedTo: to,
+      dexes: DEXES.map((meta) => waveDexPoint(meta, extra[spec.id]?.[meta.id] ?? [])).filter(
+        (p): p is CohortWaveDexPoint => p !== null,
+      ),
+    };
+  };
+  const [recent, veteran] = EXTRA_WAVES.map(extraWave);
+  return [recent, coreWave, veteran].filter((w) => w.dexes.length > 0);
+}
+
+/** to / from, rounded (whole above 10×, one decimal below); null when either side is missing or zero. */
+export function multiple(to: number | undefined, from: number | undefined): number | null {
+  if (!to || !from || to <= 0 || from <= 0) return null;
+  const m = to / from;
+  return m >= 10 ? Math.round(m) : round1(m);
+}
+
+const times = (m: number): string => `${m}×`;
+
+/** Pump.fun next to PumpSwap, from their reports alone; absent unless both cohorts were sampled. */
+export function buildGraduationBridge(dexes: DexSurvivalReport[]): GraduationBridge | undefined {
+  const from = dexes.find((d) => d.dexId === 'pump-fun');
+  const to = dexes.find((d) => d.dexId === 'pumpswap');
+  if (!from || !to || from.sampleSize === 0 || to.sampleSize === 0) return undefined;
+  const volumeMultiple = multiple(to.usage24h?.volume24hUsd, from.usage24h?.volume24hUsd);
+  const swapsMultiple = multiple(to.usage24h?.swaps24h, from.usage24h?.swaps24h);
+  const tradersMultiple = multiple(to.usage24h?.uniqueTraders24h, from.usage24h?.uniqueTraders24h);
+  const usage = [
+    volumeMultiple !== null ? `${times(volumeMultiple)} the 24 h volume` : '',
+    swapsMultiple !== null ? `${times(swapsMultiple)} the swaps` : '',
+    tradersMultiple !== null ? `${times(tradersMultiple)} the traders` : '',
+  ].filter(Boolean);
+  const list = usage.length > 1 ? `${usage.slice(0, -1).join(', ')} and ${usage[usage.length - 1]}` : usage[0];
+  const survival =
+    `${from.name} launches: ${pct(from.day30RatePct)} still trading at day 30, ${pct(from.todayRatePct)} alive today. ` +
+    `${to.name} launches: ${pct(to.day30RatePct)} and ${pct(to.todayRatePct)}.`;
+  return {
+    fromDexId: 'pump-fun',
+    toDexId: 'pumpswap',
+    fromDay30Pct: from.day30RatePct,
+    toDay30Pct: to.day30RatePct,
+    fromAliveTodayPct: from.todayRatePct,
+    toAliveTodayPct: to.todayRatePct,
+    volumeMultiple,
+    swapsMultiple,
+    tradersMultiple,
+    summary: list ? `${survival} ${to.name}'s top pools carry ${list} of ${from.name}'s.` : survival,
+  };
 }
 
 // --- Weekly history (a tiny JSON file in gitignored server/data) ---
@@ -407,18 +545,18 @@ export function recordWeeklySnapshot(
 // --- Assembly ---
 
 export function cohortWindow(nowMs: number): { from: string; to: string } {
-  return {
-    from: isoDay(nowMs - COHORT.hoursMax * 3_600_000),
-    to: isoDay(nowMs - COHORT.hoursMin * 3_600_000),
-  };
+  return windowOf(nowMs, COHORT.hoursMin, COHORT.hoursMax);
 }
 
 export function assembleLab(
   reports: DexSurvivalReport[],
   nowMs: number,
   weeklyHistory: ExtinctionHistoryPoint[],
+  extraWaves: WavePools = {},
 ): ExtinctionLabData {
   const { from, to } = cohortWindow(nowMs);
+  const cohortWaves = buildCohortWaves(reports, extraWaves, nowMs);
+  const measuredExtra = cohortWaves.some((w) => w.id !== 'core-30d');
   const ranked = rankDexes(reports);
   if (ranked.length === 0) throw new Error('The Extinction Lab could not sample any pools right now.');
   return {
@@ -432,13 +570,18 @@ export function assembleLab(
       `${COHORT.slices} evenly spaced launch-hour slices (CoinGecko megafilter, sorted by creation time, never by volume), deduplicated by address. ` +
       `The same pools are checked at every checkpoint. A pool is still trading on day N if its daily OHLCV shows $${ACTIVE_VOLUME_USD}+ traded ` +
       `on day N or later; alive today needs $${LIQUIDITY_USD.toLocaleString('en-US')}+ liquidity and $${ACTIVE_VOLUME_USD}+ volume in the last 24 h. ` +
-      `Margins are 95% confidence (normal approximation).`,
+      `Margins are 95% confidence (normal approximation).` +
+      (measuredExtra
+        ? ` The ${EXTRA_WAVES.map((w) => w.label.replace(' old', '')).join(' and ')} comparison waves (up to ${WAVE_SAMPLE.target} pools per DEX from ` +
+          `${WAVE_SAMPLE.slices} launch-hour slices) are measured on alive today only, from megafilter's live liquidity and 24 h volume.`
+        : ''),
     headlineFinding: headlineFinding(ranked),
     highestSurvivalDex: ranked[0].dexId,
     lowestSurvivalDex: ranked[ranked.length - 1].dexId,
     dexes: reports,
     weeklyHistory,
     totalSampledPools: reports.reduce((sum, r) => sum + r.sampleSize, 0),
+    cohortWaves,
   };
 }
 
@@ -492,6 +635,31 @@ export function formatSurvivalCsv(lab: ExtinctionLabData): string {
         dex.usage24h?.uniqueTraders24h ?? '',
         dex.usage24h?.volume24hUsd ?? '',
         dex.usage24h?.tvlUsd ?? '',
+      ]);
+    }
+  }
+  // Comparison waves (core 30d is already the checkpoint rows above): one alive-today row per DEX.
+  for (const wave of lab.cohortWaves ?? []) {
+    if (wave.id === 'core-30d') continue;
+    for (const d of wave.dexes) {
+      rows.push([
+        d.dexId,
+        d.dexName,
+        wave.launchedFrom,
+        wave.launchedTo,
+        d.sampleSize,
+        `Today (${wave.ageDaysLabel} wave)`,
+        d.aliveToday,
+        d.sampleSize - d.aliveToday,
+        d.aliveTodayPct,
+        d.marginPct,
+        '',
+        d.medianVolume24hUsd,
+        lab.generatedAt,
+        '',
+        '',
+        '',
+        '',
       ]);
     }
   }
@@ -565,6 +733,28 @@ async function measureDex(cfg: CoinGeckoConfig, meta: DexMeta): Promise<DexSurvi
   return buildDexReport(meta, measured.filter((p): p is MeasuredPool => p !== null));
 }
 
+/** One wave's live pools per DEX, alive-today only (megafilter carries liquidity and 24 h volume). */
+async function measureWave(cfg: CoinGeckoConfig, spec: WaveSpec): Promise<Partial<Record<DexId, MeasuredPool[]>>> {
+  const width = (spec.hoursMax - spec.hoursMin) / WAVE_SAMPLE.slices;
+  const settled = await Promise.allSettled(
+    DEXES.map(async (meta) => {
+      const slices = await Promise.all(
+        Array.from({ length: WAVE_SAMPLE.slices }, (_, i) => {
+          const lo = Math.round(spec.hoursMin + width * i);
+          return megafilterSlice(cfg, meta.id, lo, Math.round(lo + width));
+        }),
+      );
+      const pools = pickCohort(slices, WAVE_SAMPLE.target)
+        .map((raw) => toMeasuredPool(raw, []))
+        .filter((p): p is MeasuredPool => p !== null);
+      return [meta.id, pools] as const;
+    }),
+  );
+  const byDex: Partial<Record<DexId, MeasuredPool[]>> = {};
+  for (const r of settled) if (r.status === 'fulfilled') byDex[r.value[0]] = r.value[1];
+  return byDex;
+}
+
 /** One DEX's live 24 h usage, cached 15 min; null when CoinGecko cannot answer. */
 async function dexUsage(cfg: CoinGeckoConfig, dex: DexId): Promise<DexUsage24h | null> {
   try {
@@ -604,11 +794,19 @@ async function computeLab(cfg: CoinGeckoConfig): Promise<ExtinctionLabData> {
     LAB_KEY,
     LAB_TTL_MS,
     async () => {
-      const reports = await Promise.all(DEXES.map((meta) => measureDex(cfg, meta)));
+      const [reports, waves] = await Promise.all([
+        Promise.all(DEXES.map((meta) => measureDex(cfg, meta))),
+        Promise.allSettled(EXTRA_WAVES.map((spec) => measureWave(cfg, spec))),
+      ]);
       const now = Date.now();
       if (reports.every((r) => r.sampleSize === 0)) throw new Error('The Extinction Lab could not sample any pools right now.');
+      const extra: WavePools = {};
+      EXTRA_WAVES.forEach((spec, i) => {
+        const w = waves[i];
+        if (w.status === 'fulfilled') extra[spec.id] = w.value;
+      });
       const history = recordWeeklySnapshot(historyPointFor(reports, now));
-      return assembleLab(reports, now, history);
+      return assembleLab(reports, now, history, extra);
     },
     { allowStaleOnError: true },
   );

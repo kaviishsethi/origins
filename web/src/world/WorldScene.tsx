@@ -78,6 +78,11 @@ export interface WorldCreaturePlacement {
   label: string;
   detail?: string;
   metric?: string;
+  /**
+   * A chapter's hero (the Age of giants' sauropod): laid out before the rest of the cast, and free to
+   * stand partly behind the gecko, which is drawn over the ground cast.
+   */
+  hero?: boolean;
 }
 
 export interface WorldFossilPlacement {
@@ -861,12 +866,16 @@ export function WorldScene(props: WorldSceneProps) {
   const groundCast: ReactNode[] = [];
   const midCast: ReactNode[] = [];
   const tickerPills: Array<{ id: string; text: string; x: number; top: number; bottom: number; ground: boolean }> = [];
-  const castRects: PillRect[] = [];
   // Holding still, a creature blocked where it stands steps into the nearest open ground instead of
   // vanishing (so a chapter with living tokens never shows an empty frame); mid-glide it just fades.
   const holding = Math.abs(scrollVelocity) < 1e-3;
   const NUDGE_STEPS = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((k) => k * 40 * sc);
-  for (const c of creatures ?? []) {
+  // Every creature already standing is an obstacle too (same depth plane, padded), so two never land
+  // on top of each other and read as one blob with stacked pills. A hero is laid out first.
+  const CAST_PAD = 16 * sc;
+  const placedRects: Array<PillRect & { mid: boolean }> = [];
+  const castOrder = [...(creatures ?? [])].sort((a, b) => Number(!!b.hero) - Number(!!a.hero));
+  for (const c of castOrder) {
     if (!inEra(c.eraId)) continue;
     const mid = c.depthPlane === 'mid' || c.depthPlane === 'far';
     const factor = mid ? PARALLAX.mid : 1;
@@ -888,9 +897,10 @@ export function WorldScene(props: WorldSceneProps) {
     const blocked = (r: PillRect) =>
       hitsHud(r) ||
       hitsRuler(r, 6 * sc) ||
-      (geckoBox !== null && overlaps(r, geckoBox, (mid ? 40 : 0) * sc)) ||
+      (!c.hero && geckoBox !== null && overlaps(r, geckoBox, (mid ? 40 : 0) * sc)) ||
       (flagRect !== null && overlaps(r, flagRect, (mid ? 20 : 6) * sc)) ||
-      (!mid && craterZones.some(([l, rr]) => r.x < rr && r.x + r.w > l));
+      (!mid && craterZones.some(([l, rr]) => r.x < rr && r.x + r.w > l)) ||
+      placedRects.some((o) => o.mid === mid && overlaps(r, o, CAST_PAD));
     let at = layout(x0);
     let hidden = blocked(at.r);
     if (hidden && holding) {
@@ -898,14 +908,15 @@ export function WorldScene(props: WorldSceneProps) {
         const x = x0 + d;
         if (x < vis.l + 40 * sc || x > vis.r - 40 * sc) continue;
         const cand = layout(x);
-        if (blocked(cand.r) || castRects.some((o) => overlaps(cand.r, o, 12 * sc))) continue;
+        // A creature stepping aside never steps onto any other, in either plane.
+        if (blocked(cand.r) || placedRects.some((o) => overlaps(cand.r, o, CAST_PAD))) continue;
         at = cand;
         hidden = false;
         break;
       }
     }
     const { x, y, r } = at;
-    if (!hidden) castRects.push(r);
+    if (!hidden) placedRects.push({ ...r, mid });
     const el = (
       <g
         key={c.id}
