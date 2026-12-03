@@ -1,6 +1,5 @@
-// The four Token Launchpads & DEXs chapters, read beside the live hatchery (HatcheryWorld):
-//   1 · Who captures Solana DEX fees: the five venues' daily stack; its metric, window and scrub
-//       re-height the world's terraces.
+// The four Token Launchpads & DEXs boards, each the content of one full-bleed band (HatcheryWorld):
+//   1 · Who captures Solana DEX fees: the five venues' daily stack by metric and window.
 //   2 · Venue deep dive: one venue's headline, figures, daily chart and Top 5 Pools.
 //   3 · Fee Rate Map & Compare: 30-day volume against fees, and the sortable comparison table.
 //   4 · Launch Survival: day 1/7/30/today survival with Wilson 95% intervals, and surviving launches.
@@ -82,11 +81,11 @@ function HistoryControls({ st, set }: { st: MarketState; set: (p: Partial<Market
   );
 }
 
-/** Chapter 1: all five venues' daily stack. Scrubbing a day re-heights the world's terraces to that day. */
+/** Band 1: all five venues' daily stack, scrubbable day by day. */
 export function FeesChapter({ lab, ranked, st, set, scrub }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; st: MarketState; set: (p: Partial<MarketState>) => void; scrub: Scrub }) {
   return (
     <>
-      <SheetLead>{allDexHeadline(lab) ?? 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
+      <SheetLead>{allDexHeadline(lab)?.replace('-venue', '\u2011venue') ?? 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
       <section className="obs-hero obs-market">
         <HistoryControls st={st} set={set} />
         <History lab={lab} ranked={ranked} active={ranked[0]?.dexId ?? 'orca'} st={st} scrub={scrub} />
@@ -95,7 +94,7 @@ export function FeesChapter({ lab, ranked, st, set, scrub }: { lab: ExtinctionLa
   );
 }
 
-/** Chapter 2: one venue (picked here or by its terrace in the world). */
+/** Band 2: one venue, its figures, daily bars and Top 5 Pools. */
 export function VenueChapter({ lab, ranked, d, onPick, st, set, poolSort, setPoolSort }: {
   lab: ExtinctionLabData;
   ranked: DexSurvivalReport[];
@@ -110,7 +109,7 @@ export function VenueChapter({ lab, ranked, d, onPick, st, set, poolSort, setPoo
   const rate = windowFeeRate(d, '30d');
   return (
     <>
-      <div className="chapter-venues">
+      <div className="band-venues">
         <Seg label="Venue" value={d.dexId} onChange={(id) => onPick(ranked.findIndex((x) => x.dexId === id))} options={ranked.map((x) => [x.dexId, x.name] as const)} />
       </div>
       <SheetLead>{venueLead(d)}</SheetLead>
@@ -128,7 +127,7 @@ export function VenueChapter({ lab, ranked, d, onPick, st, set, poolSort, setPoo
   );
 }
 
-/** Chapter 3: the fee-rate scatter and the comparison table; hovering either walks the gecko there. */
+/** Band 3: the fee-rate scatter and the comparison table; hovering either highlights that venue in both. */
 export function MapChapter({ ranked, active, onPick, onHot, st, set }: {
   ranked: DexSurvivalReport[];
   active: DexId;

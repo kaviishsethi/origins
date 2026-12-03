@@ -1,12 +1,12 @@
-// The walkable-world kit shared by both Data Worlds (Token Launchpads & DEXs, RWAs vs. Wall Street):
-// stage sizing (1 SVG unit = 1 CSS px, so every label's font-size is its real size), a terrain of
-// plateaus joined by valleys, the rigged gecko walking that terrain by arc length, world keys, deep
-// links, the scrollytelling observatory (a sticky live world beside natively scrolling chapters; an
-// IntersectionObserver picks the chapter the reader is on and the world reacts), and the slide-over drawer.
+// The story kit shared by both Data Worlds (RWAs vs. Wall Street, Token Launchpads & DEXs): element
+// sizing, world keys, deep links, PNG export, and the full-bleed vertical story. Each chapter is one
+// Band: a Kurzgesagt scene drawn edge to edge behind a centred 980 px editorial column (headline, the
+// real chart, its exports and a "Deep dive" disclosure). An IntersectionObserver tracks the band being
+// read, for the quick-jump rail and ?board= links. Also the Brief's slide-over drawer.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
 import { delay, type Tower } from './BiomeBackdrop.tsx';
+import { createRng } from '../world/atmosphere.ts';
 import { CloseIcon } from '../ui/icons.tsx';
 import { FONT, INK } from './chartKit.tsx';
 import { downloadBlob, useCopy } from './share.ts';
@@ -36,236 +36,6 @@ export function useElementSize<T extends HTMLElement>(): [RefObject<T | null>, {
     return () => ro.disconnect();
   }, []);
   return [ref, size];
-}
-
-// --- Terrain ----------------------------------------------------------------------------------
-
-export interface Terrain {
-  /** Ground height at any x. */
-  profile: (x: number) => number;
-  /** The walkable line, sampled every few px, with cumulative arc length. */
-  pts: Array<[number, number]>;
-  cum: number[];
-  /** Arc length of each stop. */
-  stopS: number[];
-  /** Valley bottoms between stops (lava veins, fountains). */
-  valleys: Array<[number, number]>;
-}
-
-const cosEase = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
-
-/**
- * Flat plateaus (±`flat` around each stop, one width for all or one per stop) joined by smooth valleys
- * `drop` px below the lower neighbour, so heights read as terraces and the gecko walks between them.
- */
-export function buildTerrain(stops: Array<[number, number]>, flatIn: number | number[], drop: number, standX?: number[]): Terrain {
-  const flatAt = (i: number) => (Array.isArray(flatIn) ? (flatIn[i] ?? 0) : flatIn);
-  const valleys: Array<[number, number]> = [];
-  for (let i = 0; i < stops.length - 1; i++) {
-    valleys.push([(stops[i][0] + stops[i + 1][0]) / 2, Math.max(stops[i][1], stops[i + 1][1]) + drop]);
-  }
-  const profile = (x: number): number => {
-    if (stops.length === 0) return 0;
-    if (x <= stops[0][0] + flatAt(0)) return stops[0][1];
-    for (let i = 0; i < stops.length - 1; i++) {
-      const [ax, ay] = stops[i];
-      const [bx, by] = stops[i + 1];
-      const [vx, vy] = valleys[i];
-      const fa = flatAt(i);
-      const fb = flatAt(i + 1);
-      if (x <= ax + fa) return ay;
-      if (x < vx) return ay + (vy - ay) * cosEase((x - ax - fa) / Math.max(1, vx - ax - fa));
-      if (x < bx - fb) return vy + (by - vy) * cosEase((x - vx) / Math.max(1, bx - fb - vx));
-      if (x <= bx + fb) return by;
-    }
-    return stops[stops.length - 1][1];
-  };
-  const pts: Array<[number, number]> = [];
-  const cum: number[] = [];
-  // Where the gecko stands at each stop (beside its landmark, not on it); defaults to the stop itself.
-  const stand = stops.map(([sx], i) => standX?.[i] ?? sx);
-  const x0 = Math.min(stops[0]?.[0] ?? 0, ...stand);
-  const x1 = Math.max(stops[stops.length - 1]?.[0] ?? 0, ...stand);
-  let s = 0;
-  for (let x = x0; x <= x1 + 0.01; x += 3) {
-    const y = profile(x);
-    if (pts.length) {
-      const [px, py] = pts[pts.length - 1];
-      s += Math.hypot(x - px, y - py);
-    }
-    pts.push([x, y]);
-    cum.push(s);
-  }
-  const stopS = stand.map((sx) => cum[Math.min(cum.length - 1, Math.max(0, Math.round((sx - x0) / 3)))] ?? 0);
-  return { profile, pts, cum, stopS, valleys };
-}
-
-/** Point and slope (degrees) at arc length `s`. */
-export function terrainAt(t: Terrain, s: number): { x: number; y: number; slope: number } {
-  const { pts, cum } = t;
-  if (pts.length < 2) return { x: pts[0]?.[0] ?? 0, y: pts[0]?.[1] ?? 0, slope: 0 };
-  let lo = 0;
-  let hi = cum.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (cum[mid] < s) lo = mid;
-    else hi = mid;
-  }
-  const seg = Math.max(1e-6, cum[hi] - cum[lo]);
-  const u = Math.max(0, Math.min(1, (s - cum[lo]) / seg));
-  const [ax, ay] = pts[lo];
-  const [bx, by] = pts[hi];
-  return { x: ax + (bx - ax) * u, y: ay + (by - ay) * u, slope: (Math.atan2(by - ay, bx - ax) * 180) / Math.PI };
-}
-
-/** Filled band under the profile from x0 to x1, `dy` below the surface. */
-export function groundBand(profile: (x: number) => number, x0: number, x1: number, bottom: number, dy: number): string {
-  let d = `M${f1(x0)},${f1(profile(x0) + dy)}`;
-  for (let x = x0 + 12; x < x1; x += 12) d += ` L${f1(x)},${f1(profile(x) + dy)}`;
-  return `${d} L${f1(x1)},${f1(profile(x1) + dy)} L${f1(x1)},${f1(bottom)} L${f1(x0)},${f1(bottom)}Z`;
-}
-
-/** A thick cap following the surface over [x0, x1] (a plateau's moss, lagoon rim or ember crust). */
-export function surfaceCap(profile: (x: number) => number, x0: number, x1: number, thick: number): string {
-  const top: string[] = [];
-  const bot: string[] = [];
-  for (let x = x0; x <= x1 + 0.01; x += 6) {
-    top.push(`${f1(x)},${f1(profile(x) - 1)}`);
-    bot.unshift(`${f1(x)},${f1(profile(x) + thick)}`);
-  }
-  return `M${top.join(' L')} L${bot.join(' L')}Z`;
-}
-
-/** The camera: pan by (tx, ty) and zoom about (hx, hy). Written as a CSS transform so it eases. */
-export function cameraTransform(tx: number, ty: number, hx: number, hy: number, zoom: number): string {
-  return `translate(${f1(tx)}px, ${f1(ty)}px) translate(${f1(hx)}px, ${f1(hy)}px) scale(${zoom}) translate(${f1(-hx)}px, ${f1(-hy)}px)`;
-}
-
-// --- The walking gecko ------------------------------------------------------------------------
-
-interface Puff {
-  id: number;
-  x: number;
-  y: number;
-}
-
-/**
- * The rigged gecko on the terrain. Changing `index` walks it (rAF, eased, gait locked to distance) to
- * that stop; on arrival it takes `arrivePose(index)` and calls `onArrive` (also when it was already
- * standing there, or snapped there by reduced motion or a resize). `onStep` hears the feet's world
- * position before every paint, so a camera can follow the gecko frame for frame.
- */
-export function WalkingGecko({
-  terrain,
-  index,
-  arrivePose,
-  scale,
-  reducedMotion,
-  onStep,
-  onArrive,
-}: {
-  terrain: Terrain;
-  index: number;
-  arrivePose: (index: number) => GeckoPose;
-  scale: number;
-  reducedMotion: boolean;
-  onStep?: (x: number, y: number) => void;
-  onArrive?: (index: number) => void;
-}) {
-  const target = terrain.stopS[index] ?? 0;
-  const sRef = useRef(target);
-  const distRef = useRef(0);
-  const terrainRef = useRef(terrain);
-  const [frame, setFrame] = useState({ s: target, dist: 0, facing: 1 as 1 | -1, walking: false });
-  const [cheer, setCheer] = useState(0);
-  const [puffs, setPuffs] = useState<Puff[]>([]);
-  const poseRef = useRef(arrivePose);
-  poseRef.current = arrivePose;
-  const arriveRef = useRef(onArrive);
-  arriveRef.current = onArrive;
-
-  useEffect(() => {
-    // A resized stage is a new terrain: arc lengths changed, so stand on the stop instead of walking.
-    if (terrainRef.current !== terrain || reducedMotion) {
-      terrainRef.current = terrain;
-      sRef.current = target;
-      setFrame((f) => ({ ...f, s: target, walking: false }));
-      arriveRef.current?.(index);
-      return;
-    }
-    const from = sRef.current;
-    const dS = target - from;
-    if (Math.abs(dS) < 1) {
-      arriveRef.current?.(index);
-      return;
-    }
-    // A brisk ~0.6 s stroll between neighbours, never more than a second for a long jump.
-    const dur = Math.max(520, Math.min(1000, 360 + (Math.abs(dS) / 1200) * 1000));
-    const facing: 1 | -1 = dS > 0 ? 1 : -1;
-    sound.playTap();
-    let raf = 0;
-    let lastPuff = distRef.current;
-    let puffId = 0;
-    const t0 = performance.now();
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - t0) / dur);
-      const e = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
-      const s = from + dS * e;
-      distRef.current += Math.abs(s - sRef.current);
-      sRef.current = s;
-      if (distRef.current - lastPuff > 54) {
-        lastPuff = distRef.current;
-        const at = terrainAt(terrain, s);
-        const id = ++puffId + now;
-        setPuffs((ps) => [...ps.slice(-5), { id, x: at.x - facing * 30 * scale, y: at.y }]);
-      }
-      setFrame({ s, dist: distRef.current, facing, walking: p < 1 });
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else {
-        const pose = poseRef.current(index);
-        if (pose === 'cheer') sound.playSummit();
-        setCheer((c) => c + 1);
-        arriveRef.current?.(index);
-      }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, terrain, reducedMotion, index, scale]);
-
-  // Puffs fade out on their own (CSS); drop them from the DOM once they have.
-  useEffect(() => {
-    if (!puffs.length) return;
-    const t = window.setTimeout(() => setPuffs((ps) => ps.slice(1)), 700);
-    return () => window.clearTimeout(t);
-  }, [puffs]);
-
-  const at = terrainAt(terrain, frame.s);
-  const stepRef = useRef(onStep);
-  stepRef.current = onStep;
-  useLayoutEffect(() => {
-    stepRef.current?.(at.x, at.y);
-  }, [at.x, at.y]);
-  const pose: GeckoPose = frame.walking ? 'walk' : arrivePose(index);
-  return (
-    <g className="lab-walker" aria-hidden>
-      {puffs.map((p) => (
-        <circle key={p.id} className="lab-dust" cx={f1(p.x)} cy={f1(p.y - 4)} r={f1(9 * scale)} />
-      ))}
-      <ellipse className="lab-walker-shadow" cx={f1(at.x - frame.facing * 8 * scale)} cy={f1(at.y + 3 * scale)} rx={f1(62 * scale)} ry={f1(7 * scale)} />
-      <RiggedGecko
-        x={at.x}
-        y={at.y}
-        scale={scale}
-        slopeDeg={frame.walking ? at.slope : 0}
-        facing={frame.facing}
-        distanceWalked={frame.dist}
-        pose={pose}
-        cheerTrigger={cheer}
-        startledTrigger={cheer}
-        reducedMotion={reducedMotion}
-      />
-    </g>
-  );
 }
 
 // --- Keys -------------------------------------------------------------------------------------
@@ -449,17 +219,16 @@ async function exportBoardPng(svg: SVGSVGElement, meta: PngMeta, source: string)
   downloadBlob(blob, `origins-${meta.slug}.png`);
 }
 
-// --- Scrollytelling observatory ------------------------------------------------------------------
+// --- The vertical story ----------------------------------------------------------------------------
 
-export interface ChapterTab {
+export interface BandTab {
   id: string;
-  /** Short rail label. */
+  /** Short quick-jump label. */
   label: string;
-  color: string;
 }
 
 const WIDE = '(min-width: 1024px)';
-/** True at ≥ 1024 px: the world sticks beside the chapters instead of above them. */
+/** True at ≥ 1024 px (the top bar shows its full mode switch). */
 export function useWide(): boolean {
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE).matches);
   useEffect(() => {
@@ -473,14 +242,11 @@ export function useWide(): boolean {
 }
 
 /**
- * Which chapter the reader is on. One IntersectionObserver watches a 2%-tall reading line (40% down on
- * desktop, just under the sticky world on phones); a chapter becomes active as it crosses that line,
- * and between chapters the last one holds. The page scrolls natively: `jump` only calls
- * `scrollIntoView`, and pauses the observer until that scroll settles so the gecko walks straight to
- * the picked landmark instead of visiting every chapter on the way.
+ * Which band the reader is on. One IntersectionObserver watches a 2%-tall reading line 40% down the
+ * viewport; a band becomes active as it crosses that line. `jump` scrolls natively and pauses the
+ * observer until that scroll settles, so the rail does not flicker through every band on the way.
  */
 export function useScrolly(count: number, initial: number, reducedMotion: boolean) {
-  const wide = useWide();
   const [active, setActive] = useState(initial);
   const nodes = useRef<Array<HTMLElement | null>>([]);
   const hold = useRef(0);
@@ -492,11 +258,11 @@ export function useScrolly(count: number, initial: number, reducedMotion: boolea
           if (e.isIntersecting) setActive(Number((e.target as HTMLElement).dataset.chapter));
         }
       },
-      { rootMargin: wide ? '-40% 0px -58% 0px' : '-56% 0px -42% 0px' },
+      { rootMargin: '-40% 0px -58% 0px' },
     );
     nodes.current.slice(0, count).forEach((el) => el && io.observe(el));
     return () => io.disconnect();
-  }, [count, wide]);
+  }, [count]);
   useEffect(() => {
     const release = () => {
       hold.current = 0;
@@ -523,64 +289,29 @@ export function useScrolly(count: number, initial: number, reducedMotion: boolea
   const register = useCallback((i: number) => (el: HTMLElement | null) => {
     nodes.current[i] = el;
   }, []);
-  return { active, jump, register, wide };
+  return { active, jump, register };
 }
 
-/**
- * The observatory layout: the live world in a sticky stage (left column ≥ 1024 px, a 34dvh band under
- * the top bar on phones) with the chapter rail pinned to its foot, and the chapters in normal document
- * flow beside or below it. Nothing ever covers the world.
- */
-export function ScrollyWorld({
-  className,
-  stage,
-  tabs,
-  active,
-  onJump,
-  intro,
-  children,
-}: {
-  className: string;
-  stage: ReactNode;
-  tabs: ChapterTab[];
-  active: number;
-  onJump: (i: number) => void;
-  intro: ReactNode;
-  children: ReactNode;
-}) {
+/** The story: a visually hidden title for the page outline, the bands, and the floating quick-jump rail. */
+export function Story({ title, tabs, active, onJump, children }: { title: string; tabs: BandTab[]; active: number; onJump: (i: number) => void; children: ReactNode }) {
   return (
-    <div className={`scrolly ${className}`} style={{ ['--hab' as string]: tabs[active]?.color } as CSSProperties}>
-      <div className="scrolly-stage">
-        {stage}
-        <nav className="scrolly-rail" aria-label="Chapters">
-          {tabs.map((t, i) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`scrolly-pill${i === active ? ' is-on' : ''}`}
-              aria-current={i === active ? 'step' : undefined}
-              aria-label={`${i + 1}. ${t.label}`}
-              style={{ ['--hab' as string]: t.color } as CSSProperties}
-              onClick={() => onJump(i)}
-            >
-              <span className="scrolly-pill-n" aria-hidden>
-                {i + 1}
-              </span>
-              <span className="scrolly-pill-label">{t.label}</span>
-            </button>
-          ))}
-        </nav>
-      </div>
-      <div className="scrolly-flow">
-        {intro}
-        {children}
-      </div>
+    <div className="story">
+      <h1 className="story-title">{title}</h1>
+      {children}
+      <nav className="story-rail" aria-label="Chapters">
+        {tabs.map((t, i) => (
+          <button key={t.id} type="button" className={i === active ? 'is-on' : undefined} aria-current={i === active ? 'step' : undefined} onClick={() => onJump(i)}>
+            <span className="story-rail-dot" aria-hidden />
+            <span className="story-rail-label">{t.label}</span>
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
 
-export interface ChapterExport {
-  /** PNG of the chapter's first `svg[data-chart]`, with this title, scope and legend. */
+export interface BandExport {
+  /** PNG of the band's first `svg[data-chart]`, with this title, scope and legend. */
   png?: PngMeta;
   csvHref?: string;
   csvDownload?: () => void;
@@ -588,37 +319,46 @@ export interface ChapterExport {
 }
 
 /**
- * One scrollytelling chapter: a kicker, the board itself (its h2 finding, figures and hero visual),
- * the PNG / CSV row, and a collapsible "Methodology & details" with link and embed copies.
+ * One full-bleed chapter. `scene` is the band's Kurzgesagt backdrop (edge to edge, behind everything,
+ * never interactive); the column holds the board (its headline and real chart), the source and export
+ * row, and a "Deep dive" disclosure with the methodology, extra tables and the link / embed copies.
+ * `tone` names the band's palette in CSS (lab.css: .band-tone-…).
  */
-export function Chapter({
+export function Band({
   index,
   id,
-  kicker,
-  accent,
+  name,
+  tone,
   register,
+  scene,
   source,
   exports,
-  method,
+  deepLabel,
+  deep,
   embed,
+  after,
   children,
 }: {
   index: number;
   id: string;
-  kicker: string;
-  accent: string;
+  name: string;
+  tone: string;
   register: (el: HTMLElement | null) => void;
+  scene: ReactNode;
   source: string;
-  exports?: ChapterExport;
-  method: ReactNode;
+  exports?: BandExport;
+  deepLabel: string;
+  deep: ReactNode;
   embed: string;
+  /** Below the deep dive: the story's closing call to action. */
+  after?: ReactNode;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const [png, setPng] = useState<'idle' | 'busy' | 'error'>('idle');
   const { copied, failed, copy } = useCopy();
   const savePng = async () => {
-    const chart = ref.current?.querySelector<SVGSVGElement>('.chapter-board svg[data-chart]');
+    const chart = ref.current?.querySelector<SVGSVGElement>('.band-board svg[data-chart]');
     if (!chart || !exports?.png) return;
     setPng('busy');
     try {
@@ -636,50 +376,51 @@ export function Chapter({
       }}
       id={`chapter-${id}`}
       data-chapter={index}
-      className="chapter"
-      aria-labelledby={`chapter-${id}-kicker`}
-      style={{ ['--hab' as string]: accent } as CSSProperties}
+      className={`band band-tone-${tone}`}
+      aria-label={name}
     >
-      <p id={`chapter-${id}-kicker`} className="chapter-kicker">
-        <span aria-hidden className="chapter-n">{index + 1}</span>
-        {kicker}
-      </p>
-      <div className="chapter-board">{children}</div>
-      <footer className="chapter-foot">
-        <span className="chapter-src">Data: {source}</span>
-        {exports && (
-          <div className="chapter-exports">
-            {exports.png && (
-              <button type="button" className="obs-tool" disabled={png === 'busy'} onClick={() => void savePng()}>
-                {png === 'busy' ? 'Saving…' : png === 'error' ? 'Retry PNG' : 'PNG'}
-              </button>
-            )}
-            {exports.csvHref ? (
-              <a className="obs-tool" href={exports.csvHref} download>
-                {exports.csvLabel ?? 'CSV'}
-              </a>
-            ) : exports.csvDownload ? (
-              <button type="button" className="obs-tool" onClick={exports.csvDownload}>
-                {exports.csvLabel ?? 'CSV'}
-              </button>
-            ) : null}
-          </div>
-        )}
-      </footer>
-      <details className="chapter-details">
-        <summary>Methodology &amp; details</summary>
-        <div className="chapter-details-body">
-          {method}
-          <div className="obs-actions" role="group" aria-label="Share this chapter">
-            <button type="button" className="obs-tool" onClick={() => copy('link', chapterLink(index))}>
-              {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy link'}
-            </button>
-            <button type="button" className="obs-tool" onClick={() => copy('embed', embed)}>
-              {copied === 'embed' ? 'Embed copied' : failed === 'embed' ? 'Copy blocked' : 'Copy embed'}
-            </button>
-          </div>
+      <div className="band-scene" aria-hidden>
+        {scene}
+      </div>
+      <div className="band-inner">
+        <div className="band-board">{children}</div>
+        <div className="band-foot">
+          <span className="band-src">Data: {source}</span>
+          {exports && (
+            <div className="band-exports">
+              {exports.png && (
+                <button type="button" className="obs-tool" disabled={png === 'busy'} onClick={() => void savePng()}>
+                  {png === 'busy' ? 'Saving…' : png === 'error' ? 'Retry PNG' : 'PNG'}
+                </button>
+              )}
+              {exports.csvHref ? (
+                <a className="obs-tool" href={exports.csvHref} download>
+                  {exports.csvLabel ?? 'CSV'}
+                </a>
+              ) : exports.csvDownload ? (
+                <button type="button" className="obs-tool" onClick={exports.csvDownload}>
+                  {exports.csvLabel ?? 'CSV'}
+                </button>
+              ) : null}
+            </div>
+          )}
         </div>
-      </details>
+        <details className="band-deep">
+          <summary>Deep dive · {deepLabel}</summary>
+          <div className="band-deep-body">
+            {deep}
+            <div className="obs-actions" role="group" aria-label="Share this chapter">
+              <button type="button" className="obs-tool" onClick={() => copy('link', chapterLink(index))}>
+                {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy link'}
+              </button>
+              <button type="button" className="obs-tool" onClick={() => copy('embed', embed)}>
+                {copied === 'embed' ? 'Embed copied' : failed === 'embed' ? 'Copy blocked' : 'Copy embed'}
+              </button>
+            </div>
+          </div>
+        </details>
+        {after}
+      </div>
     </section>
   );
 }
@@ -689,6 +430,68 @@ function chapterLink(index: number): string {
   u.searchParams.set('board', String(index + 1));
   return u.toString();
 }
+
+// --- Scene kit: the backdrops are drawn on a 1440-wide canvas and sliced to the viewport ----------
+
+/** Scene canvas width; every band backdrop scales to cover the band and crops at the sides. */
+export const SCENE_W = 1440;
+
+/** A deterministic star field across the top of a band (the twinkle is one CSS loop per layer). */
+export const StarField = memo(function StarField({ seed, count, h, className }: { seed: number; count: number; h: number; className?: string }) {
+  const stars = useMemo(() => {
+    const rng = createRng(seed);
+    return Array.from({ length: count }, () => ({ x: rng() * SCENE_W, y: rng() * h, r: rng() < 0.1 ? 1.7 : 0.7 + rng() * 0.6, o: 0.25 + rng() * 0.6, t: rng() < 0.25 }));
+  }, [seed, count, h]);
+  return (
+    <svg className={`band-stars${className ? ` ${className}` : ''}`} viewBox={`0 0 ${SCENE_W} ${h}`} preserveAspectRatio="xMidYMin slice">
+      <g>{stars.filter((s) => !s.t).map((s, i) => <circle key={i} cx={f1(s.x)} cy={f1(s.y)} r={s.r} fill="#f4f1ea" opacity={s.o.toFixed(2)} />)}</g>
+      <g className="band-twinkle">{stars.filter((s) => s.t).map((s, i) => <circle key={i} cx={f1(s.x)} cy={f1(s.y)} r={s.r + 0.2} fill="#fff6dc" opacity={s.o.toFixed(2)} />)}</g>
+    </svg>
+  );
+});
+
+/** A smooth rolling horizon path across the scene canvas (`base` ± `amp`), closed down to `h`. */
+export function hillPath(seed: number, base: number, amp: number, h: number, step = 60): string {
+  const y = (x: number) => base + amp * Math.sin(x / 230 + seed) + amp * 0.5 * Math.sin(x / 97 + seed * 2.1);
+  let d = `M0,${f1(y(0))}`;
+  for (let x = step; x <= SCENE_W; x += step) {
+    const xm = x - step / 2;
+    d += ` Q${f1(xm)},${f1(y(xm))} ${f1(x)},${f1(y(x))}`;
+  }
+  return `${d} L${SCENE_W},${h} L0,${h}Z`;
+}
+
+/** A jagged ridge (canyon rims, caldera walls) across the scene canvas. */
+export function ridgePath(seed: number, base: number, amp: number, h: number, step = 34): string {
+  const rng = createRng(seed);
+  let d = `M0,${f1(base + (rng() - 0.5) * amp)}`;
+  for (let x = step; x <= SCENE_W + step; x += step) d += ` L${Math.min(SCENE_W, x)},${f1(base + (rng() - 0.5) * 2 * amp + Math.sin(x / 180 + seed) * amp * 0.6)}`;
+  return `${d} L${SCENE_W},${h} L0,${h}Z`;
+}
+
+/** Horizon layers pinned to a band's foot, drawn on a SCENE_W × h canvas (cropped at the sides). */
+export function Horizon({ h, className, children }: { h: number; className?: string; children: ReactNode }) {
+  return (
+    <svg className={`band-horizon${className ? ` ${className}` : ''}`} viewBox={`0 0 ${SCENE_W} ${h}`} preserveAspectRatio="xMidYMax slice" style={{ height: h }}>
+      {children}
+    </svg>
+  );
+}
+
+/** A band's top edge: the previous band's ground curving down into this band's sky. */
+export function Crest({ fill, seed = 1, h = 40 }: { fill: string; seed?: number; h?: number }) {
+  const y = (x: number) => h * 0.45 + h * 0.3 * Math.sin(x / 260 + seed) + h * 0.12 * Math.sin(x / 90 + seed * 3);
+  let d = `M0,0 L${SCENE_W},0 L${SCENE_W},${f1(y(SCENE_W))}`;
+  for (let x = SCENE_W - 40; x >= 0; x -= 40) d += ` Q${f1(x + 20)},${f1(y(x + 20))} ${f1(x)},${f1(y(x))}`;
+  return (
+    <svg className="band-crest" viewBox={`0 0 ${SCENE_W} ${h}`} preserveAspectRatio="none" style={{ height: h }}>
+      <path d={`${d}Z`} fill={fill} />
+    </svg>
+  );
+}
+
+/** Inline style for a CSS custom property. */
+export const cssVar = (name: string, value: string | number): CSSProperties => ({ [name]: value }) as CSSProperties;
 
 /** `?board=` as a chapter index: 1-based numbers, or a chapter id (old board ids map through `alias`). */
 export function initialChapter(ids: readonly string[], alias: Record<string, string> = {}): number {

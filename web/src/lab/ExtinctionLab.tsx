@@ -1,4 +1,4 @@
-// Origins Data Biome (ExtinctionLab): two scrollytelling observatories behind one sticky top bar.
+// Origins Data Biome (ExtinctionLab): two full-bleed vertical data stories behind one sticky top bar.
 //
 //   /lab                RWAs vs. Wall Street (FirstCitiesWorld), immediately: no map, no dive, no delay.
 //   /lab?biome=dex      Token Launchpads & DEXs (HatcheryWorld); the old ?biome=launchpads still works.
@@ -101,7 +101,6 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
   }, [shortcutsOpen]);
 
   const keysEnabled = !dispatchOpen && !shortcutsOpen;
-  const split = !wide;
 
   return (
     <div className="lab-app" data-view={view}>
@@ -115,7 +114,7 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
             </span>
           </div>
         </div>
-        <ModeSwitch mode="lab" onNavigate={onNavigate} compact={split} />
+        <ModeSwitch mode="lab" onNavigate={onNavigate} compact={!wide} />
         <div className="lab-topbar-end">
           <div className="lab-biome-switch" role="group" aria-label="Data world">
             {(
@@ -150,9 +149,9 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
 
       <main className="lab-view" key={view} inert={dispatchOpen || undefined}>
         {view === 'launchpads' ? (
-          <HatcheryWorld lab={lab} split={split} reducedMotion={reducedMotion} keysEnabled={keysEnabled} />
+          <HatcheryWorld lab={lab} reducedMotion={reducedMotion} keysEnabled={keysEnabled} onBack={() => go('rwa')} />
         ) : (
-          <FirstCitiesWorld rwa={rwa} split={split} reducedMotion={reducedMotion} keysEnabled={keysEnabled} />
+          <FirstCitiesWorld rwa={rwa} reducedMotion={reducedMotion} keysEnabled={keysEnabled} onNext={() => go('launchpads')} />
         )}
       </main>
 

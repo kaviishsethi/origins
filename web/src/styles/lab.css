@@ -1,7 +1,6 @@
 /* The Data Biome (web/src/lab/*) and its bare embeds (web/src/embed/*).
-   Two scrollytelling observatories, each a live Kurzgesagt scene in a sticky stage beside natively
-   scrolling chapters. Scenes are drawn in px (1 SVG unit = 1 CSS px), so every label size here is real.
-   Data sits on opaque ink cards (#15122a) so the art never bleeds through a chart. */
+   Two full-bleed vertical data stories: every chapter is a band whose Kurzgesagt scene runs edge to
+   edge behind a centred 980 px editorial column (headline, real chart, exports, Deep dive). */
 
 /* App holds every world in a fixed full-screen .uni-stage; the Data Biome scrolls the window instead. */
 .uni-stage:has(> .lab-app) {
@@ -97,10 +96,8 @@
 .lab-eyebrow,
 .lab-kicker {
   margin: 0;
-  font: 700 12px/1.35 var(--font);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(242, 240, 250, 0.78);
+  font: 700 16px/1.3 var(--font);
+  color: var(--paper);
 }
 .lab-muted {
   margin: 0;
@@ -132,282 +129,18 @@
   display: block;
   flex: none;
 }
-.lab-map canvas,
-.lab-stage canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
 @keyframes lab-route {
   to {
     stroke-dashoffset: -24;
   }
 }
 
-/* =============================================================================================
-   Layers 1A and 1B · the walkable worlds
-   ============================================================================================= */
-.lab-world {
-  position: relative;
-}
-.lab-stage {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-.lab-stage-svg {
-  position: absolute;
-  inset: 0;
-  display: block;
-}
-.lab-cam {
-  transition: transform 0.9s cubic-bezier(0.3, 0.7, 0.3, 1);
-}
-
-/* --- Hatchery scene ---------------------------------------------------------------------- */
-.lab-hab {
-  --hab: #4fd1a5;
-  cursor: pointer;
-  outline: none;
-}
-.lab-hab-ring {
-  fill: none;
-  stroke: var(--hab);
-  stroke-width: 2;
-  stroke-dasharray: 4 7;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-.lab-hab:hover .lab-hab-ring,
-.lab-hab.is-active .lab-hab-ring {
-  opacity: 0.9;
-}
-.lab-hab.is-active .lab-hab-ring {
-  animation: lab-route 2.2s linear infinite;
-}
-.lab-hab:focus-visible .lab-hab-ring,
-.lab-district [role='button']:focus-visible .lab-hab-ring {
-  stroke: #fff;
-  opacity: 1;
-}
-.lab-hab-badge {
-  transition: transform 0.85s cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-.lab-hab-badge rect {
-  fill: rgba(21, 18, 42, 0.9);
-  stroke: rgba(255, 255, 255, 0.16);
-}
-.lab-hab.is-active .lab-hab-badge rect {
-  stroke: var(--hab);
-  stroke-width: 1.5;
-}
-.lab-hab-badge-value {
-  fill: #fff;
-  font: 800 15px var(--font);
-  font-variant-numeric: tabular-nums;
-}
-.lab-hab-badge-unit {
-  fill: var(--mute);
-  font: 600 11px var(--font);
-}
-.lab-hab-badge-name {
-  fill: rgba(242, 240, 250, 0.92);
-  font: 700 12px var(--font);
-}
-.lab-hx-trail ellipse {
-  fill: #ffd98a;
-  opacity: 0.5;
-  animation: lab-stone 3.2s ease-in-out infinite;
-}
-@keyframes lab-stone {
-  50% {
-    opacity: 0.95;
-  }
-}
-.lab-hx-lava {
-  animation: lab-bd-glow 3.6s ease-in-out infinite;
-}
-.lab-walker-shadow {
-  fill: #0b0a24;
-  opacity: 0.42;
-}
-.lab-dust {
-  fill: #f3dcc8;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: lab-dust 0.7s ease-out forwards;
-}
-@keyframes lab-dust {
-  from {
-    opacity: 0.55;
-    transform: scale(0.4);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-6px) scale(1.7);
-  }
-}
-
-/* --- First Cities scene ------------------------------------------------------------------- */
-/* NYSE open/closed: pre-mounted day and night layers crossfade on opacity alone, and the lit windows dim
-   as one group per row, so a toggle touches a handful of wrappers instead of restyling the skyline. */
-.lab-fc-layer,
+/* The story skylines (worldKit GroupedTowerRow): lit windows dim as one group, the flicker in layers. */
 .lab-fc-windows {
-  transition: opacity 420ms ease;
-  will-change: opacity;
-}
-.lab-fc-layer {
-  opacity: 0;
-}
-.lab-fc-layer.is-on {
-  opacity: 1;
-}
-.lab-fc-lit.is-dim .lab-fc-windows,
-.lab-fc-windows.is-dim {
-  opacity: 0.32;
-}
-.lab-fc-promenade-glow {
-  fill: none;
-  stroke: #ffd98a;
-  stroke-width: 9;
-  opacity: 0.14;
-}
-.lab-fc-promenade-line {
-  fill: none;
-  stroke: #ffd98a;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-dasharray: 1 10;
-  opacity: 0.85;
-  animation: lab-route 2.4s linear infinite;
-}
-.lab-district {
-  cursor: default;
-}
-.lab-district [role='button'] {
-  cursor: pointer;
-  outline: none;
-}
-.lab-district:hover .lab-hab-ring {
-  opacity: 0.9;
-}
-.lab-fc-skypill {
-  cursor: pointer;
-  outline: none;
-}
-.lab-fc-skypill rect {
-  fill: rgba(10, 16, 64, 0.94);
-  stroke: #ffd27a;
-  stroke-width: 1.5;
-  transition: fill 0.6s ease;
-}
-.lab-fc-skypill text {
-  fill: #ffe6b5;
-  font: 700 12px var(--font);
-}
-.lab-fc-skypill.is-day rect {
-  fill: #ffd27a;
-}
-.lab-fc-skypill.is-day text {
-  fill: #2a1a08;
-}
-.lab-fc-skypill:focus-visible rect {
-  stroke: #fff;
-  stroke-width: 2.5;
-}
-.lab-vault {
-  cursor: pointer;
-  outline: none;
-}
-.lab-vault-glass {
-  stroke: rgba(192, 204, 255, 0.55);
-  stroke-width: 1.2;
-}
-.lab-vault:hover .lab-vault-glass,
-.lab-vault:focus-visible .lab-vault-glass,
-.lab-vault.is-on .lab-vault-glass {
-  stroke: #fff;
-  stroke-width: 2;
-}
-.lab-vault-value,
-.lab-vault-name,
-.lab-vault-share {
-  paint-order: stroke;
-  stroke: rgba(10, 8, 30, 0.82);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-}
-.lab-vault-value {
-  fill: #fff;
-  font: 800 13px var(--font);
-}
-.lab-vault-name {
-  fill: var(--mute);
-  font: 600 11px var(--font);
-}
-.lab-vault-share {
-  fill: #4fd1a5;
-  font: 800 12px var(--font);
-}
-.lab-vault-spark {
-  animation: lab-bd-glow 2.4s ease-in-out infinite;
-}
-.lab-citizen-ring {
-  fill: none;
-  stroke: #4fd1a5;
-  stroke-width: 2;
-}
-.lab-citizen-label {
-  fill: rgba(242, 240, 250, 0.88);
-  font: 700 11px var(--font);
-  paint-order: stroke;
-  stroke: rgba(10, 8, 30, 0.85);
-  stroke-width: 3px;
-}
-.lab-citizen-label {
-  fill: #4fd1a5;
-}
-.lab-citizen-art {
-  pointer-events: none;
-}
-.lab-citizen-hit {
-  fill: #000;
-  fill-opacity: 0;
-  cursor: pointer;
-  outline: none;
-}
-.lab-citizen-hit:focus-visible {
-  stroke: #4fd1a5;
-  stroke-width: 2;
-  stroke-dasharray: 4 3;
-}
-.lab-citizen-beacon {
-  fill: #4fd1a5;
-  opacity: 0.55;
-  pointer-events: none;
-}
-.lab-citizen.is-on .lab-citizen-beacon {
-  opacity: 1;
-}
-.lab-mint-plaque rect {
-  fill: rgba(21, 18, 42, 0.9);
-  stroke: #f0b44a;
-  stroke-width: 1.5;
-}
-.lab-mint-plaque-num {
-  fill: #ffd27a;
-  font: 800 14px var(--font);
+  transition: opacity 0.25s linear;
 }
 .lab-sky-icon {
   flex: none;
-}
-.lab-fc-skypill .lab-sky-icon {
-  color: #ffe6b5;
-}
-.lab-fc-skypill.is-day .lab-sky-icon {
-  color: #2a1a08;
 }
 
 /* --- Weekly Data Brief drawer ------------------------------------------------------------ */
@@ -683,27 +416,17 @@
   }
 }
 
-/* --- Reduced motion: instant cuts, a calm world ------------------------------------------- */
-.is-still *,
-.lab-stage.is-still .lab-cam {
-  animation: none !important;
-  transition: none !important;
-}
+/* --- Reduced motion: instant cuts, a calm story ------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .lab-drawer,
-  .lab-hx-gauge {
+  .lab-drawer {
     animation: none !important;
   }
-  .lab-cam,
-  .lab-hab-badge,
-  .lab-fc-layer,
-  .lab-fc-lit,
   .lab-fc-windows,
-  .lab-fc-hand,
-  .lab-vault-body,
-  .lab-vault-lift,
-  .lab-gold-seam,
-  .scrolly-pill {
+  .band-hand,
+  .band-sky,
+  .band-fade,
+  .band-sun,
+  .band-glow {
     transition: none !important;
   }
 }
@@ -1428,7 +1151,7 @@
   z-index: 1;
   height: 34px;
   padding: 0 8px;
-  background: #15122a;
+  background: var(--band-solid, #15122a);
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   text-align: left;
   font: 600 11px/1.2 var(--font);
@@ -1770,343 +1493,578 @@ td .obs-inline-bar {
 }
 
 /* =============================================================================================
-   Biome-6 · Scrollytelling observatory (worldKit.tsx: ScrollyWorld, Chapter)
-   The world sticks in its stage and is never covered; chapters scroll natively beside it (≥ 1024 px)
-   or below it (phones), and the chapter crossing the reading line drives the gecko and the camera.
+   Biome-7 · Full-bleed vertical story (worldKit.tsx: Story, Band; scenes in the two worlds)
+   One page, one column: each band paints its scene edge to edge (behind everything, never
+   interactive) and holds a centred 980 px editorial column. A band's front ground is the next band's
+   crest, so the horizon flows from one band straight into the next.
    ============================================================================================= */
-.scrolly {
-  display: grid;
-  grid-template-columns: minmax(0, 54fr) minmax(500px, 46fr);
-  align-items: start;
+.story {
+  position: relative;
 }
-.scrolly-stage {
-  position: sticky;
-  top: 52px;
-  height: calc(100dvh - 52px);
+.story-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  background: var(--bg);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.scrolly-flow {
+
+/* Per-band palette: sky top → bottom, the solid behind sticky table headers, and the scene's ground
+   height (the Horizon's canvas height, which grows with the viewport past 1440 px). */
+.band-tone-twilight { --band-top: #131738; --band-bottom: #1d2a5c; --band-solid: #19214f; --gh: 210; }
+.band-tone-midnight { --band-top: #1d2a5c; --band-bottom: #0f1b3d; --band-solid: #141d48; --gh: 230; }
+.band-tone-deep { --band-top: #0f1b3d; --band-bottom: #0b2b34; --band-solid: #0d2538; --gh: 110; }
+.band-tone-gold { --band-top: #0b2b34; --band-bottom: #1f1a2c; --band-solid: #1a1f2e; --gh: 190; }
+.band-tone-volcanic { --band-top: #1c0f24; --band-bottom: #2d1428; --band-solid: #241226; --gh: 200; }
+.band-tone-lava { --band-top: #2d1428; --band-bottom: #231126; --band-solid: #281226; --gh: 170; }
+.band-tone-caldera { --band-top: #231126; --band-bottom: #191124; --band-solid: #1e1024; --gh: 210; }
+.band-tone-dusk { --band-top: #191124; --band-bottom: #141022; --band-solid: #171022; --gh: 170; }
+
+.band {
+  --ground: max(calc(var(--gh) * 1px), calc(var(--gh) * 100vw / 1440));
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  scroll-margin-top: 52px;
+  padding: clamp(84px, 9vw, 128px) 0 calc(var(--ground) + 28px);
+  background: linear-gradient(var(--band-top), var(--band-bottom));
+  color: #f4f1ea;
+  font: 500 15px/1.5 var(--font);
+}
+.band-tone-deep {
+  padding-bottom: calc(var(--ground) + 56px);
+}
+.band-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.band-scene > svg,
+.band-scene > div,
+.band-scene > span {
+  position: absolute;
+}
+.band-inner {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.band-board {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 40px;
-  padding: 84px 28px 120px;
+  gap: 18px;
 }
-
-/* The chapter rail: four pills pinned to the foot of the stage. */
-.scrolly-rail {
-  position: absolute;
-  z-index: 3;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  max-width: calc(100% - 24px);
-  padding: 4px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(21, 18, 42, 0.9);
+.band-board > .obs-hero {
+  min-width: 0;
 }
-.scrolly-pill {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 14px 0 6px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--paper);
-  font: 700 13px/1 var(--font);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-.scrolly-pill:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-.scrolly-pill-n {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  font: 800 12px/1 var(--font);
-}
-.scrolly-pill.is-on {
-  background: var(--ivory);
-  color: var(--ink);
-}
-.scrolly-pill.is-on .scrolly-pill-n {
-  background: var(--hab);
-  color: #15122a;
-}
-.scrolly-pill:focus-visible {
-  outline: 2px solid var(--ivory);
+.band :focus-visible {
+  outline: 2px solid #ffd27a;
   outline-offset: 2px;
 }
 
-/* Intro: the world's one title, a dek, and (on phones, where the bar drops the brand) the credit. */
-.scrolly-intro {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.scrolly-title {
-  margin: 0;
-  font: 800 clamp(28px, 2.6vw, 36px) / 1.08 var(--font);
+/* Headline, one line of context. */
+.band .obs-lead {
+  max-width: 30ch;
+  font: 800 clamp(28px, 3.4vw, 44px) / 1.08 var(--font);
   letter-spacing: -0.02em;
+  text-wrap: balance;
+  color: #f4f1ea;
 }
-.scrolly-dek {
-  margin: 0;
-  max-width: 58ch;
-  color: var(--mute);
-  font: 500 15px/1.5 var(--font);
+.band-lead-soft {
+  font-weight: 600;
+  color: rgba(244, 241, 234, 0.66);
 }
-.scrolly-credit {
-  margin: 0;
-  color: var(--mute);
-  font: 500 12px/1.4 var(--font);
+.band-sub {
+  margin: -8px 0 0;
+  max-width: 62ch;
+  color: rgba(244, 241, 234, 0.74);
+  font: 500 clamp(15px, 1.3vw, 17px) / 1.45 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.band-board p:not(.obs-lead) {
+  max-width: 60ch;
+}
+.band-board h3 {
+  margin: 0 0 6px;
+  font: 700 17px/1.25 var(--font);
+}
+.band .obs-muted,
+.band .obs-note,
+.band .ck-tip-head,
+.band .obs-table thead th {
+  color: rgba(244, 241, 234, 0.68);
 }
 
-/* One chapter: kicker, board, export row, collapsible methodology. */
-.chapter {
-  scroll-margin-top: 76px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  border-radius: 20px;
-  background: #15122a;
-  border: 1px solid color-mix(in srgb, var(--hab) 24%, rgba(255, 255, 255, 0.1));
-  font: 500 14px/1.5 var(--font);
-}
-.chapter-kicker {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--mute);
-  font: 600 14px/1.3 var(--font);
-}
-.chapter .obs-lead,
-.scrolly-title {
-  text-wrap: balance;
-}
-.chapter-n {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--hab);
-  color: #15122a;
-  font: 800 13px/1 var(--font);
-  letter-spacing: 0;
-}
-.chapter-board {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.chapter-board > .obs-hero {
-  min-width: 0;
-}
-.chapter-board h3 {
-  margin: 0 0 6px;
-  font: 700 16px/1.25 var(--font);
-}
-.chapter-board .ck-plot.is-fill {
+/* The charts float on the open sky: no card, a taller plot. */
+.band-board .ck-plot.is-fill {
   flex: none;
-  height: 300px;
+  height: 340px;
 }
-.chapter-board .obs-scroll {
-  max-height: 440px;
+.band-board .obs-scroll {
+  max-height: 460px;
 }
-.chapter-board .obs-board3 .obs-scroll {
-  height: 440px;
+.band-board .obs-board3 .obs-scroll {
+  max-height: none;
+  overflow: visible;
 }
-.chapter-foot {
+.band .obs-table tbody th,
+.band .obs-table tbody td {
+  border-bottom-color: rgba(244, 241, 234, 0.1);
+}
+.band .obs-table tbody tr:hover {
+  background: rgba(244, 241, 234, 0.05);
+}
+.band .obs-table tbody tr.is-on {
+  background: rgba(244, 241, 234, 0.08);
+}
+.band .ck-seg {
+  background: rgba(8, 8, 26, 0.34);
+  border-color: rgba(244, 241, 234, 0.16);
+}
+.band .obs-search {
+  background: rgba(8, 8, 26, 0.34);
+  border-color: rgba(244, 241, 234, 0.22);
+}
+
+/* Source, exports, Deep dive. */
+.band-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 12px;
+  border-top: 1px solid rgba(244, 241, 234, 0.16);
 }
-.chapter-src {
-  color: var(--mute);
-  font: 500 12px/1.4 var(--font);
+.band-src {
+  color: rgba(244, 241, 234, 0.66);
+  font: 500 13px/1.4 var(--font);
 }
-.chapter-exports {
+.band-exports {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.chapter-exports .obs-tool,
-.chapter-details .obs-tool,
-.chapter-more .obs-tool,
-.obs-venue-pools .obs-tool {
-  border-color: rgba(255, 255, 255, 0.18);
+.band .obs-tool {
+  border-color: rgba(244, 241, 234, 0.22);
 }
-.chapter :focus-visible {
-  outline: 2px solid var(--ivory);
-  outline-offset: 2px;
-}
-.chapter-details > summary,
-.chapter-more > summary {
-  display: flex;
+.band-deep > summary {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   min-height: 44px;
-  padding: 0 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 241, 234, 0.28);
+  background: rgba(8, 8, 26, 0.3);
   list-style: none;
   cursor: pointer;
   font: 700 14px/1.2 var(--font);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
-.chapter-details > summary::-webkit-details-marker,
-.chapter-more > summary::-webkit-details-marker {
+.band-deep > summary::-webkit-details-marker {
   display: none;
 }
-.chapter-details > summary::after,
-.chapter-more > summary::after {
-  content: '+';
-  font: 700 18px/1 var(--font);
-  color: var(--mute);
+.band-deep > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-top: -3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
 }
-.chapter-details[open] > summary::after,
-.chapter-more[open] > summary::after {
-  content: '−';
+.band-deep[open] > summary::after {
+  margin-top: 3px;
+  transform: rotate(-135deg);
 }
-.chapter-details > summary:hover,
-.chapter-more > summary:hover {
-  border-color: rgba(255, 255, 255, 0.32);
+.band-deep > summary:hover {
+  border-color: #f4f1ea;
+  background: rgba(8, 8, 26, 0.5);
 }
-.chapter-details-body,
-.chapter-more-body {
+.band-deep-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 2px 2px;
+  gap: 12px;
+  padding: 18px 0 4px;
 }
-.chapter-details-body p,
-.chapter-more-body p {
+.band-deep-body p {
   margin: 0;
+  max-width: 60ch;
 }
-.chapter-details-body h3,
-.chapter-more-body h3 {
-  margin: 8px 0 0;
-  font: 700 16px/1.25 var(--font);
+.band-deep-body h3 {
+  margin: 10px 0 0;
+  font: 700 17px/1.25 var(--font);
 }
-.chapter-details-body .obs-detail-chart {
-  height: 260px;
+.band-deep-body .obs-detail-chart {
+  height: 280px;
 }
-.chapter-more .obs-scroll {
-  max-height: 420px;
+.band-deep-body .obs-scroll {
+  max-height: 440px;
+}
+.band-next {
+  appearance: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 18px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #f4f1ea;
+  color: #16183a;
+  font: 800 15px/1 var(--font);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.band-next:hover {
+  background: #ffd27a;
 }
 
-/* Chapter 2 (DEX): the venue pills wrap instead of scrolling sideways. */
-.chapter-venues .ck-seg {
+/* Band 2 (DEX): the venue picker wraps instead of scrolling sideways. */
+.band-venues .ck-seg {
   display: flex;
   flex-wrap: wrap;
+  width: fit-content;
   overflow: visible;
 }
-.chapter-venues .ck-seg button {
-  height: 34px;
+.band-venues .ck-seg button {
+  height: 36px;
   padding: 0 14px;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
-/* --- World reactions ----------------------------------------------------------------------- */
-.lab-fc-layer.is-live,
-.lab-fc-lit.is-live {
-  transition: opacity 0.25s linear;
+/* The quick-jump rail: four dots on the right edge, named on hover and for the band being read. */
+.story-rail {
+  position: fixed;
+  z-index: 15;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  flex-direction: column;
+  align-items: flex-end;
 }
-.lab-vault-body,
-.lab-vault-lift {
-  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+.story-rail button {
+  appearance: none;
+  display: inline-flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 10px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #f4f1ea;
+  font: 700 13px/1 var(--font);
+  cursor: pointer;
 }
-.lab-vault.is-hot .lab-vault-glass {
-  stroke: #fff6dc;
-  stroke-width: 2;
-  fill-opacity: 1;
+.story-rail-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(244, 241, 234, 0.42);
+  transition: transform 0.2s ease, background-color 0.2s ease;
 }
-.lab-fc-hand,
-.lab-gold-seam {
+.story-rail-label {
+  opacity: 0;
+  transform: translateX(6px);
+  white-space: nowrap;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.story-rail button:hover,
+.story-rail button:focus-visible {
+  background: rgba(8, 8, 26, 0.62);
+}
+.story-rail button:hover .story-rail-label,
+.story-rail button:focus-visible .story-rail-label,
+.story-rail button.is-on .story-rail-label {
+  opacity: 1;
+  transform: none;
+}
+.story-rail button.is-on .story-rail-dot {
+  background: #ffd27a;
+  transform: scale(1.4);
+}
+.story-rail button:focus-visible {
+  outline: 2px solid #ffd27a;
+  outline-offset: 0;
+}
+@media (min-width: 1200px) {
+  .story-rail {
+    display: flex;
+  }
+}
+
+/* --- Scene kit -------------------------------------------------------------------------------- */
+.band-stars {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 520px;
+}
+.band-stars.is-faint {
+  opacity: 0.55;
+}
+.band-twinkle {
+  animation: band-twinkle 5s ease-in-out infinite;
+}
+.band-horizon {
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  display: block;
+  height: var(--ground) !important;
+}
+.band-crest {
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: block;
+}
+.band-sky,
+.band-fade {
+  inset: 0;
+}
+.band-sky,
+.band-fade,
+.band-sun,
+.band-glow {
+  transition: opacity 0.25s linear, background 0.25s linear;
+}
+.band-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lab-bd-breathe 7s ease-in-out infinite;
+}
+
+/* Band 1 · twilight city */
+.band-eclipse {
+  top: 34px;
+  right: max(-40px, calc(50% - 720px));
+  width: clamp(150px, 17vw, 240px);
+}
+.band-cloud {
+  left: var(--x);
+  top: 210px;
+  width: 150px;
+  animation: band-drift 28s ease-in-out infinite alternate;
+}
+.band-cloud.is-slow {
+  top: 330px;
+  width: 110px;
+  animation-duration: 36s;
+  animation-direction: alternate-reverse;
+}
+
+/* Band 2 · midnight Wall Street */
+.band-sun {
+  top: 14px;
+  width: 120px;
+  height: 120px;
+  margin-left: -60px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6dc 0 16%, rgba(255, 210, 122, 0.45) 17%, rgba(255, 210, 122, 0) 70%);
+}
+.band-clocktower {
+  left: 2.5%;
+  bottom: 0;
+  width: clamp(62px, 8vw, 118px);
+}
+.band-hand {
   transition: transform 0.25s ease-out;
 }
-/* The hatchery's terraces ease in script, frame by frame; a CSS ease on top would make labels trail. */
-.lab-world-hatchery .lab-hab-badge {
-  transition: none;
+
+/* Band 3 · the Solana deep */
+.band-surface {
+  z-index: 1;
 }
-.lab-hx-gauge {
-  animation: lab-fade 0.35s ease both;
+.band-ray {
+  top: 0;
+  width: 120px;
+  height: 78%;
+  background: linear-gradient(rgba(180, 240, 235, 0.14), transparent);
+  clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%);
+  transform-origin: top center;
+  animation: band-sway 9s ease-in-out infinite;
 }
-.lab-hx-gauge-glass {
-  fill: rgba(255, 255, 255, 0.08);
-  stroke: rgba(255, 255, 255, 0.5);
-  stroke-width: 1.5;
+.band-turtle {
+  left: 0;
+  animation: band-swim linear infinite;
 }
-.lab-hx-gauge-ci {
-  fill: rgba(255, 241, 176, 0.3);
-  stroke: #fff1b0;
-  stroke-width: 1;
+.band-turtle svg {
+  display: block;
+  width: 100%;
 }
-.lab-hx-gauge-whisker {
-  stroke: #fff1b0;
-  stroke-width: 2;
+.band-flipper {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+  animation: band-paddle 2.6s ease-in-out infinite;
+}
+.band-flipper.is-back {
+  transform-origin: 100% 0%;
+  animation-direction: reverse;
+}
+.band-bubble {
+  border-radius: 50%;
+  border: 1px solid rgba(180, 240, 235, 0.4);
+  animation: band-rise linear infinite;
+}
+.band-kelp {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: band-kelp 6s ease-in-out infinite;
 }
 
-@media (min-width: 1024px) {
-  .scrolly-credit {
-    display: none;
+/* Band 4 · the gold horizon */
+.band-dusk {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 45%;
+  background: linear-gradient(rgba(244, 185, 66, 0), rgba(244, 185, 66, 0.07) 55%, rgba(255, 138, 58, 0.16));
+}
+
+/* DEX bands · the caldera */
+.band-moon {
+  top: 40px;
+  right: max(-30px, calc(50% - 700px));
+  width: clamp(150px, 16vw, 220px);
+}
+.band-lava-glow {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40%;
+  background: linear-gradient(rgba(255, 106, 42, 0), rgba(255, 106, 42, 0.07) 60%, rgba(255, 106, 42, 0.16));
+}
+.band-seam {
+  animation: lab-bd-glow 3.6s ease-in-out infinite;
+}
+.band-plume {
+  animation: lab-bd-drift 11s ease-in-out infinite alternate;
+}
+.band-ember {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #ffb347;
+  opacity: 0;
+  animation: band-ember linear infinite;
+}
+
+@keyframes band-twinkle {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes band-drift {
+  from {
+    transform: translateX(-30px);
+  }
+  to {
+    transform: translateX(30px);
+  }
+}
+@keyframes band-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+    opacity: 0.75;
+  }
+  50% {
+    transform: rotate(5deg);
+    opacity: 1;
+  }
+}
+@keyframes band-swim {
+  from {
+    transform: translateX(-220px);
+  }
+  to {
+    transform: translateX(calc(100vw + 40px));
+  }
+}
+@keyframes band-paddle {
+  50% {
+    transform: rotate(-14deg);
+  }
+}
+@keyframes band-rise {
+  from {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-280px);
+    opacity: 0;
+  }
+}
+@keyframes band-kelp {
+  50% {
+    transform: skewX(6deg);
+  }
+}
+@keyframes band-ember {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(10px, -120px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .band-scene *,
+  .band-deep > summary::after,
+  .story-rail * {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
-/* Phones and tablets: a 34dvh live world under the bar, chapters full width below it. */
+/* Phones and tablets: a tighter column, 44 px targets, the top bar drops the brand. */
 @media (max-width: 1023px) {
-  .scrolly {
-    display: block;
+  .band-inner {
+    padding: 0 16px;
+    gap: 18px;
   }
-  .scrolly-stage {
-    z-index: 10;
-    height: 34dvh;
-    min-height: 240px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  .band {
+    padding-top: 64px;
   }
-  .scrolly-flow {
-    gap: 28px;
-    padding: 16px 14px 80px;
+  .band-board .ck-plot.is-fill {
+    height: 260px;
   }
-  .chapter {
-    scroll-margin-top: calc(52px + max(34dvh, 240px) + 12px);
-    padding: 18px 16px;
-    gap: 14px;
+  .band-venues .ck-seg button {
+    height: 44px;
   }
-  .scrolly-rail {
-    bottom: 8px;
-  }
-  .scrolly-pill {
+  .band .obs-tool,
+  .band .obs-row-detail {
     min-height: 44px;
     min-width: 44px;
-    padding: 0 12px 0 8px;
-  }
-  .scrolly-pill:not(.is-on) {
-    padding: 0 8px;
     justify-content: center;
-  }
-  .scrolly-pill:not(.is-on) .scrolly-pill-label {
-    display: none;
   }
   .lab-topbar {
     grid-template-columns: auto 1fr;
@@ -2135,29 +2093,13 @@ td .obs-inline-bar {
   .lab-brief-btn {
     padding: 0 12px;
   }
-  .chapter-board .ck-plot.is-fill {
-    height: 240px;
-  }
-  .chapter-board .obs-board3 .obs-scroll {
-    height: 420px;
-  }
-  .chapter-venues .ck-seg button {
-    height: 44px;
-  }
-  .chapter-exports .obs-tool,
-  .chapter-details .obs-tool {
-    min-height: 44px;
-    min-width: 44px;
-    justify-content: center;
-  }
-  .chapter .obs-row-detail {
-    min-height: 44px;
-  }
 }
-
-/* Prose inside a chapter keeps a readable measure in the wide column. */
-.chapter-board p:not(.obs-lead),
-.chapter-details-body p,
-.chapter-more-body p {
-  max-width: 34em;
+@media (max-width: 520px) {
+  .band-eclipse,
+  .band-moon {
+    opacity: 0.8;
+  }
+  .band-cloud {
+    display: none;
+  }
 }

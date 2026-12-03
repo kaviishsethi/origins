@@ -1,8 +1,8 @@
-// The four RWAs vs. Wall Street chapters (/api/rwa), read beside the live world (FirstCitiesWorld).
-// Each board: one finding computed from live numbers, at most two flat figures and one hero visual,
-// and every control that moves the chart also moves its landmark in the sticky world.
-//   1 · The RWA Stack: onchain value against the TradFi market it copies (log dumbbell), or turnover,
-//       with the Top Products Leaders table folded out underneath.
+// The four RWAs vs. Wall Street boards (/api/rwa), each the content of one full-bleed band
+// (FirstCitiesWorld). Each board: a headline computed from live numbers, one line of context and the
+// real chart with its controls; the band's Deep dive holds the tables and methodology.
+//   1 · The RWA Stack: onchain value against the TradFi market it copies (log dumbbell), or turnover;
+//       the Top Products table lives in the band's Deep dive.
 //   2 · 24/7 vs. NYSE: hourly price over NYSE session bands with a shared-x hourly volume panel, and
 //       ▶ Play 168h, which scrubs the whole week in about twelve seconds.
 //   3 · Solana RWAs: the sortable, searchable, paginated catalog with Solana-scoped value.
@@ -16,7 +16,7 @@ import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { CLASS_COLOR, ChartHead, ChartTip, FONT, INK, Legend, SERIES, Seg, downloadCsv, niceTicks, useChartSize, useNarrow, useSeriesToggle, type TipRow } from './chartKit.tsx';
 import { dayTs, fmtDay, fmtDelta, fmtPrice, fmtRate, fmtRunway, fmtShare, fmtUsdAxis, fmtUsdShort, fmtVolume } from './labData.ts';
 import { TimeChart, type Series } from './TimeChart.tsx';
-import { DeltaText, KpiStrip, SheetLead, activateOnKey } from './worldKit.tsx';
+import { DeltaText, SheetLead, activateOnKey } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -48,8 +48,8 @@ export type StackView = 'scale' | 'turnover';
 type ClassId = TradFiScaleItem['id'];
 
 /**
- * `view` re-heights the world's glass towers; `hot` (hover/focus on a row) lights a tower and `selected`
- * (a tower clicked in the world, or a row clicked here) highlights its row.
+ * `hot` (hover/focus on a row) shows that class's card and `selected`
+ * (a row clicked here) highlights its row.
  */
 export function StackBoard({ data, view, onView, selected, onSelect, hot, onHot }: {
   data: RwaBiomeData;
@@ -69,11 +69,10 @@ export function StackBoard({ data, view, onView, selected, onSelect, hot, onHot 
   const mode = hasTurnover ? view : 'scale';
   return (
     <>
-      <SheetLead>Tokenized assets make up at most {fmtShare(share)} of their benchmark markets.</SheetLead>
-      <KpiStrip items={[
-        { label: 'Excluding Stablecoins', value: fmtCompactUsd(exStable) },
-        ...(equities ? [{ label: 'Equities Gap', value: fmtRunway(equities.headroomMultiple) }] : []),
-      ]} />
+      <SheetLead>How much of Wall Street lives onchain?</SheetLead>
+      <p className="band-sub">
+        {fmtCompactUsd(exStable)} excluding stablecoins{equities ? ` · ${fmtRunway(equities.headroomMultiple)} US equities gap` : ''} · at most {fmtShare(share)} of any market
+      </p>
       <section className="obs-hero">
         <ChartHead controls={
           <>
@@ -371,11 +370,8 @@ export function ClockBoard({ data, tickerId, onTicker, hourIdx, onHourIdx, reduc
       <SheetLead>{vol !== undefined && share !== undefined
         ? `${share.toFixed(1)}% of ${ticker} top-pool volume traded while the NYSE was closed.`
         : `${ticker} kept pricing while the NYSE was closed.`}</SheetLead>
-      <KpiStrip items={[
-        { label: 'NYSE Closed', value: `${closed}%` },
-        ...(share !== undefined ? [{ label: 'Off-Hours Volume', value: `${share.toFixed(1)}%` }] : []),
-      ]} />
-      <section className="obs-hero">
+      <p className="band-sub">The NYSE was closed for {closed}% of the week’s {n - 1} hours. Onchain, {ticker} never stopped.</p>
+      <section className="obs-hero obs-clock">
         <ChartHead controls={
           <>
             <Seg label="Tokenized stock" value={a.coinId} onChange={onTicker} options={assets.map((x) => [x.coinId, `$${x.symbol}`] as const)} />
@@ -626,8 +622,8 @@ export function useCatalogQuery(enabled: boolean) {
   };
 }
 
-/** `onSpotlight` hears a tracked asset's coin id while its row is hovered or focused (its citizen lights up). */
-export function SolanaBoard({ data, selected, query, onSpotlight }: { data: RwaBiomeData; selected: string; query: ReturnType<typeof useCatalogQuery>; onSpotlight: (coinId: string | null) => void }) {
+/** The full catalog, a page at a time; a row opens its volume, price, mint, holders and GeckoTerminal link. */
+export function SolanaBoard({ data, query }: { data: RwaBiomeData; query: ReturnType<typeof useCatalogQuery> }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const holders = useMemo(() => new Map(data.solanaAssets.map((a) => [a.mint, a])), [data.solanaAssets]);
   const { page, totals, error, offset, q, filter, sort, setQ, setFilter, setSort, setOffset } = query;
@@ -640,7 +636,7 @@ export function SolanaBoard({ data, selected, query, onSpotlight }: { data: RwaB
       {total !== undefined && <SheetLead>{catalogNumber(total)} Solana RWAs{value && scoped ? ` (${fmtUsdShort(value, 2)} verified across ${catalogNumber(scoped)} chain-valued mints)` : ''}.</SheetLead>}
       <section className="obs-hero obs-board3">
         <div className="obs-table-controls">
-          <input className="obs-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tokens…" aria-label="Search Solana RWA tokens" />
+          <input className="obs-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={total ? `Search ${catalogNumber(total)} assets…` : 'Search assets…'} aria-label="Search Solana RWA tokens" />
           <Seg label="Filter by type" value={filter} onChange={setFilter} options={[[ 'all', 'All' ], [ 'treasuries', 'Treasuries' ], [ 'stocks', 'Stocks' ], [ 'credit-funds', 'Credit' ], [ 'gold', 'Gold' ]]} />
         </div>
         <div className="obs-catalog-page">
@@ -661,13 +657,9 @@ export function SolanaBoard({ data, selected, query, onSpotlight }: { data: RwaB
               {page?.items.map((r) => {
                 const open = expanded === r.mint;
                 return <Fragment key={r.mint}>
-                  <tr className={holders.get(r.mint)?.coinId === selected ? 'is-on' : undefined}
-                    onPointerEnter={() => onSpotlight(holders.get(r.mint)?.coinId ?? null)}
-                    onPointerLeave={() => onSpotlight(null)}
-                    onFocus={() => onSpotlight(holders.get(r.mint)?.coinId ?? null)}
-                    onBlur={() => onSpotlight(null)}>
+                  <tr className={open ? 'is-on' : undefined}>
                     <th scope="row"><button type="button" className="obs-token obs-row-detail" aria-expanded={open} onClick={() => setExpanded(open ? null : r.mint)}>
-                      <b>{r.symbol}</b><span>{r.name}</span>{holders.has(r.mint) && <i className="obs-tracked" title="Walks the plaza in the world">On the plaza</i>}
+                      <b>{r.symbol}</b><span>{r.name}</span>
                     </button></th>
                     <td className="obs-dim">{BUCKET_NAME[r.bucket]}</td>
                     <td className="num">{r.marketCapScope === 'solana' && r.marketCapUsd > 0 ? fmtUsdShort(r.marketCapUsd) : '—'}</td>
@@ -675,6 +667,7 @@ export function SolanaBoard({ data, selected, query, onSpotlight }: { data: RwaB
                   {open && <tr><td colSpan={3}><div className="obs-detail-fields">
                     <span>24h Vol {fmtVolume(r.volume24hUsd || null)}</span>
                     <span>Price {fmtPrice(r.priceUsd || null)}</span>
+                    {holders.get(r.mint)?.holdersCount != null && <span>Holders {holders.get(r.mint)!.holdersCount!.toLocaleString('en-US')}</span>}
                     <span>Mint <code>{r.mint}</code></span>
                     <a className="obs-tool" href={r.geckoTerminalUrl} target="_blank" rel="noopener noreferrer">GeckoTerminal <ExternalLinkIcon /></a>
                   </div></td></tr>}
@@ -726,7 +719,7 @@ function wrapperPairs(products: RwaProductLeader[]): Array<[RwaProductLeader, Rw
     .sort((a, b) => b[0].marketCapUsd - a[0].marketCapUsd);
 }
 
-/** Chapter 1's fold-out: every product, sortable, with its CSV and the same-stock wrapper pairs. */
+/** Band 1's Deep dive: every top product, sortable, with its CSV and the same-stock wrapper pairs. */
 export function ProductsLeaders({ data }: { data: RwaBiomeData }) {
   const products = data.topProducts ?? [];
   const [sort, setSort] = useState<Sort<ProdKey>>({ key: 'marketCapUsd', dir: -1 });
@@ -739,9 +732,8 @@ export function ProductsLeaders({ data }: { data: RwaBiomeData }) {
   const treasury = data.tradfiScale.find((s) => s.id === 'treasuries')?.tokenizedUsd;
   const stocks = data.tradfiScale.find((s) => s.id === 'equities')?.tokenizedUsd;
   return (
-    <details className="chapter-more">
-      <summary>Top Products Leaders ({products.length})</summary>
-      <div className="chapter-more-body">
+    <>
+      <h3>Top {products.length} RWA products</h3>
         {treasury && stocks && <p className="obs-note">Tokenized Treasuries are {(treasury / stocks).toFixed(1)}× the size of tokenized stocks.</p>}
         <ProductTable rows={products} sort={sort} onSort={setSort} />
         <div className="obs-actions">
@@ -757,8 +749,7 @@ export function ProductsLeaders({ data }: { data: RwaBiomeData }) {
             </ul>
           </>
         )}
-      </div>
-    </details>
+    </>
   );
 }
 
@@ -877,12 +868,12 @@ export function GoldBoard({ data, scrub }: { data: RwaBiomeData; scrub: [number 
     : [{ id: 'cap', name: 'Market cap', color: CLASS_COLOR.gold, values: h.map((p) => p.marketCapUsd) }];
   return (
     <>
-      <SheetLead>Tokenized gold reached {fmtUsdShort(last.marketCapUsd)}. {hasComparison ? `Implied supply ${supply.tone === 'up' ? 'grew' : 'changed'} ${supply.text}.` : `Market cap changed ${cap.text}.`}</SheetLead>
+      <SheetLead>Tokenized Gold <span className="band-lead-soft">({h.length} complete days)</span></SheetLead>
+      <p className="band-sub">Reached {fmtUsdShort(last.marketCapUsd)}. {hasComparison ? `Implied supply ${supply.tone === 'up' ? 'grew' : 'changed'} ${supply.text}; market cap ${cap.text}.` : `Market cap changed ${cap.text}.`}</p>
       <section className="obs-hero">
-        <h3 className="obs-h4">{h.length} complete days</h3>
         <ChartHead controls={hasComparison ? (
           <>
-            <Seg label="Gold measure" value={view} onChange={setView} options={[[ 'cap', 'Market Cap' ], [ 'supply', 'Supply vs. Price' ]]} />
+            <Seg label="Gold measure" value={view} onChange={setView} options={[[ 'cap', 'Market Cap' ], [ 'supply', 'Indexed to 100' ]]} />
             {indexed && <span className="ck-legend is-static">{series.map((s) => <span key={s.id}><i style={{ background: s.color }} />{s.name}</span>)}</span>}
           </>
         ) : undefined} />

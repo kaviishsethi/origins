@@ -25,6 +25,7 @@ import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { effectiveCloseDate } from '../wrapped/wrappedDeck.ts';
 import { useRwaData } from '../lab/useExtinctionLab.ts';
 import {
+  GATEWAY_APPROACH_D,
   ROAM,
   TRAIL_LEN,
   buildTrailHeights,
@@ -80,6 +81,7 @@ const EXHIBIT_INDEX = new Map(MUSEUM_EXHIBITS.map((e, i) => [e.id, i]));
 const promptName = (e: MuseumExhibit) => (e.title.includes(': ') ? e.title.split(': ')[1] : e.title);
 
 const EXPLORED_KEY = 'origins.museum.explored.v1';
+const FAREWELL_MS = 650;
 function loadExplored(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(EXPLORED_KEY) ?? '[]');
@@ -246,11 +248,15 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const sceneRef = useRef<FirstPersonScene | null>(null);
   const fallbackRef = useRef(p.onFallback);
   fallbackRef.current = p.onFallback;
+  const navigateRef = useRef(p.onNavigate);
+  navigateRef.current = p.onNavigate;
   const [pose, setPose] = useState<ScenePose>(() => ({ d: startD, x: trailCenterX(startD), yaw: 0, speed: 0 }));
   const [auto, setAuto] = useState(false);
   const [moved, setMoved] = useState(false);
   const [firstPerson, setFirstPerson] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [farewell, setFarewell] = useState(false);
+  const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
   const startRef = useRef(startD);
   const d = pose.d;
 
@@ -291,6 +297,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
           onContextLost: () => fallbackRef.current(),
           onNear: setNearId,
           onInspect: (id) => inspectRef.current(id),
+          onReachEnd: () => setFarewell(true),
         },
       );
     } catch {
@@ -304,6 +311,16 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
       sound.setScrollSpeed(0);
     };
   }, [plan]);
+
+  useEffect(() => {
+    if (!farewell) return;
+    if (reducedMotion) {
+      navigateRef.current('hub');
+      return;
+    }
+    const id = window.setTimeout(() => navigateRef.current('hub'), FAREWELL_MS);
+    return () => window.clearTimeout(id);
+  }, [farewell, reducedMotion]);
 
   // The 2026 sign counts the live Solana RWA catalogue once it loads.
   const rwa = useRwaData();
@@ -365,7 +382,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
 
   // Any open panel pauses the walk (and releases pointer lock); the rings show what you've explored.
   const overlay = boardOpen || placard !== null || dirOpen;
-  useEffect(() => sceneRef.current?.setPaused(overlay), [overlay, plan]);
+  useEffect(() => sceneRef.current?.setPaused(overlay || farewell), [overlay, farewell, plan]);
   useEffect(() => sceneRef.current?.setVisited(explored), [explored, plan]);
   useEffect(() => {
     if (!arriving) return;
@@ -475,7 +492,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
         </div>
       </header>
 
-      {banner && (
+      {banner && d < GATEWAY_APPROACH_D - 4 && (
         <div key={banner.n} className="fp-area-banner" aria-live="polite">
           <span className="fp-area-kicker">{banner.kicker}</span>
           <span className="fp-area-sub">{banner.sub}</span>
@@ -622,6 +639,11 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
 
       {placardEx && <MuseumPlacard key={placardEx.id} exhibit={placardEx} world={world} onStep={stepPlacard} onClose={closePlacard} />}
       {dirOpen && <MuseumDirectory explored={explored} touch={touch} onPick={goExhibit} onClose={() => setDirOpen(false)} />}
+      {farewell && !reducedMotion && (
+        <div className="fp-farewell" role="status" style={{ animationDuration: `${FAREWELL_MS}ms` }}>
+          <span>That’s been Solana. So far.</span>
+        </div>
+      )}
     </div>
   );
 }

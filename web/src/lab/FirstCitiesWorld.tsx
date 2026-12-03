@@ -1,28 +1,19 @@
-// RWAs vs. Wall Street (/lab, the Data Biome's front door): a scrollytelling observatory. A twilight
-// promenade stays live in the sticky stage while four chapters scroll beside it (below it on phones);
-// the chapter the reader is on walks the gecko to its landmark and pans the camera there.
-//   1 · The RWA Stack (glass vault towers): Scale ↔ Turnover re-heights the towers; a dumbbell row
-//       lights its tower and a tower selects its row. Top Products Leaders folds out underneath.
-//   2 · 24/7 vs. NYSE (clocktower): ▶ Play 168h, or scrubbing an hour, turns the clock hands, cycles the
-//       sky (sunset → midnight → dawn) and lights the skyline brighter with off-hours volume.
-//   3 · Solana RWAs (exchange plaza): the full paginated catalog; a tracked asset's row spotlights its
-//       citizen on the plaza.
-//   4 · Tokenized Gold (gold strata mountain): scrubbing the complete-day series sets the gold fill.
-// ?board=1…4 (or stack|clock|plaza|gold; the old hall/mint ids still resolve) scrolls to a chapter.
+// RWAs vs. Wall Street (/lab, the Data Biome's front door): one full-bleed vertical story in four
+// Kurzgesagt bands, each a real chart in a centred editorial column over its own scene.
+//   1 · Twilight city: the RWA Stack log dumbbell (or turnover bars); Deep dive holds the Top Products.
+//   2 · Midnight Wall Street: the 168-hour price + volume chart. ▶ Play 168h, or scrubbing an hour,
+//       shifts the band's whole sky through the Wall Street day, turns the clocktower's hands and lights
+//       the skyline's windows with off-hours volume.
+//   3 · The Solana deep: the full paginated, searchable catalog of every Solana RWA.
+//   4 · The gold horizon: 365 complete days of tokenized gold, then on to the DEX story.
+// ?board=1…4 (or stack|clock|plaza|gold; the old hall/mint ids still resolve) scrolls to a band.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
-import { ART, ArtSharedDefs, ArtSprite } from '../art/registry.ts';
-import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
-import { ATMOSPHERE_DEFS, createRng, filmFinish } from '../world/atmosphere.ts';
-import { FIRST_CITIES_PALETTE } from '../world/palettes.ts';
-import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
-import { Attribution } from '../components/Attribution.tsx';
-import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { SkyIcon } from './LabIcon.tsx';
-import { fmtCount, fmtShare, fmtUsdShort } from './labData.ts';
+import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import type { RwaBiomeData, TradFiScaleItem } from '../../../shared/types.ts';
+import { createRng } from '../world/atmosphere.ts';
+import { fmtDateStr } from '../world/terrain.ts';
+import { buildTowers } from './BiomeBackdrop.tsx';
 import {
-  CLASS_NAME,
   ClockBoard,
   ClockDetails,
   GoldBoard,
@@ -35,7 +26,6 @@ import {
   exportGoldCsv,
   exportHourlyCsv,
   goldComplete,
-  stackClasses,
   useCatalogQuery,
   type StackView,
 } from './RwaBiome.tsx';
@@ -43,72 +33,58 @@ import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import '../styles/rwa-boards.css';
 import {
-  Chapter,
+  Band,
+  Crest,
   GroupedTowerRow,
-  ScrollyWorld,
-  WalkingGecko,
-  activateOnKey,
-  buildTerrain,
-  cameraTransform,
-  groundBand,
+  Horizon,
+  SCENE_W,
+  StarField,
+  Story,
+  cssVar,
+  hillPath,
   initialChapter,
   setLabParams,
-  surfaceCap,
   useDeepLinkJump,
-  useElementSize,
   useScrolly,
   useWorldKeys,
-  type ChapterTab,
+  type BandTab,
 } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
-const PAL = FIRST_CITIES_PALETTE;
 
 type ChapterId = 'stack' | 'clock' | 'plaza' | 'gold';
-const CHAPTERS: ReadonlyArray<{ id: ChapterId; sign: string; title: string; accent: string; source: string; method: string }> = [
+const CHAPTERS: ReadonlyArray<{ id: ChapterId; label: string; name: string; source: string; method: string }> = [
   {
     id: 'stack',
-    sign: 'RWA Stack',
-    title: 'The RWA Stack',
-    accent: '#6ea8fe',
+    label: 'RWA Stack',
+    name: 'The RWA Stack',
     source: 'CoinGecko · TradFi benchmarks',
     method: 'Onchain value is each CoinGecko RWA category’s market cap; the TradFi market is the cited benchmark (gold at the live tokenized gold price). Share = onchain ÷ TradFi; the multiple is TradFi ÷ onchain. Turnover = category 24h volume ÷ market cap. Top Products are CoinGecko’s largest tokenized Treasury funds and tokenized stocks by all-chain market cap; a dash means CoinGecko reports no 24h volume.',
   },
   {
     id: 'clock',
-    sign: '24/7 vs. NYSE',
-    title: '24/7 vs. NYSE',
-    accent: '#f4b942',
+    label: '24/7 vs. NYSE',
+    name: '24/7 vs. NYSE',
     source: 'CoinGecko · NYSE',
     method: 'Each hour is tagged NYSE open or closed at its midpoint (weekends, holidays and early closes count as closed). Off-hours volume is the share of the top Solana pool’s 168 hourly candles traded while the NYSE was closed. Spread compares the Solana price with CoinGecko’s tokenized reference price.',
   },
   {
     id: 'plaza',
-    sign: 'Solana RWAs',
-    title: 'Solana RWAs',
-    accent: '#4fd1a5',
+    label: 'Solana RWAs',
+    name: 'Solana RWAs',
     source: 'CoinGecko · DeFiLlama · Tokens.xyz',
     method: 'Verified Solana value uses chain-specific registry figures and CoinGecko’s SPL supply × price where available. DeFiLlama measures protocol TVL separately.',
   },
   {
     id: 'gold',
-    sign: 'Gold',
-    title: 'Tokenized Gold',
-    accent: '#f4b942',
+    label: 'Gold',
+    name: 'Tokenized Gold',
     source: 'CoinGecko',
     method: 'Market cap is CoinGecko’s tokenized-gold RWA series; its latest close is the gold value on The RWA Stack. Implied supply = market cap ÷ gold price per troy ounce, so “Indexed to 100” splits growth into new tokenized ounces and gold’s own price.',
   },
 ];
 const IDS = CHAPTERS.map((c) => c.id);
-const TABS: ChapterTab[] = CHAPTERS.map((c) => ({ id: c.id, label: c.sign, color: c.accent }));
-/** Promenade heights: gentle, a city street rather than a mountain path. */
-const HEIGHTS = [0.15, 0.5, 0.75, 0.3];
-/** Room each district needs, relative to the others (the plaza holds seven citizens, the vault five towers). */
-const WEIGHTS = [1.15, 0.8, 1.7, 0.95];
-/** Where the gecko stands on each district's plateau, as a share of its half-width (beside the landmark). */
-const STAND = [0.86, -0.62, -0.82, -0.78];
-/** Startled by how small onchain still is at the Vault; cheering the citizens on the Plaza. */
-const POSE: Record<ChapterId, GeckoPose> = { stack: 'startled', clock: 'walk', plaza: 'cheer', gold: 'walk' };
+const TABS: BandTab[] = CHAPTERS.map((c) => ({ id: c.id, label: c.label }));
 
 /** Wall Street time, for the clock face and the sky. */
 function nyTime(ts: number): { h: number; m: number } {
@@ -117,24 +93,17 @@ function nyTime(ts: number): { h: number; m: number } {
   return { h: get('hour') % 24, m: get('minute') };
 }
 
-/** The sky at a Wall Street hour: full day 08:30–17:00, a warm band at sunset and dawn, night between. */
-function skyMix(hour: number): { day: number; dusk: number } {
-  const ramp = (x: number, a: number, b: number) => Math.max(0, Math.min(1, (x - a) / (b - a)));
-  const day = ramp(hour, 6.5, 8.5) * (1 - ramp(hour, 17, 19));
-  const dusk = Math.max(0, 1 - Math.abs(hour - 18.2) / 2) + Math.max(0, 1 - Math.abs(hour - 6.3) / 1.6);
-  return { day, dusk: Math.min(1, dusk) };
-}
-
 export function FirstCitiesWorld({
   rwa,
-  split,
   reducedMotion,
   keysEnabled,
+  onNext,
 }: {
   rwa: Resource<RwaBiomeData>;
-  split: boolean;
   reducedMotion: boolean;
   keysEnabled: boolean;
+  /** The closing call to action: on to Token Launchpads & DEXs. */
+  onNext: () => void;
 }) {
   const data = rwa.data;
   const [deep] = useState(() => initialChapter(IDS, { hall: 'stack', mint: 'gold' }));
@@ -143,72 +112,27 @@ export function FirstCitiesWorld({
   useEffect(() => setLabParams({ board: active === 0 ? null : String(active + 1) }), [active]);
   useWorldKeys(keysEnabled, CHAPTERS.length, active, jump, () => undefined);
 
-  // Chapter 1
+  // Band 1
   const [stackView, setStackView] = useState<StackView>('scale');
   const [scaleId, setScaleId] = useState<TradFiScaleItem['id']>('stablecoins');
   const [stackHot, setStackHot] = useState<TradFiScaleItem['id'] | null>(null);
-  // Chapter 2
+  // Band 2
   const [tickerId, setTickerId] = useState('');
   const [hourIdx, setHourIdx] = useState<number | null>(null);
-  const [manualDay, setManualDay] = useState(false);
-  // Chapter 3
-  const [assetId, setAssetId] = useState('');
-  const [assetHot, setAssetHot] = useState<string | null>(null);
+  // Band 3
   const catalog = useCatalogQuery(Boolean(data));
-  // Chapter 4
+  // Band 4
   const [goldIdx, setGoldIdx] = useState<number | null>(null);
 
-  const citizens = useMemo(() => (data ? [...data.solanaAssets].sort((a, b) => (b.holdersCount ?? -1) - (a.holdersCount ?? -1)) : []), [data]);
   const asset = data?.offHours.find((x) => x.coinId === tickerId) ?? data?.offHours[0];
   const hour = asset && hourIdx !== null ? (asset.hourlyPoints[hourIdx] ?? null) : null;
   const maxVol = useMemo(() => Math.max(1, ...(asset?.hourlyPoints.map((p) => p.volumeUsd ?? 0) ?? [])), [asset]);
-  const nyseOpen = hour ? hour.nyseOpen : manualDay;
-  const clockTs = hour?.ts ?? Date.now();
-  const skyHour = hour ? (({ h, m }) => h + m / 60)(nyTime(hour.ts)) : manualDay ? 12.5 : 22;
+  const ny = hour ? nyTime(hour.ts) : null;
   // Off-hours candles light the skyline in proportion to their volume (square root, so quiet hours still read).
-  const glow = hour ? (hour.nyseOpen ? 0.3 : 0.45 + 0.55 * Math.sqrt((hour.volumeUsd ?? 0) / maxVol)) : manualDay ? 0.3 : 0.9;
+  const glow = hour ? (hour.nyseOpen ? 0.25 : 0.4 + 0.6 * Math.sqrt((hour.volumeUsd ?? 0) / maxVol)) : 0.85;
   const gold = useMemo(() => (data ? goldComplete(data) : []), [data]);
-  const goldMax = Math.max(1, ...gold.map((p) => p.marketCapUsd));
-  const goldPt = gold[goldIdx ?? gold.length - 1];
 
   const embed = embedSnippet('/embed/rwa', 'RWAs vs. Wall Street · Origins', 680);
-  const toChapter = (i: number) => {
-    if (i !== active) jump(i);
-  };
-
-  const stage = (
-    <CityStage
-      data={data}
-      citizens={citizens}
-      index={active}
-      onPick={toChapter}
-      stackView={stackView}
-      scaleId={scaleId}
-      stackLit={stackHot}
-      onScale={(id) => {
-        setScaleId(id);
-        toChapter(0);
-      }}
-      nyseOpen={nyseOpen}
-      skyHour={skyHour}
-      glow={glow}
-      clockTs={clockTs}
-      onSky={() => {
-        setHourIdx(null);
-        setManualDay((v) => !v);
-        toChapter(1);
-      }}
-      assetId={assetHot ?? (assetId || citizens[0]?.coinId || '')}
-      onAsset={(id) => {
-        setAssetId(id);
-        toChapter(2);
-      }}
-      goldLevel={goldPt ? goldPt.marketCapUsd / goldMax : 0}
-      goldLabel={goldPt ? `${fmtUsdShort(goldPt.marketCapUsd)} · ${fmtDateStr(goldPt.date)}` : ''}
-      split={split}
-      reducedMotion={reducedMotion}
-    />
-  );
 
   const loading = (
     <div className="lab-state" role={rwa.loading ? 'status' : 'alert'}>
@@ -216,7 +140,7 @@ export function FirstCitiesWorld({
         <p>Reading tokenized stocks, gold and dollars from CoinGecko…</p>
       ) : (
         <>
-          <p>{rwa.error ?? 'This world is still being built.'}</p>
+          <p>{rwa.error ?? 'This story is still loading.'}</p>
           <button type="button" className="origins-btn origins-btn-primary" onClick={rwa.retry}>
             Try again
           </button>
@@ -225,38 +149,26 @@ export function FirstCitiesWorld({
     </div>
   );
 
-  const method = (c: (typeof CHAPTERS)[number], extra: ReactNode) => (
+  const method = (c: (typeof CHAPTERS)[number], extra?: ReactNode) => (
     <>
-      <p>{c.method}</p>
       {data && extra}
+      <h3>Methodology</h3>
+      <p>{c.method}</p>
       {data?.method && <p className="obs-method-all">{data.method}</p>}
     </>
   );
   const [stack, clock, plaza, goldCh] = CHAPTERS;
+  const products = data?.topProducts?.length ?? 0;
 
   return (
-    <ScrollyWorld
-      className="lab-world lab-world-city"
-      stage={stage}
-      tabs={TABS}
-      active={active}
-      onJump={jump}
-      intro={
-        <header className="scrolly-intro">
-          <h1 className="scrolly-title">RWAs vs. Wall Street</h1>
-          <p className="scrolly-dek">How much of the real-world economy already trades onchain, when it trades, and where Solana stands. Scroll, and the world follows.</p>
-          <p className="scrolly-credit">
-            <Attribution variant="compact" />
-          </p>
-        </header>
-      }
-    >
-      <Chapter
+    <Story title="RWAs vs. Wall Street" tabs={TABS} active={active} onJump={jump}>
+      <Band
         index={0}
         id={stack.id}
-        kicker={stack.title}
-        accent={stack.accent}
+        name={stack.name}
+        tone="twilight"
         register={register(0)}
+        scene={<TwilightScene />}
         source={stack.source}
         embed={embed}
         exports={
@@ -271,24 +183,24 @@ export function FirstCitiesWorld({
               }
             : undefined
         }
-        method={method(stack, <StackDetails data={data!} />)}
-      >
-        {data ? (
+        deepLabel={products ? `Top ${products} RWA Products & methodology` : 'Methodology'}
+        deep={method(stack, (
           <>
-            <StackBoard data={data} view={stackView} onView={setStackView} selected={scaleId} onSelect={setScaleId} hot={stackHot} onHot={setStackHot} />
-            <ProductsLeaders data={data} />
+            <ProductsLeaders data={data!} />
+            <StackDetails data={data!} />
           </>
-        ) : (
-          loading
-        )}
-      </Chapter>
+        ))}
+      >
+        {data ? <StackBoard data={data} view={stackView} onView={setStackView} selected={scaleId} onSelect={setScaleId} hot={stackHot} onHot={setStackHot} /> : loading}
+      </Band>
 
-      <Chapter
+      <Band
         index={1}
         id={clock.id}
-        kicker={clock.title}
-        accent={clock.accent}
+        name={clock.name}
+        tone="midnight"
         register={register(1)}
+        scene={<MidnightScene hour={ny ? ny.h + ny.m / 60 : null} elapsed={hour && asset ? (hour.ts - asset.hourlyPoints[0].ts) / 3_600_000 : null} glow={glow} />}
         source={clock.source}
         embed={embed}
         exports={
@@ -300,7 +212,8 @@ export function FirstCitiesWorld({
               }
             : undefined
         }
-        method={method(clock, <ClockDetails data={data!} tickerId={asset?.coinId ?? ''} />)}
+        deepLabel="Compare all five stocks & methodology"
+        deep={method(clock, <ClockDetails data={data!} tickerId={asset?.coinId ?? ''} />)}
       >
         {data ? (
           <ClockBoard
@@ -317,28 +230,31 @@ export function FirstCitiesWorld({
         ) : (
           loading
         )}
-      </Chapter>
+      </Band>
 
-      <Chapter
+      <Band
         index={2}
         id={plaza.id}
-        kicker={plaza.title}
-        accent={plaza.accent}
+        name={plaza.name}
+        tone="deep"
         register={register(2)}
+        scene={<DeepScene />}
         source={data && !data.solanaCatalog?.note.includes('Tokens.xyz') ? 'CoinGecko · DeFiLlama' : plaza.source}
         embed={embed}
         exports={{ csvHref: catalog.csvHref, csvLabel: 'Catalog CSV' }}
-        method={method(plaza, <SolanaDetails data={data!} />)}
+        deepLabel="Protocol TVL & methodology"
+        deep={method(plaza, <SolanaDetails data={data!} />)}
       >
-        {data ? <SolanaBoard data={data} selected={assetHot ?? assetId} query={catalog} onSpotlight={setAssetHot} /> : loading}
-      </Chapter>
+        {data ? <SolanaBoard data={data} query={catalog} /> : loading}
+      </Band>
 
-      <Chapter
+      <Band
         index={3}
         id={goldCh.id}
-        kicker={goldCh.title}
-        accent={goldCh.accent}
+        name={goldCh.name}
+        tone="gold"
         register={register(3)}
+        scene={<GoldScene />}
         source={goldCh.source}
         embed={embed}
         exports={
@@ -346,600 +262,239 @@ export function FirstCitiesWorld({
             ? { png: { slug: 'tokenized-gold', title: 'Tokenized Gold', scope: `${gold.length} complete days · ${fmtDateStr(gold[0].date)} – ${fmtDateStr(gold[gold.length - 1].date)}` }, csvDownload: () => exportGoldCsv(data) }
             : undefined
         }
-        method={method(goldCh, <GoldDetails data={data!} />)}
+        deepLabel="Gold by window & methodology"
+        deep={method(goldCh, <GoldDetails data={data!} />)}
+        after={
+          <button type="button" className="band-next" onClick={onNext}>
+            Continue to Token Launchpads &amp; DEXs <span aria-hidden>→</span>
+          </button>
+        }
       >
         {data ? <GoldBoard data={data} scrub={[goldIdx, setGoldIdx]} /> : loading}
-      </Chapter>
-    </ScrollyWorld>
+      </Band>
+    </Story>
   );
 }
 
-// --- The stage --------------------------------------------------------------------------------
+// --- Scenes ----------------------------------------------------------------------------------------
+// Each scene fills its band edge to edge and stays behind the column. The grounds hand over: a band's
+// front ground is the next band's crest, so the horizon flows from one band into the next.
 
-interface StageProps {
-  data: RwaBiomeData | null;
-  citizens: SolanaRwaAsset[];
-  index: number;
-  onPick: (i: number) => void;
-  stackView: StackView;
-  scaleId: TradFiScaleItem['id'];
-  stackLit: TradFiScaleItem['id'] | null;
-  onScale: (id: TradFiScaleItem['id']) => void;
-  nyseOpen: boolean;
-  /** Wall Street hour (0–24) the sky is drawn for. */
-  skyHour: number;
-  /** Skyline window brightness, 0–1. */
-  glow: number;
-  clockTs: number;
-  onSky: () => void;
-  assetId: string;
-  onAsset: (id: string) => void;
-  /** Gold fill on the strata mountain, 0–1 of the series' peak market cap. */
-  goldLevel: number;
-  goldLabel: string;
-  split: boolean;
-  reducedMotion: boolean;
-}
+const GROUND_TWILIGHT = '#0c1233';
+const GROUND_MIDNIGHT = '#0b1230';
+const GROUND_DEEP = '#082027';
 
-function CityStage(p: StageProps) {
-  const { index, split, reducedMotion, nyseOpen, skyHour, glow } = p;
-  const [ref, { w, h }] = useElementSize<HTMLDivElement>();
-  // Handlers are fresh closures every parent render; read them through a ref so the memoized district
-  // art below does not rebuild when only the sky changes.
-  const cb = useRef(p);
-  cb.current = p;
+/** A city skyline on the scene canvas: Kurzgesagt blocks with twinkling windows, plus a ground hill. */
+const Skyline = memo(function Skyline({ seed, h, sc, n, fill, cap }: { seed: number; h: number; sc: number; n: number; fill: string; cap: string }) {
+  const towers = useMemo(() => buildTowers(createRng(seed), -40, SCENE_W + 40, h, sc, n), [seed, h, sc, n]);
+  return <GroupedTowerRow towers={towers} baseY={h} sc={sc} fill={fill} cap={cap} />;
+});
 
-  const geo = useMemo(() => {
-    if (!w || !h) return null;
-    // A street wider than the stage: the camera pans to centre the chapter's landmark.
-    // The vault's five towers sit centred on the first stop: leave them room at the street's start.
-    const marginL = split ? 150 : Math.max(190, w * 0.3);
-    const marginR = split ? 120 : 170;
-    const steps = WEIGHTS.slice(1).map((wt, i) => (wt + WEIGHTS[i]) / 2);
-    const units = steps.reduce((a, b) => a + b, 0);
-    const unit = split ? 250 : Math.max(300, w * 0.52);
-    const worldW = Math.max(w, marginL + marginR + units * unit);
-    const gap = (worldW - marginL - marginR) / units;
-    // Landmarks stand in the lower half, above the chapter rail.
-    const top = h * (split ? 0.6 : 0.56);
-    const bottom = h * (split ? 0.72 : 0.68);
-    let cx = marginL;
-    const stops: Array<[number, number]> = CHAPTERS.map((_, i) => {
-      if (i > 0) cx += steps[i - 1] * gap;
-      return [cx, top + HEIGHTS[i] * (bottom - top)];
-    });
-    const k = Math.max(0.34, Math.min(0.95, gap / 300, h / (split ? 560 : 900)));
-    const flats = WEIGHTS.map((wt) => gap * wt * 0.36);
-    const terrain = buildTerrain(stops, flats, 14 * k, stops.map(([x], i) => x + STAND[i] * flats[i]));
-    const rng = createRng(2027);
-    const skyBase = h * (split ? 0.6 : 0.58);
-    const towers = buildTowers(rng, -w * 0.3, worldW + w * 0.3, skyBase, Math.max(0.5, k), Math.round((worldW + w * 0.6) / 70));
-    const far = ridgeFn(skyBase + 10, 10 * k, 0.7);
-    // Nothing a landmark draws may rise above this line (the stage's top edge, plus air).
-    const ceil = split ? 10 : 56;
-    return { worldW, gap, stops, k, flats, terrain, skyBase, towers, far, ceil };
-  }, [w, h, split]);
-
-  const zoom = reducedMotion || split ? 1 : 1.04;
-  const [ax, ay] = geo?.stops[index] ?? [0, 0];
-  const tx = geo ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : 0;
-  // Convert the stage gutters into the camera's SVG coordinates.
-  const gutter = split ? 14 : 24;
-  const offset = tx + ax * (1 - zoom);
-  const labelLeft = (gutter + 2 - offset) / zoom;
-  const labelRight = (w - gutter - 2 - offset) / zoom;
-
-  const { data, citizens, stackView, scaleId, stackLit, assetId, clockTs, goldLevel, goldLabel } = p;
-  const minute = Math.floor(clockTs / 60000);
-  const districts = useMemo(() => {
-    if (!geo) return null;
-    return CHAPTERS.map((d, i) => {
-      const [x, y] = geo.stops[i];
-      return (
-        <District key={d.id} i={i} x={x} y={y} k={geo.k} flat={geo.flats[i]} profile={geo.terrain.profile} active={i === index} onPick={() => cb.current.onPick(i)} label={split ? '' : districtStat(d.id, data)} badge={!split}>
-          {d.id === 'stack' && data && (
-            <VaultTowers x={x} y={y} k={geo.k} ceil={geo.ceil} items={data.tradfiScale} view={stackView} selected={scaleId} lit={stackLit} onSelect={(id) => cb.current.onScale(id)} compact={split} labelLeft={index === 0 ? labelLeft : undefined} labelRight={labelRight} />
-          )}
-          {d.id === 'clock' && <ClockTower x={x} y={y} k={geo.k} ceil={geo.ceil} day={nyseOpen} ts={minute * 60000} onSky={() => cb.current.onSky()} compact={split} />}
-          {d.id === 'plaza' && <Plaza x={x + geo.flats[i] * 0.16} y={y} k={geo.k} width={geo.flats[i] * 1.62} citizens={citizens} selected={assetId} onSelect={(id) => cb.current.onAsset(id)} reducedMotion={reducedMotion} />}
-          {d.id === 'gold' && <GoldMountain x={x} y={y} k={geo.k} width={geo.flats[i] * 1.5} ceil={geo.ceil} level={goldLevel} label={goldLabel} />}
-        </District>
-      );
-    });
-  }, [geo, index, data, citizens, stackView, scaleId, stackLit, assetId, nyseOpen, minute, split, reducedMotion, labelLeft, labelRight, goldLevel, goldLabel]);
-
-  const cam = cameraTransform(tx, 0, ax, ay, zoom);
-  const farShift = tx * 0.35;
-  const sky = skyMix(skyHour);
-  const sunX = w * (0.2 + 0.6 * Math.max(0, Math.min(1, (skyHour - 7) / 11)));
-
+/** Band 1: a starry twilight over the city, a crescent eclipse, and layered indigo towers at the foot. */
+function TwilightScene() {
+  const H = 210;
   return (
-    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}`}>
-      {geo && (
-        <svg className="lab-stage-svg" viewBox={`0 0 ${w} ${h}`} width={w} height={h} data-sky-hour={skyHour.toFixed(2)}>
-          <g dangerouslySetInnerHTML={{ __html: ATMOSPHERE_DEFS }} />
-          <ArtSharedDefs />
-          <defs>
-            <linearGradient id="fc-day" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#3f7fe6" />
-              <stop offset=".6" stopColor="#8ec0ff" />
-              <stop offset="1" stopColor="#ffe2a8" />
-            </linearGradient>
-            <linearGradient id="fc-dusk" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#2a2466" />
-              <stop offset=".55" stopColor="#a8507e" />
-              <stop offset="1" stopColor="#ffb26b" />
-            </linearGradient>
-            <linearGradient id="fc-glass" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#dfe6ff" stopOpacity=".34" />
-              <stop offset="1" stopColor="#9fb4ff" stopOpacity=".12" />
-            </linearGradient>
-          </defs>
-          <SkyLayer id="fc" pal={PAL} w={w} h={h} horizon={geo.skyBase} starCount={split ? 50 : 90} />
-          {/* The sky is pre-mounted layers (night beneath, then day, then the sunset/dawn glow on top) whose
-              opacities follow the Wall Street hour, so playing the week only touches a few opacities a frame. */}
-          <g className="lab-fc-layer is-live" style={{ opacity: 1 - sky.day }}>
-            <Moon id="fc" cx={w * 0.82} cy={h * (split ? 0.22 : 0.16)} r={Math.min(40, h * 0.05)} kind="pale" crescentFill={PAL.sky[0]} />
-          </g>
-          <g className="lab-fc-layer is-live" style={{ opacity: sky.day }}>
-            <rect width={w} height={h} fill="url(#fc-day)" />
-            <circle cx={sunX} cy={h * 0.16} r={Math.min(110, h * 0.14)} fill="url(#origins-sun)" />
-            <circle cx={sunX} cy={h * 0.16} r={Math.min(30, h * 0.04)} fill="#fff6dc" />
-          </g>
-          <g className="lab-fc-layer is-live" style={{ opacity: sky.dusk }}>
-            <rect width={w} height={h} fill="url(#fc-dusk)" />
-          </g>
-
-          <g className="lab-cam" style={{ transform: `translateX(${f1(farShift)}px)` }}>
-            <g className="lab-fc-lit is-live" style={{ opacity: glow }}>
-              <GroupedTowerRow towers={geo.towers} baseY={geo.skyBase} sc={Math.max(0.5, geo.k)} />
-            </g>
-            <path d={ridgeBand(geo.far, -w, geo.worldW + w, h)} fill={PAL.far} />
-          </g>
-
-          <g className="lab-cam" style={{ transform: cam }}>
-            {geo.terrain.valleys.map(([vx, vy], i) => (
-              <ArtSprite key={i} name="first-cities" x={vx} y={vy + 6} scale={Math.min(0.5, geo.k * 0.5)} flipX={i % 2 === 1} />
-            ))}
-            {PAL.ground.map((c, i) => (
-              <path key={i} d={groundBand(geo.terrain.profile, -w, geo.worldW + w, h + 60, [0, 8, 40, 100, 190][i] * geo.k)} fill={c} />
-            ))}
-            <Promenade terrain={geo.terrain} />
-            {districts}
-            <WalkingGecko
-              terrain={geo.terrain}
-              index={index}
-              arrivePose={(i) => POSE[CHAPTERS[i].id]}
-              scale={Math.max(0.36, Math.min(0.72, geo.k * 0.8))}
-              reducedMotion={reducedMotion}
-            />
-          </g>
-          <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
-        </svg>
-      )}
-      <ParticleCanvas mode="stars" intensity={0.15 + 0.55 * (1 - sky.day)} scrollVelocity={0} reducedMotion={reducedMotion} showGrain />
-    </div>
-  );
-}
-
-function districtStat(id: ChapterId, data: RwaBiomeData | null): string {
-  if (!data) return '';
-  if (id === 'stack') {
-    const ex = stackClasses(data.tradfiScale).filter((x) => x.id !== 'stablecoins').reduce((t, x) => t + x.tokenizedUsd, 0);
-    return ex ? `${fmtCompactUsd(ex)} ex-stables` : '';
-  }
-  if (id === 'clock') {
-    const a = data.offHours[0];
-    if (a?.offHoursVolumeSharePct !== undefined) return `${Math.round(a.offHoursVolumeSharePct)}% of vol off-hours`;
-    return a ? `${Math.round(a.offHoursTimeSharePct)}% of hours closed` : '';
-  }
-  if (id === 'plaza') {
-    const n = data.solanaCatalog?.totalCount;
-    if (n) return `${n.toLocaleString('en-US')} tokens`;
-    return data.totalSolanaRwaTvlUsd ? `${fmtUsdShort(data.totalSolanaRwaTvlUsd)} TVL` : '';
-  }
-  return '';
-}
-
-/** The glowing promenade the gecko walks. */
-function Promenade({ terrain }: { terrain: ReturnType<typeof buildTerrain> }) {
-  const d = terrain.pts.map(([x, y], i) => `${i ? 'L' : 'M'}${f1(x)},${f1(y + 2)}`).join(' ');
-  return (
-    <g className="lab-fc-promenade" aria-hidden>
-      <path d={d} className="lab-fc-promenade-glow" />
-      <path d={d} className="lab-fc-promenade-line" />
-    </g>
-  );
-}
-
-function District({
-  i,
-  x,
-  y,
-  k,
-  flat,
-  profile,
-  active,
-  onPick,
-  label,
-  badge,
-  children,
-}: {
-  i: number;
-  x: number;
-  y: number;
-  k: number;
-  flat: number;
-  profile: (x: number) => number;
-  active: boolean;
-  onPick: () => void;
-  label: string;
-  badge: boolean;
-  children: ReactNode;
-}) {
-  const d = CHAPTERS[i];
-  const name = `${i + 1} · ${d.sign}`;
-  const bw = Math.max(name.length, label.length) * 6.6 + 24;
-  return (
-    <g className={`lab-hab lab-district${active ? ' is-active' : ''}`} style={{ ['--hab' as string]: d.accent }}>
-      <g role="button" tabIndex={0} aria-pressed={active} aria-label={`${i + 1}. ${d.title}${label ? `: ${label}` : ''}. Scroll to its chapter`} onClick={onPick} onKeyDown={activateOnKey(onPick)}>
-        <rect x={x - flat} y={y - 260 * k} width={flat * 2} height={300 * k} fill="transparent" />
-        <ellipse className="lab-hab-ring" cx={x} cy={y + 2} rx={flat * 1.02} ry={12 * k} />
-        <path d={surfaceCap(profile, x - flat, x + flat, 8 * k)} fill={d.accent} opacity=".55" />
-      </g>
-      {children}
-      {badge ? (
-        <g className="lab-hab-badge" style={{ transform: `translate(${f1(x)}px, ${f1(y + 44 * k + 22)}px)` }} pointerEvents="none">
-          <rect x={-bw / 2} y={-30} width={bw} height={label ? 44 : 28} rx={12} />
-          <text className="lab-hab-badge-name" x={0} y={-12} textAnchor="middle">
-            {name}
-          </text>
-          {label && (
-            <text className="lab-hab-badge-unit" x={0} y={5} textAnchor="middle">
-              {label}
-            </text>
-          )}
+    <>
+      <StarField seed={11} count={110} h={520} />
+      <svg className="band-eclipse" viewBox="0 0 240 240">
+        <defs>
+          <radialGradient id="b1-corona">
+            <stop offset=".42" stopColor="#ffe2a8" stopOpacity=".5" />
+            <stop offset=".62" stopColor="#ffd27a" stopOpacity=".12" />
+            <stop offset="1" stopColor="#ffd27a" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle className="band-halo" cx="120" cy="120" r="118" fill="url(#b1-corona)" />
+        <circle cx="120" cy="120" r="58" fill="#fff1d0" />
+        <circle cx="101" cy="108" r="55" fill="#141a3e" />
+      </svg>
+      <Cloud className="band-cloud" style={cssVar('--x', '8%')} />
+      <Cloud className="band-cloud is-slow" style={cssVar('--x', '62%')} />
+      <Horizon h={H}>
+        <path d={hillPath(0.4, 96, 22, H)} fill="#202c66" />
+        <g opacity=".85">
+          <Skyline seed={2027} h={H - 28} sc={0.46} n={30} fill="#26347e" cap="#33449c" />
         </g>
-      ) : null}
-    </g>
+        <path d={hillPath(2.2, 168, 10, H)} fill="#18215a" />
+        <Skyline seed={77} h={H - 6} sc={0.36} n={34} fill="#1a2464" cap="#24307a" />
+        <path d={hillPath(4.1, 194, 6, H)} fill={GROUND_TWILIGHT} />
+      </Horizon>
+    </>
   );
 }
 
-/** The clocktower: its face shows Wall Street time for the hour being read; its pill turns the sky. */
-function ClockTower({ x, y, k, ceil, day, ts, onSky, compact }: { x: number; y: number; k: number; ceil: number; day: boolean; ts: number; onSky: () => void; compact: boolean }) {
-  const tw = 66 * k;
-  // The spire's tip stays under `ceil`.
-  const th = Math.max(110 * k, Math.min(290 * k, y - ceil - 54 * k));
-  const top = y - th;
-  const fy = top + 40 * k;
-  const r = 27 * k;
-  // Hands turn continuously: angles count hours since 2026 (Wall Street time), never wrapping at 12, so
-  // playing the week eases every hand forward instead of spinning it back across the top.
-  const { h } = nyTime(ts);
-  const offset = ((h - new Date(ts).getUTCHours() + 36) % 24) - 12;
-  const hours = (ts - EPOCH) / 3_600_000 + offset;
-  const ha = hours * 30;
-  const ma = hours * 360;
-  const label = day ? 'NYSE open' : 'NYSE closed';
-  // Icon and label sit left-aligned behind a fixed 12 px inset; the pill hugs each label's width.
-  const bw = day ? 104 : 113;
+function Cloud({ className, style }: { className: string; style: CSSProperties }) {
   return (
-    <g>
-      <path d={`M${f1(x - tw * 0.38)},${f1(top)} L${f1(x)},${f1(top - 54 * k)} L${f1(x + tw * 0.38)},${f1(top)}Z`} fill="#3a4cb4" />
-      <rect x={x - tw / 2} y={top} width={tw} height={th + 8} rx={6 * k} fill="#2a3a9a" />
-      <rect x={x - tw / 2} y={top} width={tw * 0.26} height={th + 8} rx={6 * k} fill="#fff" opacity=".07" />
-      <circle cx={x} cy={fy} r={r * 1.6} fill="#ffd27a" opacity={day ? 0.1 : 0.22} />
-      <circle cx={x} cy={fy} r={r} fill="#fff6dc" stroke="#ffd27a" strokeWidth={3 * k} />
-      <g className="lab-fc-hand" style={{ transform: `rotate(${ha}deg)`, transformOrigin: `${f1(x)}px ${f1(fy)}px` }} data-hand="hour">
-        <path d={`M${f1(x)},${f1(fy)} L${f1(x)},${f1(fy - r * 0.55)}`} stroke="#15122a" strokeWidth={3.4 * k} strokeLinecap="round" />
+    <svg className={className} style={style} viewBox="0 0 150 46">
+      <path d="M8 40h134c6 0 8-10 0-12-2-10-14-14-22-9-4-12-22-17-34-8-6-8-22-9-28 2-10-3-20 4-18 13-10 0-16 8-12 14Z" fill="#2a3474" opacity=".55" />
+    </svg>
+  );
+}
+
+/** The Wall Street sky through the day: [NY hour, top, bottom]. Night opens and closes the cycle. */
+const SKY: ReadonlyArray<[number, string, string]> = [
+  [0, '#1d2a5c', '#0f1b3d'],
+  [5, '#1f2352', '#2c2a5e'],
+  [6.8, '#3b3470', '#9a6a8a'],
+  [9, '#2a55a8', '#4a78c4'],
+  [15.5, '#2652a4', '#4573c0'],
+  [18.3, '#4a3572', '#b0606a'],
+  [20.2, '#2a2350', '#6a4068'],
+  [22, '#1a2350', '#14204a'],
+  [24, '#1d2a5c', '#0f1b3d'],
+];
+const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mix = (a: string, b: string, t: number) => {
+  const [x, y] = [rgb(a), rgb(b)];
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
+};
+function skyAt(h: number): { top: string; bottom: string; day: number } {
+  let i = 0;
+  while (i < SKY.length - 2 && SKY[i + 1][0] <= h) i++;
+  const [h0, t0, b0] = SKY[i];
+  const [h1, t1, b1] = SKY[i + 1];
+  const t = Math.max(0, Math.min(1, (h - h0) / (h1 - h0)));
+  const day = Math.max(0, Math.min(1, (h - 6.5) / 2)) * (1 - Math.max(0, Math.min(1, (h - 17.5) / 2)));
+  return { top: mix(t0, t1, t), bottom: mix(b0, b1, t), day };
+}
+
+/**
+ * Band 2: the sky follows the Wall Street hour being read (`hour`, null = the night the band opens on),
+ * the clocktower shows that time, and `glow` (0–1) lights the skyline's windows. `elapsed` (hours since
+ * the week's first candle) keeps the hands turning forward through the week instead of wrapping.
+ */
+function MidnightScene({ hour, elapsed, glow }: { hour: number | null; elapsed: number | null; glow: number }) {
+  const H = 230;
+  const sky = skyAt(hour ?? 23.5);
+  // Hands turn continuously (hours since 2026, never wrapping), so playing the week eases them forward.
+  const hours = hour !== null && elapsed !== null ? ((((hour - elapsed) % 24) + 24) % 24) + elapsed : 22.25;
+  return (
+    <>
+      <div className="band-sky" style={{ background: `linear-gradient(${sky.top}, ${sky.bottom})` }} data-sky-hour={hour === null ? '' : hour.toFixed(2)} />
+      <Crest fill={GROUND_TWILIGHT} seed={1.3} />
+      <div className="band-fade" style={{ opacity: 1 - sky.day }}>
+        <StarField seed={23} count={80} h={460} />
+      </div>
+      <div className="band-sun" style={{ opacity: sky.day, left: `${f1(10 + 80 * Math.max(0, Math.min(1, ((hour ?? 0) - 7) / 11)))}%` }} />
+      <Horizon h={H} className="band-city">
+        <path d={hillPath(1.7, 120, 16, H)} fill="#1a2458" opacity=".7" />
+        <g className="band-glow" style={{ opacity: f1(glow) }}>
+          <Skyline seed={404} h={H - 10} sc={0.5} n={30} fill="#141c4a" cap="#1c2660" />
+        </g>
+        <path d={hillPath(3.3, 214, 6, H)} fill={GROUND_MIDNIGHT} />
+      </Horizon>
+      <ClockTower hours={hours} night={1 - sky.day} />
+    </>
+  );
+}
+
+/** The clocktower on the band's left margin. */
+function ClockTower({ hours, night }: { hours: number; night: number }) {
+  return (
+    <svg className="band-clocktower" viewBox="0 0 132 300" data-hours={hours.toFixed(2)}>
+      <path d="M58 2h8v14h-8z" fill="#0b1230" />
+      <path d="M62 10 96 60H28Z" fill="#0b1230" />
+      <rect x="34" y="60" width="56" height="12" fill="#121a44" />
+      <rect x="26" y="72" width="72" height="228" fill="#0b1230" />
+      <rect x="26" y="72" width="9" height="228" fill="#18225a" />
+      <circle cx="62" cy="112" r="34" fill="#ffd27a" opacity={f1(0.1 + 0.2 * night)} />
+      <circle cx="62" cy="112" r="26" fill="#fff1d0" />
+      <circle cx="62" cy="112" r="26" fill="none" stroke="#18225a" strokeWidth="4" />
+      <g stroke="#1a2254" strokeWidth="2" strokeLinecap="round">
+        <path d="M62 90v4M84 112h-4M62 134v-4M40 112h4" />
       </g>
-      <g className="lab-fc-hand" style={{ transform: `rotate(${ma}deg)`, transformOrigin: `${f1(x)}px ${f1(fy)}px` }} data-hand="minute">
-        <path d={`M${f1(x)},${f1(fy)} L${f1(x)},${f1(fy - r * 0.82)}`} stroke="#15122a" strokeWidth={2.2 * k} strokeLinecap="round" />
+      <g className="band-hand" style={{ transform: `rotate(${f1(hours * 30)}deg)`, transformOrigin: '62px 112px' }} data-hand="hour">
+        <path d="M62 112V97" stroke="#0b1230" strokeWidth="3.6" strokeLinecap="round" />
       </g>
-      <circle cx={x} cy={fy} r={2.6 * k} fill="#15122a" />
-      <g className={`lab-fc-windows${day ? ' is-dim' : ''}`}>
-        {[0.42, 0.6, 0.78].map((f) => (
-          <rect key={f} className="lab-fc-window" x={x - 8 * k} y={top + th * f} width={16 * k} height={10 * k} rx={2 * k} fill="#ffd98a" />
+      <g className="band-hand" style={{ transform: `rotate(${f1(hours * 360)}deg)`, transformOrigin: '62px 112px' }} data-hand="minute">
+        <path d="M62 112V91" stroke="#0b1230" strokeWidth="2.2" strokeLinecap="round" />
+      </g>
+      <circle cx="62" cy="112" r="2.6" fill="#0b1230" />
+      <g fill="#ffd27a" opacity={f1(0.2 + 0.75 * night)}>
+        {[164, 200, 236, 272].map((y) => (
+          <g key={y}>
+            <rect x="46" y={y} width="9" height="15" rx="4.5" />
+            <rect x="69" y={y} width="9" height="15" rx="4.5" />
+          </g>
         ))}
       </g>
-      <g
-        className={`lab-fc-skypill${day ? ' is-day' : ''}`}
-        role="button"
-        tabIndex={0}
-        aria-pressed={day}
-        aria-label={day ? 'NYSE open: switch the sky to NYSE closed' : 'NYSE closed: switch the sky to NYSE open'}
-        onClick={onSky}
-        onKeyDown={activateOnKey(onSky)}
-        transform={compact ? `translate(${f1(x + tw / 2 + bw / 2 + 8)} ${f1(fy)})` : `translate(${f1(x)} ${f1(fy + r + 22)})`}
-      >
-        <rect x={-bw / 2} y={-22} width={bw} height={44} style={{ fill: 'transparent', stroke: 'none' }} />
-        <rect x={-bw / 2} y={-14} width={bw} height={28} rx={14} />
-        <SkyIcon day={day} x={-bw / 2 + 12} y={-7} />
-        <text x={-bw / 2 + 32} y={4.5}>
-          {label}
-        </text>
-      </g>
-    </g>
+    </svg>
   );
 }
 
-const EPOCH = Date.UTC(2026, 0, 1);
-
-/** Each tower stands for what it measures: the TradFi benchmark at Scale, the onchain class at Turnover. */
-const TOWER_NAME: Record<TradFiScaleItem['id'], string> = { stablecoins: 'US M2', 'private-credit': 'Credit', treasuries: 'Treasuries', gold: 'Gold', equities: 'US stocks' };
-const TURNOVER_NAME: Record<TradFiScaleItem['id'], string> = { stablecoins: 'Stables', 'private-credit': 'Credit', treasuries: 'Treasuries', gold: 'Gold', equities: 'Stocks' };
-const turnoverPct = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)}%`;
-
-/**
- * Glass monoliths at linear scale. Scale: each is its TradFi market, with the glowing sliver that is
- * onchain. Turnover: each is the onchain class's daily turnover. Heights change by an eased scaleY, so
- * the toggle visibly re-heights the skyline; the labels ride the same distance.
- */
-function VaultTowers({
-  x,
-  y,
-  k,
-  ceil,
-  items,
-  view,
-  selected,
-  lit,
-  onSelect,
-  compact,
-  labelLeft,
-  labelRight,
-}: {
-  x: number;
-  y: number;
-  k: number;
-  ceil: number;
-  items: TradFiScaleItem[];
-  view: StackView;
-  selected: TradFiScaleItem['id'];
-  lit: TradFiScaleItem['id'] | null;
-  onSelect: (id: TradFiScaleItem['id']) => void;
-  compact: boolean;
-  labelLeft?: number;
-  labelRight: number;
-}) {
-  const list = stackClasses(items);
-  // The tallest tower's three stacked labels (share, value, name: ~50 px) stay under `ceil`.
-  const maxH = Math.max(70 * k, Math.min(290 * k, y - ceil - 52));
-  const val = (s: TradFiScaleItem) => (view === 'scale' ? s.tradfiUsd : (s.dailyTurnoverPct ?? 0));
-  const maxV = Math.max(1e-9, ...list.map(val));
-  const mw = 42 * k;
-  const gap = compact ? Math.max(12, 48 - mw) : Math.max(40, 26 * k);
-  const total = list.length * mw + (list.length - 1) * gap;
+/** A sea turtle silhouette, drifting across the deep. */
+function Turtle({ fill, rim }: { fill: string; rim: string }) {
   return (
-    <g data-view={view}>
-      {list.map((s, i) => {
-        const mx = x - total / 2 + i * (mw + gap);
-        const mh = Math.max(3, (val(s) / maxV) * maxH);
-        const on = s.id === selected;
-        const hot = s.id === lit;
-        const pick = () => onSelect(s.id);
-        // Labels stack above each tower; on a phone only the selected (or lit) tower speaks.
-        const speak = on || hot || !compact;
-        const turnover = s.dailyTurnoverPct ?? 0;
-        return (
-          <g
-            key={s.id}
-            className={`lab-vault${on ? ' is-on' : ''}${hot ? ' is-hot' : ''}`}
-            data-tower={s.id}
-            data-height={mh.toFixed(1)}
-            role="button"
-            tabIndex={0}
-            aria-pressed={on}
-            aria-label={
-              view === 'scale'
-                ? `${CLASS_NAME[s.id]}: ${fmtCompactUsd(s.tradfiUsd)} ${s.tradfiLabel}, of which ${fmtShare(s.sharePct)} is onchain`
-                : `${CLASS_NAME[s.id]}: ${turnoverPct(turnover)} daily turnover`
-            }
-            onClick={pick}
-            onKeyDown={activateOnKey(pick)}
-          >
-            {compact && <rect x={mx + (mw - 44) / 2} y={y - Math.max(44, mh)} width={44} height={Math.max(44, mh)} fill="transparent" />}
-            <g className="lab-vault-body" style={{ transform: `scaleY(${(mh / maxH).toFixed(4)})`, transformOrigin: `${f1(mx)}px ${f1(y)}px` }}>
-              <rect x={mx} y={y - maxH} width={mw} height={maxH} rx={4 * k} fill="url(#fc-glass)" className="lab-vault-glass" />
-              <rect x={mx + mw * 0.12} y={y - maxH + 6} width={mw * 0.1} height={Math.max(0, maxH - 12)} rx={2} fill="#fff" opacity=".22" />
-              {view === 'scale' && <rect x={mx + mw - 11 * k} y={y - Math.max(3, maxH * (s.sharePct / 100))} width={9 * k} height={Math.max(3, maxH * (s.sharePct / 100))} rx={1.5} fill="#f4b942" />}
-            </g>
-            {view === 'scale' && <circle cx={mx + mw - 6.5 * k} cy={y - Math.max(3, mh * (s.sharePct / 100))} r={9 * k} fill="#f4b942" opacity=".3" className="lab-vault-spark" />}
-            {speak && (
-              <g className="lab-vault-lift" style={{ transform: `translateY(${f1(-mh)}px)` }}>
-                <VaultLabel
-                  x={mx + mw / 2}
-                  y={y}
-                  share={on || hot ? (view === 'scale' ? `${fmtShare(s.sharePct)} onchain` : `${fmtUsdShort(s.volume24hUsd ?? 0)} / 24h`) : null}
-                  value={view === 'scale' ? fmtCompactUsd(s.tradfiUsd) : turnoverPct(turnover)}
-                  name={view === 'scale' ? TOWER_NAME[s.id] : TURNOVER_NAME[s.id]}
-                  left={i === 0 || compact ? labelLeft : undefined}
-                  right={labelRight}
-                />
-              </g>
-            )}
-          </g>
-        );
-      })}
-    </g>
+    <svg viewBox="0 0 120 80">
+      <path className="band-flipper is-back" d="M44 50C34 62 22 70 12 70c10-8 18-16 28-24Z" fill={rim} />
+      <path d="M24 38c-8-4-14-2-18 2 6 2 12 4 20 4Z" fill={rim} />
+      <path className="band-flipper" d="M70 30C78 14 92 6 104 6 96 16 86 26 76 36Z" fill={rim} />
+      <path d="M90 34c6-4 14-4 20 0 4 4 0 10-8 10-6 0-10-2-12-4Z" fill={rim} />
+      <ellipse cx="58" cy="40" rx="36" ry="21" fill={fill} />
+      <path d="M58 22 72 30v18l-14 9-14-9V30ZM44 30l-16 4M72 30l16 4M44 48l-16-2M72 48l16-2" fill="none" stroke={rim} strokeWidth="2.4" strokeLinejoin="round" />
+      <circle cx="105" cy="36" r="1.6" fill="#0b2b34" />
+    </svg>
   );
 }
 
-function VaultLabel({ x, y, share, value, name, left, right }: {
-  x: number; y: number; share: string | null; value: string; name: string; left?: number; right: number;
-}) {
-  const ref = useRef<SVGGElement>(null);
-  const [shift, setShift] = useState(0);
-  useLayoutEffect(() => {
-    const label = ref.current;
-    if (!label || left === undefined) {
-      setShift(0);
-      return;
-    }
-    const measure = () => {
-      const box = label.getBBox();
-      setShift(Math.max(left - box.x, Math.min(0, right - box.x - box.width)));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(label);
-    return () => observer.disconnect();
-  }, [x, share, value, name, left, right]);
-  return (
-    <g ref={ref} transform={`translate(${shift} 0)`} textAnchor="middle" pointerEvents="none">
-      {share && <text className="lab-vault-share" x={x} y={y - 36}>{share}</text>}
-      <text className="lab-vault-value" x={x} y={y - 21}>{value}</text>
-      <text className="lab-vault-name" x={x} y={y - 8}>{name}</text>
-    </g>
-  );
-}
+const BUBBLES = Array.from({ length: 12 }, (_, i) => {
+  const r = createRng(900 + i);
+  return { left: `${f1(r() * 100)}%`, size: 3 + r() * 6, dur: 8 + r() * 8, delay: -r() * 12, bottom: 80 + r() * 140 };
+});
 
-/**
- * One citizen per Solana RWA, scaled by holder count (size grows with the square root, so area tracks
- * holders), evenly spaced in two staggered rows: the larger back row on the raised plaza step, the front
- * row on the promenade. Each citizen owns one painted ≥44×44 px tap target in its own slot (the rows'
- * targets sit one above the other, never overlapping), so a tap always lands on the citizen under it.
- */
-const HIT = 44;
-function Plaza({
-  x,
-  y,
-  k,
-  width,
-  citizens,
-  selected,
-  onSelect,
-  reducedMotion,
-}: {
-  x: number;
-  y: number;
-  k: number;
-  width: number;
-  citizens: SolanaRwaAsset[];
-  selected: string;
-  onSelect: (id: string) => void;
-  reducedMotion: boolean;
-}) {
-  const artRefs = useRef<Record<string, SVGGElement | null>>({});
-  const maxH = Math.max(1, ...citizens.map((c) => c.holdersCount ?? 0));
-  const fit = Math.max(0.45, Math.min(1.3, width / 300));
-  // The biggest holders stand on the step behind (7 citizens: 3 back, 4 front).
-  const back = Math.floor(citizens.length / 2);
-  const step = Math.max(22 * k, HIT + 4);
-  const rows = [citizens.slice(0, back), citizens.slice(back)];
-  const span = Math.max(width * 0.92, (HIT + 2) * Math.max(rows[0].length, rows[1].length));
-  const placed = rows.flatMap((row, r) => {
-    const slot = span / Math.max(1, row.length);
-    const gy = r === 0 ? y - step : y;
-    return row.map((c, i) => {
-      const name = c.kind === 'xstock' ? ('shellback' as const) : ('shrew' as const);
-      const [, , vbW, vbH] = ART[name].viewBox.split(/\s+/).map(Number);
-      const raw = (0.15 + 0.34 * Math.sqrt((c.holdersCount ?? 0) / maxH)) * fit * (name === 'shrew' ? 1.25 : 1);
-      // Never wider than its slot, so neighbours never overlap.
-      const s = Math.min(raw, (slot - 6) / vbW);
-      return { c, name, s, w: vbW * s, h: vbH * s, px: x - span / 2 + slot * (i + 0.5), gy, slot, row: r };
-    });
-  });
-  const backTop = Math.min(y - step, ...placed.filter((p) => p.row === 0).map((p) => p.gy - p.h));
-  const tag = (c: SolanaRwaAsset) => `$${c.symbol}${c.holdersCount !== null ? ` · ${fmtCount(c.holdersCount)}` : ''}`;
-  const pick = (id: string) => {
-    onSelect(id);
-    // Replay the creature's own hop and tap sound (its art is not a hit target here).
-    artRefs.current[id]?.querySelector('[data-creature]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  };
+/** Band 3: ocean surface at the top, light rays, drifting turtles and bubbles, a kelp seafloor. */
+function DeepScene() {
+  const H = 110;
   return (
-    <g>
-      <ellipse cx={x} cy={y + 3} rx={span * 0.6} ry={14 * k} fill="#c0caff" opacity=".18" />
-      <rect x={x - span / 2 - 6} y={y - step} width={span + 12} height={step + 2} rx={6 * k} fill="#3a4aa0" />
-      <rect x={x - span / 2 - 6} y={y - step} width={span + 12} height={3 * k} rx={1.5} fill="#c0caff" opacity=".5" />
-      {placed.map((p) => {
-        const on = p.c.coinId === selected;
-        const ly = p.row === 0 ? p.gy - p.h - 16 : Math.min(p.gy - p.h - 16, backTop - 16);
-        return (
-          <g
-            key={p.c.coinId}
-            className={`lab-citizen${on ? ' is-on' : ''}`}
-            data-citizen={p.c.coinId}
-            ref={(el) => {
-              artRefs.current[p.c.coinId] = el;
-            }}
-          >
-            {on && <ellipse cx={p.px} cy={p.gy + 1} rx={p.w * 0.6} ry={6 * k} className="lab-citizen-ring" />}
-            <g className="lab-citizen-art">
-              <AnimatedCreature name={p.name} x={p.px} y={p.gy} scale={p.s} flipX={p.row === 0} phaseSeed={p.c.coinId} reducedMotion={reducedMotion} />
-            </g>
-            <circle cx={p.px} cy={p.gy - p.h - 7} r={on ? 4 : 2.6} className="lab-citizen-beacon" />
-            {on && (
-              <text className="lab-citizen-label" x={p.px} y={ly} textAnchor="middle">
-                {tag(p.c)} holders
-              </text>
-            )}
-          </g>
-        );
-      })}
-      {/* Tap targets last, one per slot: the back row's above the step's edge, the front row's below it. */}
-      {placed.map((p) => {
-        const top = p.row === 0 ? Math.min(p.gy - HIT, p.gy - p.h - 10) : p.gy - HIT;
-        const bottom = p.row === 0 ? p.gy : p.gy + 8;
-        return (
-          <rect
-            key={p.c.coinId}
-            className="lab-citizen-hit"
-            x={f1(p.px - p.slot / 2 + 1)}
-            y={f1(top)}
-            width={f1(p.slot - 2)}
-            height={f1(bottom - top)}
-            role="button"
-            tabIndex={0}
-            aria-pressed={p.c.coinId === selected}
-            aria-label={`${tag(p.c)} holders: inspect`}
-            onClick={() => pick(p.c.coinId)}
-            onKeyDown={activateOnKey(() => pick(p.c.coinId))}
-          />
-        );
-      })}
-    </g>
-  );
-}
-
-/**
- * The Gold Strata Mountain: a rock silhouette whose gold seam fills to the scrubbed day's market cap
- * (linear from zero, as a share of the series' peak). The seam rises and falls by an eased translate.
- */
-function GoldMountain({ x, y, k, width, ceil, level, label }: { x: number; y: number; k: number; width: number; ceil: number; level: number; label: string }) {
-  const w = width;
-  const mh = Math.max(60 * k, Math.min(210 * k, y - ceil - 40));
-  const base = y + 4;
-  const outline = `M${f1(x - w / 2)},${f1(base)} L${f1(x - w * 0.22)},${f1(y - mh * 0.7)} L${f1(x - w * 0.08)},${f1(y - mh * 0.6)} L${f1(x + w * 0.06)},${f1(y - mh)} L${f1(x + w * 0.24)},${f1(y - mh * 0.55)} L${f1(x + w / 2)},${f1(base)}Z`;
-  const fillH = mh + 4;
-  const lift = (1 - Math.max(0, Math.min(1, level))) * fillH;
-  const band = (i: number) => y - mh + (fillH / 4) * i;
-  return (
-    <g className="lab-gold-mtn" data-level={level.toFixed(3)}>
-      <defs>
-        <clipPath id="fc-gold-mtn">
-          <path d={outline} />
-        </clipPath>
-      </defs>
-      <ellipse cx={x} cy={y} rx={w * 0.62} ry={20 * k} fill="url(#origins-hot)" opacity=".3" />
-      <path d={outline} fill="#3b3470" />
-      <g clipPath="url(#fc-gold-mtn)">
-        <g className="lab-gold-seam" style={{ transform: `translateY(${f1(lift)}px)` }}>
-          {['#ffd27a', '#f0b44a', '#c98a2e', '#8f5f22'].map((c, i) => (
-            <rect key={c} x={x - w / 2} y={band(i)} width={w} height={fillH / 4 + 1} fill={c} />
-          ))}
-          <rect x={x - w / 2} y={y - mh} width={w} height={2.5} fill="#fff6dc" />
+    <>
+      <svg className="band-crest band-surface" viewBox={`0 0 ${SCENE_W} 60`} preserveAspectRatio="none" style={{ height: 60 }}>
+        <path d={`M0 0H${SCENE_W}V20${Array.from({ length: 18 }, (_, i) => ` Q${SCENE_W - (i + 0.5) * 80} ${i % 2 ? 6 : 34} ${SCENE_W - (i + 1) * 80} 20`).join('')}Z`} fill={GROUND_MIDNIGHT} />
+        <path d={`M0 40${Array.from({ length: 18 }, (_, i) => ` Q${(i + 0.5) * 80} ${i % 2 ? 50 : 30} ${(i + 1) * 80} 40`).join('')}`} fill="none" stroke="#6fe0e8" strokeOpacity=".26" strokeWidth="1.5" />
+      </svg>
+      <div className="band-ray" style={{ left: '6%' }} />
+      <div className="band-ray" style={{ left: '40%', width: 90, animationDelay: '-3s' }} />
+      <div className="band-ray" style={{ left: '74%', width: 150, animationDelay: '-6s' }} />
+      {[
+        { top: '18%', w: 132, dur: 70, delay: 0, fill: '#1d6670', rim: '#3a979a', o: 0.55 },
+        { top: '52%', w: 86, dur: 96, delay: -40, fill: '#175560', rim: '#2f8288', o: 0.42 },
+        { top: '74%', w: 150, dur: 58, delay: -24, fill: '#1f6a72', rim: '#45a3a4', o: 0.5 },
+      ].map((t, i) => (
+        <div key={i} className="band-turtle" style={{ top: t.top, width: t.w, opacity: t.o, animationDuration: `${t.dur}s`, animationDelay: `${t.delay}s` }}>
+          <Turtle fill={t.fill} rim={t.rim} />
+        </div>
+      ))}
+      {BUBBLES.map((b, i) => (
+        <span key={i} className="band-bubble" style={{ left: b.left, bottom: b.bottom, width: b.size, height: b.size, animationDuration: `${f1(b.dur)}s`, animationDelay: `${f1(b.delay)}s` }} />
+      ))}
+      <Horizon h={H}>
+        <g fill="#0e3a40">
+          <path className="band-kelp" d="M80 110c-10-30 10-50-2-78 8 18 16 42 10 78Z" />
+          <path className="band-kelp" style={{ animationDelay: '-2s' }} d="M1290 110c-10-34 12-54 0-84 10 24 20 56 12 84Z" />
+          <path className="band-kelp" style={{ animationDelay: '-4s' }} d="M1336 110c-6-22 8-36 0-58 8 16 14 38 10 58Z" />
+          <path className="band-kelp" style={{ animationDelay: '-1s' }} d="M420 110c-6-20 8-32 0-50 8 14 12 32 8 50Z" />
         </g>
-      </g>
-      <path d={outline} fill="none" stroke="#c0caff" strokeOpacity=".35" strokeWidth={1.5} />
-      {label && (
-        <g className="lab-mint-plaque" transform={`translate(${f1(x)} ${f1(y - mh - 22)})`}>
-          <rect x={-(label.length * 3.6 + 14)} y={-13} width={label.length * 7.2 + 28} height={24} rx={8} />
-          <text x={0} y={4} textAnchor="middle" className="lab-mint-plaque-num">
-            {label}
-          </text>
-        </g>
-      )}
-    </g>
+        <path d={hillPath(0.9, 76, 8, H)} fill="#0a2f35" />
+        <path d={hillPath(2.6, 96, 5, H)} fill={GROUND_DEEP} />
+      </Horizon>
+    </>
+  );
+}
+
+/** Band 4: a warm amber dusk over layered golden ranges. */
+function GoldScene() {
+  const H = 190;
+  return (
+    <>
+      <Crest fill={GROUND_DEEP} seed={2.4} />
+      <StarField seed={41} count={50} h={300} className="is-faint" />
+      <div className="band-dusk" />
+      <Horizon h={H}>
+        <path d={hillPath(1.1, 70, 30, H, 90)} fill="#3b2a3a" />
+        <path d={hillPath(2.9, 104, 24, H, 80)} fill="#6a4628" />
+        <path d={hillPath(2.9, 104, 24, H, 80).replace(/ L1440,190 L0,190Z$/, '')} fill="none" stroke="#f4b942" strokeOpacity=".55" strokeWidth="2" />
+        <path d={hillPath(4.6, 140, 16, H, 70)} fill="#3a2630" />
+        <path d={hillPath(5.3, 172, 8, H)} fill="#1a1524" />
+      </Horizon>
+    </>
   );
 }

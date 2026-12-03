@@ -29,6 +29,9 @@ import type { SculptureKind } from './solanaMuseum.ts';
 
 /** World units from Genesis to today. */
 export const TRAIL_LEN = 640;
+const GATEWAY_D = TRAIL_LEN * 0.992;
+export const GATEWAY_APPROACH_D = GATEWAY_D - 12;
+const GATEWAY_LABEL = 'horizon-gateway';
 /** Half-width of the explorable valley around the trail. */
 export const ROAM = 48;
 /** Trail height at the all-time high (y = 0 is $0.50). */
@@ -165,6 +168,8 @@ export interface SceneCallbacks {
   onNear: (id: string | null) => void;
   /** E near an exhibit, or a click / tap on one. */
   onInspect: (id: string) => void;
+  /** The gecko passed through the gateway under its own movement or Auto-glide. */
+  onReachEnd?: () => void;
 }
 
 export interface FirstPersonScene {
@@ -1267,7 +1272,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
       signRel = SPIRE_REL + 8;
       signY = 13;
     } else if (lm.kind === 'today') {
-      // A sunlit glass plaza: pale tiles, translucent RWA vault towers, Alpenglow rings over the road.
+      // A sunlit glass plaza: pale tiles, translucent RWA vault towers and a gold gateway.
       const tiles = { d0: TRAIL_LEN - 44, d1: TRAIL_LEN + 32 };
       const center = { x: cx(TRAIL_LEN - 4), d: TRAIL_LEN - 4 };
       for (let d = tiles.d0; d <= tiles.d1; d += 6) {
@@ -1308,17 +1313,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
         cap.position.set(tower.position.x, tower.position.y + h / 2 + 0.3, tower.position.z);
         g.add(cap);
       }
-      // Concentric Alpenglow rings over the promenade, pulsing in sequence.
-      const ringColors = [TEAL, SKY, IVORY];
-      for (let i = 0; i < 6; i++) {
-        const d = TRAIL_LEN - 20 + i * 9;
-        const m = glowMat(ringColors[i % 3], 0.7);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(15 + i * 0.6, 0.4, 4, 64), m);
-        ring.position.set(cx(d), trailH(d) - 2.5, -d);
-        ring.rotation.y = trailHeading(d);
-        toAnimate((t) => (m.opacity = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.6 - i * 0.7))));
-        g.add(ring);
-      }
+      signRel = 21;
       signY = 13;
     }
 
@@ -1334,6 +1329,83 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     scene.add(g);
     addLabel(lm.key, lm.label, at(signRel, lm.d, signY), lm.d);
   }
+
+  // One beveled frame, with a narrow luminous line following the opening.
+  const gateway = new THREE.Group();
+  gateway.position.set(cx(GATEWAY_D), trailH(GATEWAY_D), -GATEWAY_D);
+  gateway.rotation.y = trailHeading(GATEWAY_D);
+  scene.add(gateway);
+  const spring = 3.2;
+  const archProfile = (inner: number, outer: number) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(outer, -2);
+    shape.lineTo(outer, spring);
+    shape.absarc(0, spring, outer, 0, Math.PI, false);
+    shape.lineTo(-outer, -2);
+    shape.lineTo(-inner, -2);
+    shape.lineTo(-inner, spring);
+    shape.absarc(0, spring, inner, Math.PI, 0, true);
+    shape.lineTo(inner, -2);
+    shape.closePath();
+    return shape;
+  };
+  const gatewayHalfWidth = 5.6;
+  const arch = shadowed(new THREE.Mesh(
+    new THREE.ExtrudeGeometry(archProfile(gatewayHalfWidth, 6.65), {
+      depth: 1.35, curveSegments: 32, bevelThickness: 0.15, bevelSize: 0.15, bevelSegments: 2,
+    }),
+    toon('#d59a45', 0.18),
+  ));
+  arch.position.z = -0.675;
+  gateway.add(arch);
+  const inlay = new THREE.Mesh(
+    new THREE.ShapeGeometry(archProfile(5.9, 6.04), 32),
+    new THREE.MeshBasicMaterial({ color: '#fff1c7', side: THREE.DoubleSide }),
+  );
+  inlay.position.z = 0.84;
+  gateway.add(inlay);
+  const archHeading = gateway.rotation.y;
+  const archCos = Math.cos(archHeading);
+  const archSin = Math.sin(archHeading);
+  const gatewayDepth = (x: number, d: number) => (x - gateway.position.x) * archSin - (d - GATEWAY_D) * archCos;
+  const gatewayExitDepth = arch.position.z - 0.15;
+  for (const side of [-1, 1]) {
+    const leg = side * 6.15;
+    const x = gateway.position.x + archCos * leg;
+    const d = GATEWAY_D + archSin * leg;
+    solid(x, d, 0.72, gateway.position.y + spring, false);
+  }
+  addLabel(GATEWAY_LABEL, 'TODAY · END OF THE TRAIL', at(0, GATEWAY_D, 10.8), GATEWAY_D);
+
+  const moteRand = rng(3940);
+  const motes = Array.from({ length: 28 }, () => ({
+    x: (moteRand() < 0.5 ? -1 : 1) * (4.35 + moteRand() * 2.7),
+    z: (moteRand() - 0.5) * 5,
+    phase: moteRand(),
+    speed: 0.06 + moteRand() * 0.07,
+  }));
+  const motePositions = new Float32Array(motes.length * 3);
+  const moteGeometry = new THREE.BufferGeometry();
+  const motePositionAttr = new THREE.BufferAttribute(motePositions, 3).setUsage(THREE.DynamicDrawUsage);
+  moteGeometry.setAttribute('position', motePositionAttr);
+  const moteMaterial = new THREE.PointsMaterial({
+    color: '#ffc97c', size: 0.28, map: dotTex, transparent: true, opacity: 0.8, depthWrite: false,
+  });
+  const gatewayMotes = new THREE.Points(moteGeometry, moteMaterial);
+  gatewayMotes.frustumCulled = false;
+  gateway.add(gatewayMotes);
+  toAnimate((t) => {
+    gatewayMotes.visible = camera.position.distanceToSquared(gateway.position) < 85 ** 2;
+    if (!gatewayMotes.visible) return;
+    motes.forEach((mote, i) => {
+      const rise = (t * mote.speed + mote.phase) % 1;
+      const offset = i * 3;
+      motePositions[offset] = mote.x + Math.sin(t + i) * 0.48;
+      motePositions[offset + 1] = rise * 9.4;
+      motePositions[offset + 2] = mote.z;
+    });
+    motePositionAttr.needsUpdate = true;
+  });
 
   // ---- the Solana Living Museum: 24 bespoke sculptures on stone plazas beside the promenade ----
   // Each exhibit id gets its own landmark (buildExhibitSculpture). Static stone and gold go into the
@@ -2798,6 +2870,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
   let lastLookAt = 0;
   let glide: {
     t0: number;
+    duration: number;
     from: { x: number; d: number; y: number; heading: number; yaw: number; pitch: number; dist: number };
     to: { x: number; d: number; y: number; heading: number; yaw: number; pitch: number; dist: number };
     arc: number;
@@ -2847,7 +2920,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     if (paused || e.altKey || e.ctrlKey || e.metaKey || isTyping(e.target)) return;
     if (MOVE_CODES.has(e.code)) {
       e.preventDefault();
-      keys.add(e.code);
+      if (!e.repeat) keys.add(e.code);
       return;
     }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -2890,6 +2963,16 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     }
   };
   const locked = () => document.pointerLockElement === canvas;
+  const setPaused = (p: boolean) => {
+    paused = p;
+    if (!p) return;
+    keys.clear();
+    stick.x = stick.y = 0;
+    vx = vd = 0;
+    jumpAt = -1e9;
+    if (auto) setAutoState(false);
+    if (locked()) document.exitPointerLock();
+  };
   let lastPX = 0;
   let lastPY = 0;
   let downX = 0;
@@ -3002,6 +3085,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
   const lightX = new THREE.Vector3();
   const lightY = new THREE.Vector3();
   const UP = new THREE.Vector3(0, 1, 0);
+  const gatewayOnScreen = new THREE.Vector3();
   let sunEl = mood(eras[0].id).sunEl;
   let raf = 0;
 
@@ -3031,7 +3115,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     const prevD = pd;
     const wasGrounded = grounded;
     if (glide) {
-      const p = clamp((now - glide.t0) / GLIDE_MS, 0, 1);
+      const p = clamp((now - glide.t0) / glide.duration, 0, 1);
       const e = easeInOutCubic(p);
       const A = glide.from;
       const Z = glide.to;
@@ -3052,7 +3136,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
         puff(8, px, py, -pd, 0.7);
         squash = 0.22;
       }
-    } else {
+    } else if (!paused) {
       let tvx = 0;
       let tvd = 0;
       if (auto && !paused) {
@@ -3155,6 +3239,19 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
       if (grounded) {
         lastGroundedAt = now;
         vy = 0;
+      }
+      if (cb.onReachEnd) {
+        const before = gatewayDepth(prevX, prevD);
+        const after = gatewayDepth(px, pd);
+        if (before > gatewayExitDepth && after <= gatewayExitDepth) {
+          const fraction = (before - gatewayExitDepth) / (before - after);
+          const dx = prevX + (px - prevX) * fraction - gateway.position.x;
+          const dd = prevD + (pd - prevD) * fraction - GATEWAY_D;
+          if (Math.abs(dx * archCos + dd * archSin) < gatewayHalfWidth) {
+            setPaused(true);
+            cb.onReachEnd();
+          }
+        }
       }
     }
 
@@ -3400,15 +3497,26 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     for (const fn of animators) fn(clock.t, dt);
 
     // Labels: a steady badge size on screen, fading in within ~130 units.
-    labels.forEach((l) => {
+    labels.forEach((l, keyName) => {
       const dd = camera.position.distanceTo(l.sprite.position);
-      const fade = l.plate
-        ? smoothstep(PLATE_FADE.none, PLATE_FADE.full, Math.hypot(px - l.plate.x, pd - l.d))
-        : smoothstep(LABEL_FADE.none, LABEL_FADE.full, dd) * smoothstep(-40, -12, l.d - pd);
+      const gatewaySign = keyName === GATEWAY_LABEL;
+      const fade = gatewaySign
+        ? smoothstep(85, 55, dd) * smoothstep(-3, 6, l.d - pd)
+        : l.plate
+          ? smoothstep(PLATE_FADE.none, PLATE_FADE.full, Math.hypot(px - l.plate.x, pd - l.d))
+          : smoothstep(LABEL_FADE.none, LABEL_FADE.full, dd) * smoothstep(-40, -12, l.d - pd);
       const mat = l.sprite.material;
-      mat.opacity += (fade - mat.opacity) * damp(6, dt);
+      const plazaFade = keyName === 'today' ? smoothstep(GATEWAY_APPROACH_D - 4, GATEWAY_APPROACH_D - 18, pd) : 1;
+      mat.opacity += (fade * plazaFade - mat.opacity) * damp(6, dt);
+      const h = gatewaySign ? clamp(dd * 0.042, 0.85, 3.2) : clamp(dd * (l.plate ? 0.03 : 0.05), l.plate ? 0.5 : 0.8, l.plate ? 3 : 6.5);
+      if (gatewaySign && mat.opacity > 0.01) {
+        camera.updateMatrixWorld();
+        gatewayOnScreen.copy(l.sprite.position).project(camera);
+        const top = gatewayOnScreen.y + h / Math.max(dd, 1);
+        const hudCeiling = baseFov === 72 ? 0.56 : 0.82;
+        mat.opacity = Math.min(mat.opacity, smoothstep(hudCeiling, hudCeiling - 0.14, top));
+      }
       l.sprite.visible = mat.opacity > 0.01;
-      const h = clamp(dd * (l.plate ? 0.03 : 0.05), l.plate ? 0.5 : 0.8, l.plate ? 3 : 6.5);
       l.sprite.scale.set(h * (l.sprite.userData.aspect ?? 6), h, 1);
     });
 
@@ -3464,8 +3572,8 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
       // On the top terrace beside the spire, looking back over the valley.
       // On the ATH day itself, so the readout shows the all-time high.
       plan = { x: plaza.x + 8, d: plaza.d + 0.1, heading: Math.PI - 0.25, yaw: Math.PI - 0.42, pitch: 0.3, dist: 12.5 };
-    } else if (to >= TRAIL_LEN - 1) {
-      plan = { ...plan, pitch: 0.24, dist: 10 };
+    } else if (to >= GATEWAY_APPROACH_D) {
+      plan = { ...plan, pitch: 0.16, dist: 12 };
     }
     return plan;
   };
@@ -3476,6 +3584,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     if (auto) setAutoState(false);
     glide = {
       t0: performance.now(),
+      duration: GLIDE_MS,
       from: { x: px, d: pd, y: py, heading, yaw: camYaw, pitch: camPitch, dist: distT || CAM_DEFAULT },
       to: { ...z, y: toY, pitch: firstPerson ? 0.04 : z.pitch },
       arc: Math.min(16, 1.5 + span * 0.06),
@@ -3484,7 +3593,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
 
   return {
     glideTo(target: number) {
-      glideToPlan(glidePlan(target));
+      glideToPlan(glidePlan(target >= TRAIL_LEN ? GATEWAY_APPROACH_D : target));
     },
     glideToExhibit(id: string) {
       const e = exhibitById.get(id);
@@ -3501,16 +3610,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     },
     setAuto: setAutoState,
     toggleAuto: () => setAutoState(!auto),
-    setPaused(p: boolean) {
-      paused = p;
-      if (p) {
-        keys.clear();
-        stick.x = 0;
-        stick.y = 0;
-        if (auto) setAutoState(false);
-        if (locked()) document.exitPointerLock();
-      }
-    },
+    setPaused,
     setStick(v) {
       stick.x = paused ? 0 : clamp(v.x, -1, 1);
       stick.y = paused ? 0 : clamp(v.y, -1, 1);
