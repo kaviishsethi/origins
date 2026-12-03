@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { EraId } from '../../../shared/eras.ts';
 import type { WorldData } from '../../../shared/types.ts';
-import { buildPriceSampler, fmtDate, fmtUsd } from '../world/terrain.ts';
+import { buildPriceSampler, fmtDate, fmtDateStr, fmtUsd } from '../world/terrain.ts';
 import { CHAPTER_CATALYSTS, ERA_CRYPTO_META, catalystFor } from '../world/cryptoMeta.ts';
 import { sound } from '../anim/index.ts';
 import markUrl from '../art/gecko/mark.svg';
@@ -36,7 +36,7 @@ import {
   type ScenePose,
   type TrailEra,
 } from './firstPersonScene.ts';
-import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type MuseumCategory, type MuseumExhibit } from './solanaMuseum.ts';
+import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type ExhibitProof, type MuseumCategory, type MuseumExhibit } from './solanaMuseum.ts';
 
 /** One milestone of the walk (the same stops the 2D film holds on). */
 export interface FirstPersonStop {
@@ -619,14 +619,107 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
 
       {p.renderBoard(boardStop, boardOpen, closeBoard, goStop)}
 
-      {placardEx && <MuseumPlacard exhibit={placardEx} onStep={stepPlacard} onClose={closePlacard} />}
+      {placardEx && <MuseumPlacard key={placardEx.id} exhibit={placardEx} world={world} onStep={stepPlacard} onClose={closePlacard} />}
       {dirOpen && <MuseumDirectory explored={explored} touch={touch} onPick={goExhibit} onClose={() => setDirOpen(false)} />}
     </div>
   );
 }
 
-/** One exhibit's placard: category, date, title, the hero stat, the story and its key players. */
-function MuseumPlacard({ exhibit, onStep, onClose }: { exhibit: MuseumExhibit; onStep: (dir: -1 | 1) => void; onClose: () => void }) {
+function ProofIcon({ kind }: { kind: ExhibitProof['kind'] }) {
+  if (kind === 'tweet') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M17.3 3H21l-8 9.1L22.4 21H16l-5-6.4L5.4 21H1.7l7.5-8.6L.6 3h6.6l4.7 6.1L17.3 3ZM16.1 19.4h1.8L6.3 4.5H4.4l11.7 14.9Z" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      {kind === 'onchain'
+        ? <path d="m10 13.5 4-3m-.4-3.4 1.7-1.7a3.5 3.5 0 0 1 5 5l-3.2 3.2a3.5 3.5 0 0 1-5 0m-1.7 3.3-1.7 1.7a3.5 3.5 0 0 1-5-5l3.2-3.2a3.5 3.5 0 0 1 5 0" />
+        : <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />}
+    </svg>
+  );
+}
+
+function ExhibitArtifact({ proof }: { proof: ExhibitProof }) {
+  const { followUpQuote, engagement, relatedSources } = proof;
+  return (
+    <section className="fp-proof" aria-label="Exhibit source">
+      <header className="fp-proof-header">
+        <ProofIcon kind={proof.kind} />
+        <div className="fp-proof-author">
+          <strong>{proof.author}</strong>
+          <span>{proof.handleOrDomain}</span>
+        </div>
+        <span className="fp-proof-tag">{proof.proofTag}</span>
+      </header>
+      {proof.kind === 'onchain'
+        ? <p className="fp-proof-quote">{proof.quote}</p>
+        : <blockquote className="fp-proof-quote">{proof.quote}</blockquote>}
+      {followUpQuote && (
+        <div className="fp-proof-reply">
+          <a href={followUpQuote.sourceUrl} target="_blank" rel="noopener noreferrer">{followUpQuote.handle} · {followUpQuote.date} ↗</a>
+          <blockquote>{followUpQuote.text}</blockquote>
+        </div>
+      )}
+      {engagement && (
+        <p className="fp-proof-engagement">
+          {engagement.likes.toLocaleString('en-US')} likes · {engagement.reposts.toLocaleString('en-US')} reposts at capture
+        </p>
+      )}
+      <footer className="fp-proof-footer">
+        <span>{proof.timestamp}</span>
+        <a href={proof.sourceUrl} target="_blank" rel="noopener noreferrer">{proof.sourceLabel} ↗</a>
+      </footer>
+      {relatedSources && (
+        <details className="fp-proof-sources">
+          <summary>Related sources</summary>
+          <ul>
+            {relatedSources.map(({ label, url }) => (
+              <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{label} ↗</a></li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+const priceChange = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' });
+
+function ExhibitPriceReceipt({ date, world }: { date: string; world: WorldData }) {
+  // CoinGecko stamps a completed UTC day's close at the following midnight.
+  const nextMidnight = new Date(`${date}T00:00:00Z`);
+  nextMidnight.setUTCDate(nextMidnight.getUTCDate() + 1);
+  const close = world.daily.find(({ ts }) => ts === nextMidnight.getTime())?.price;
+  const hasClose = close !== undefined && Number.isFinite(close) && close > 0;
+  const hasLaterPeak = world.ath.date > date;
+  const comparison = hasLaterPeak ? world.ath.price : world.livePrice.usd;
+  const change = hasClose && Number.isFinite(comparison) && comparison > 0 ? comparison / close - 1 : null;
+
+  return (
+    <section className="fp-price-proof" aria-label="CoinGecko SOL price receipt">
+      <div className="fp-price-proof-values">
+        <div>
+          <span>SOL that day</span>
+          <strong>{hasClose ? fmtUsd(close) : date < world.firstMarketDate ? 'Pre-market' : 'Close unavailable'}</strong>
+        </div>
+        <div>
+          <span>{hasLaterPeak ? '→ Peak after' : '→ Today'}</span>
+          <strong>{fmtUsd(comparison)}{change !== null && <small>({priceChange.format(change)})</small>}</strong>
+        </div>
+      </div>
+      <div className="fp-price-proof-meta">
+        <time dateTime={date}>{fmtDateStr(date)} · {hasClose ? 'UTC close' : 'UTC'}</time>
+        <span>CoinGecko Pro</span>
+      </div>
+    </section>
+  );
+}
+
+function MuseumPlacard({ exhibit, world, onStep, onClose }: { exhibit: MuseumExhibit; world: WorldData; onStep: (dir: -1 | 1) => void; onClose: () => void }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const i = EXHIBIT_INDEX.get(exhibit.id) ?? 0;
   const last = MUSEUM_EXHIBITS.length - 1;
@@ -640,7 +733,6 @@ function MuseumPlacard({ exhibit, onStep, onClose }: { exhibit: MuseumExhibit; o
     >
       <div
         ref={cardRef}
-        key={exhibit.id}
         className="fp-placard"
         role="dialog"
         aria-modal="true"
@@ -648,23 +740,27 @@ function MuseumPlacard({ exhibit, onStep, onClose }: { exhibit: MuseumExhibit; o
         tabIndex={-1}
         style={{ '--accent': exhibit.accentColor } as CSSProperties}
       >
-        <div className="fp-placard-meta">
-          <span className={`fp-badge is-${exhibit.category}`}>{CATEGORY_LABEL[exhibit.category]}</span>
-          <span className="fp-placard-date">{exhibit.date}</span>
-          <span className="fp-placard-count">
-            {i + 1} / {MUSEUM_EXHIBITS.length}
-          </span>
+        <div className="fp-placard-scroll" tabIndex={0} aria-label="Exhibit details" role="region">
+          <div className="fp-placard-meta">
+            <span className={`fp-badge is-${exhibit.category}`}>{CATEGORY_LABEL[exhibit.category]}</span>
+            <span className="fp-placard-date">{exhibit.date}</span>
+            <span className="fp-placard-count">
+              {i + 1} / {MUSEUM_EXHIBITS.length}
+            </span>
+          </div>
+          <h2 id="fp-placard-title" className="fp-placard-title">
+            {exhibit.title}
+          </h2>
+          <ExhibitArtifact proof={exhibit.proof} />
+          <ExhibitPriceReceipt date={exhibit.exactDateIso} world={world} />
+          <p className="fp-placard-metric">{exhibit.metric}</p>
+          <p className="fp-placard-story">{exhibit.story}</p>
+          <ul className="fp-chips" aria-label="Key players">
+            {exhibit.keyPlayers.map((k) => (
+              <li key={k}>{k}</li>
+            ))}
+          </ul>
         </div>
-        <h2 id="fp-placard-title" className="fp-placard-title">
-          {exhibit.title}
-        </h2>
-        <p className="fp-placard-metric">{exhibit.metric}</p>
-        <p className="fp-placard-story">{exhibit.story}</p>
-        <ul className="fp-chips" aria-label="Key players">
-          {exhibit.keyPlayers.map((k) => (
-            <li key={k}>{k}</li>
-          ))}
-        </ul>
         <footer className="fp-placard-foot">
           <button type="button" className="fp-placard-step" disabled={i === 0} onClick={() => onStep(-1)}>
             ← Prev Exhibit
