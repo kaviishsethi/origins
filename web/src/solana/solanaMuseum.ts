@@ -40,6 +40,14 @@ export type ExhibitProof = ProofSources & (
     }
 );
 
+type ArtifactRows = readonly (readonly [label: string, value: string])[];
+
+export type MuseumArtifact =
+  | ({ style: 'terminal'; status: string; sourceLabel?: string } & ({ rows: ArtifactRows } | { finalityComparison: true }))
+  | { style: 'builder'; roster: ArtifactRows }
+  | { style: 'culture'; edition: 'mint' | 'airdrop' | 'dragon' | 'auction' | 'summit'; sourceLabel?: string }
+  | { style: 'wire'; dateline: string; publisher: string; record: string; headline: string; excerpt: string; source?: { label: string; url: string } };
+
 export interface MuseumExhibit {
   id: string;
   /** Index into MUSEUM_ERAS. */
@@ -48,6 +56,9 @@ export interface MuseumExhibit {
   /** UTC event date used for the CoinGecko close. */
   exactDateIso: string;
   proof: ExhibitProof;
+  /** Primary artifact for exhibits presented as something other than an X post. */
+  artifact?: MuseumArtifact;
+  placardTitle?: string;
   category: MuseumCategory;
   title: string;
   /** The 1-line nameplate floating over the sculpture. */
@@ -87,6 +98,11 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   // ---- Era 0 · Genesis (2020) ----
   {
     id: 'genesis-poh',
+    artifact: {
+      style: 'terminal',
+      status: 'Genesis block · 400ms',
+      rows: [['Network', 'Solana Mainnet Beta'], ['Clock', 'Proof of History']],
+    },
     eraIndex: 0,
     date: 'Mar 16, 2020',
     exactDateIso: '2020-03-16',
@@ -108,7 +124,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Genesis · Proof of History',
     headline: 'A cryptographic clock starts ticking.',
     story:
-      'Anatoly “Toly” Yakovenko, Raj Gokal, Greg Fitzgerald and Stephen Akridge launch Solana Mainnet Beta. Its core idea, Proof of History, came to Toly at 4am after two coffees in November 2017: a verifiable clock that lets validators agree on time without talking. Blocks land every 400ms from day one.',
+      'Anatoly Yakovenko, Raj Gokal, Greg Fitzgerald and Stephen Akridge launch Solana Mainnet Beta. Yakovenko’s Proof of History gives validators a shared, verifiable clock.',
     metric: '400ms blocks · Mar 16, 2020',
     keyPlayers: ['Anatoly Yakovenko', 'Raj Gokal', 'Greg Fitzgerald', 'Stephen Akridge'],
     sculptureKind: 'portal',
@@ -118,6 +134,10 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'serum',
+    artifact: {
+      style: 'builder',
+      roster: [['Serum', 'Solana’s first fully onchain central limit order book']],
+    },
     eraIndex: 0,
     date: 'Aug 2020',
     exactDateIso: '2020-08-31',
@@ -136,7 +156,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Serum · First CLOB',
     headline: 'An order book that lives onchain.',
     story:
-      'Serum brings Solana its first fully onchain central limit order book. Sub-second matching proves that the kind of trading people assumed needed a centralized exchange could run on a public chain, and early DeFi apps plug straight into its liquidity.',
+      'Before Serum, a central limit order book this fast usually meant a centralized exchange. Early Solana DeFi apps could plug directly into Serum’s liquidity.',
     metric: 'First Onchain CLOB',
     keyPlayers: ['Serum'],
     sculptureKind: 'pavilion',
@@ -180,7 +200,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'SBF’s $3 Tweet',
     headline: '“Sell me all you want.”',
     story:
-      'Sam Bankman-Fried replies to a skeptic: “I’ll buy as much SOL as you have, right now, at $3. Sell me all you want.” Ten months later SOL trades near $260. The tweet becomes CT legend twice over: first as a call, later as an irony after FTX.',
+      'SOL trades near $260 ten months later. After FTX collapses, CoinMamba replies with the same offer, aimed back at Bankman-Fried.',
     metric: '“Buy all you want at $3” → 86×',
     keyPlayers: ['Sam Bankman-Fried', 'Alameda Research'],
     sculptureKind: 'totem',
@@ -190,6 +210,10 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'phantom-raydium-orca',
+    artifact: {
+      style: 'builder',
+      roster: [['Phantom', 'Browser wallet for Solana apps'], ['Raydium', 'AMM liquidity connected to Serum’s order book'], ['Orca', 'Token swaps through automated liquidity pools']],
+    },
     eraIndex: 1,
     date: '2021',
     exactDateIso: '2021-07-14',
@@ -208,7 +232,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Phantom · Raydium · Orca',
     headline: 'Crypto’s fastest on-ramp.',
     story:
-      'Phantom ships a browser wallet simple enough for first-timers, while Raydium and Orca give it somewhere to go: AMMs where swaps settle in a blink for fractions of a cent. Together they turn Solana into crypto’s fastest retail onboarding funnel.',
+      'Together, Phantom, Raydium and Orca made it possible to go from installing a wallet to swapping tokens in minutes. Swaps settled in seconds for fractions of a cent.',
     metric: '15M+ Phantom Monthly Users',
     keyPlayers: ['Phantom', 'Raydium', 'Orca'],
     sculptureKind: 'pavilion',
@@ -218,6 +242,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'degen-apes',
+    artifact: { style: 'culture', edition: 'mint' },
     eraIndex: 1,
     date: 'Aug 2021',
     exactDateIso: '2021-08-14',
@@ -236,7 +261,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Degen Apes · Magic Eden',
     headline: 'NFT Summer comes to Solana.',
     story:
-      'Ten thousand cartoon apes sell out in about eight minutes, kicking off Solana’s NFT Summer. Magic Eden launches weeks later as the chain’s marketplace and grows fast enough to top OpenSea in daily volume.',
+      'The mint kicks off Solana’s NFT summer. Magic Eden opens weeks later and eventually overtakes OpenSea in daily volume.',
     metric: '10,000 Apes in 8 Min',
     keyPlayers: ['Degenerate Ape Academy', 'Magic Eden'],
     sculptureKind: 'monolith',
@@ -246,6 +271,12 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'outage-17h',
+    artifact: {
+      style: 'terminal',
+      status: 'Mainnet halt · Sep 2021',
+      sourceLabel: 'Read the Solana Status report',
+      rows: [['Peak load', '400,000 TPS bot flood'], ['Downtime', '~17 hours'], ['Later upgrades', 'QUIC + local fees']],
+    },
     eraIndex: 1,
     date: 'Sep 14, 2021',
     exactDateIso: '2021-09-14',
@@ -264,7 +295,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'The 17-Hour Outage',
     headline: 'Turn it off and on again.',
     story:
-      'Bots chasing Grape Protocol’s IDO flood mainnet with about 400,000 transactions a second, and validators stall for roughly 17 hours until a coordinated restart. The “turn it off and on again” meme is born, and so is the engineering push that would fix the network’s front door.',
+      'Bots chasing Grape Protocol’s token sale overwhelm the network. Validators coordinate a restart, and the failure changes how Solana admits and prioritizes traffic.',
     metric: '400K TPS Bot Flood · 17h',
     keyPlayers: ['Grape Protocol', 'Raydium', 'Solana validators'],
     sculptureKind: 'beacon',
@@ -276,6 +307,12 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   // ---- Era 2 · 2022 Terra, Bear Builders & FTX ----
   {
     id: 'gcr-do-kwon',
+    artifact: {
+      style: 'terminal',
+      status: 'Escrow funded · $20,000,000',
+      rows: [['GCR', '10,000,000 USDC'], ['Do Kwon', '10,000,000 USDT'], ['Escrow', '0x4Cbe…0152']],
+    },
+    placardTitle: 'GCR vs. Do Kwon',
     eraIndex: 2,
     date: 'Mar–May 2022',
     exactDateIso: '2022-03-14',
@@ -298,7 +335,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'GCR vs. Do Kwon',
     headline: 'A $10M bet, weeks before the fall.',
     story:
-      'Trader GCR publicly offers Do Kwon a $10M bet that LUNA will trade lower within a year, and Kwon accepts. Weeks later UST loses its peg and around $40B of value evaporates, dragging the whole market, Solana included, into the bear.',
+      'GCR bets that LUNA will trade lower within a year, and Do Kwon takes the other side. Weeks later UST loses its peg, erasing roughly $40B in value and dragging Solana into the wider selloff.',
     metric: '$10M Public Bet · $40B Vaporized',
     keyPlayers: ['GCR', 'Do Kwon', 'Terra'],
     sculptureKind: 'crater',
@@ -308,8 +345,18 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'built-in-the-bear',
+    artifact: {
+      style: 'builder',
+      roster: [
+        ['Helius', 'RPCs & dev infra · Mert, Nick & Liam'],
+        ['Jito', 'MEV & JitoSOL'],
+        ['Drift', 'Perps & DEX'],
+        ['Kamino', 'Lending & vaults'],
+      ],
+    },
+    placardTitle: 'Built in the Bear',
     eraIndex: 2,
-    date: 'Jun 2022',
+    date: '2022',
     exactDateIso: '2022-10-19',
     proof: {
       kind: 'document',
@@ -329,7 +376,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Helius · Jito · Drift · Kamino',
     headline: 'The core stack, born in the ashes.',
     story:
-      'While critics write Solana off, Mert Mumtaz, Nicolas Pennie and Liam Vovk found Helius to give developers reliable RPCs and infrastructure. Jito pioneers MEV-powered liquid staking, and Drift and Kamino build the perps and lending rails the next cycle will run on.',
+      'These teams kept building as Solana headed into its deepest drawdown. Their tools gave developers and traders much of the infrastructure the next cycle ran on.',
     metric: 'Core Infra Born in the Bear',
     keyPlayers: ['Helius', 'Jito', 'Drift', 'Kamino'],
     sculptureKind: 'pavilion',
@@ -339,6 +386,11 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'quic-qos',
+    artifact: {
+      style: 'terminal',
+      status: 'Transaction ingress · upgraded',
+      rows: [['Transport', 'QUIC'], ['Bandwidth', 'Stake-weighted QoS'], ['Congestion pricing', 'Local fee markets']],
+    },
     eraIndex: 2,
     date: '2022–2023',
     exactDateIso: '2022-09-01',
@@ -360,7 +412,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'QUIC · Stake-Weighted QoS',
     headline: 'Fixing the front door.',
     story:
-      'Validators swap raw UDP for QUIC, give staked senders weighted bandwidth, and price hot accounts in their own local fee markets. A single popular mint can no longer stall the chain, and after a last halt in February 2024 Solana settles into years of unbroken uptime.',
+      'Under heavy load, staked senders get a share of bandwidth and busy accounts pay their own congestion fees. A rush to mint one collection no longer needs to crowd out unrelated transactions.',
     metric: 'Multi-Year Uptime Streak',
     keyPlayers: ['Solana Labs', 'Anza', 'Jump Crypto'],
     sculptureKind: 'beacon',
@@ -370,6 +422,15 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'ftx-crater',
+    artifact: {
+      style: 'wire',
+      dateline: 'Wilmington, Del. · Nov 11, 2022',
+      publisher: 'U.S. Bankruptcy Court',
+      record: 'Chapter 11 filing',
+      headline: 'FTX Trading files for Chapter 11',
+      excerpt: 'Case No. 22-11068 · District of Delaware',
+    },
+    placardTitle: 'The FTX Collapse',
     eraIndex: 2,
     date: 'Nov 2022',
     exactDateIso: '2022-11-11',
@@ -388,7 +449,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'FTX Impact Crater',
     headline: 'The biggest backer implodes.',
     story:
-      'FTX and Alameda collapse in a week, and SOL, their most visible bet, falls from its $260 peak to about $8 by year end. Leverage washes out completely, testing who believed in the technology rather than the trade.',
+      'Solana loses its most visible backer when FTX and Alameda collapse in a week. SOL falls to about $8 by year end.',
     metric: '$260 → $8 (−96%)',
     keyPlayers: ['FTX', 'Alameda Research'],
     sculptureKind: 'crater',
@@ -428,6 +489,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   // ---- Era 3 · 2023–24 Revival & Memecoin Supercycle ----
   {
     id: 'bonk-airdrop',
+    artifact: { style: 'culture', edition: 'airdrop' },
     eraIndex: 3,
     date: 'Dec 25, 2022',
     exactDateIso: '2022-12-25',
@@ -446,7 +508,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: '$BONK Airdrop',
     headline: 'A dog coin for the builders who stayed.',
     story:
-      'The same Christmas Day, BONK airdrops half its supply straight to Solana developers, artists and NFT holders. With SOL at $8, the free dog coin brings wallets back onchain overnight and becomes the first spark of the revival.',
+      'BONK sends tokens to people already making and trading things on Solana. The giveaway brings dormant wallets back onchain during the depths of the bear market.',
     metric: '50% Airdropped to Builders',
     keyPlayers: ['BONK'],
     sculptureKind: 'totem',
@@ -474,7 +536,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Vitalik’s Tweet',
     headline: 'Kind words at maximum pessimism.',
     story:
-      'Ethereum co-founder Vitalik Buterin writes that Solana has an “earnest smart developer community” and, now that “the awful opportunistic money people have been washed out,” he hopes it has a bright future. Coming from a rival chain at the bottom, it lands as a blessing.',
+      'The endorsement comes from Ethereum’s co-founder near Solana’s cycle low. For builders who stayed through FTX’s collapse, it was a rare public vote of confidence.',
     metric: '“A bright future” · Dec 29, 2022',
     keyPlayers: ['Vitalik Buterin'],
     sculptureKind: 'monolith',
@@ -484,6 +546,11 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'state-compression-helium',
+    artifact: {
+      style: 'terminal',
+      status: 'Migration complete · Helium',
+      rows: [['Hotspots migrated', '~1,000,000'], ['Asset format', 'Compressed NFTs'], ['Data structure', 'Merkle tree']],
+    },
     eraIndex: 3,
     date: 'Apr 18, 2023',
     exactDateIso: '2023-04-18',
@@ -505,7 +572,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Compression · Helium',
     headline: 'A million assets for the price of a dinner.',
     story:
-      'Merkle-tree compression cuts the cost of minting a million NFTs to about a hundred dollars. The same month Helium moves nearly a million wireless hotspots from its own L1 onto Solana, the first major network to migrate in.',
+      'Compression moves most NFT data out of individual accounts, sharply reducing minting costs. Helium uses it to bring a large wireless network over from its own chain.',
     metric: '~1M Hotspots Migrated',
     keyPlayers: ['Helium', 'Solana Labs', 'Metaplex'],
     sculptureKind: 'beacon',
@@ -543,6 +610,18 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'shopify-visa',
+    artifact: {
+      style: 'wire',
+      dateline: 'San Francisco · Sep 5, 2023',
+      publisher: 'Visa',
+      record: 'Official release',
+      headline: 'Visa expands USDC settlement to merchant acquirers',
+      excerpt: '“… adding pilot programs with merchant acquirers Worldpay and Nuvei, and utilizing the Solana blockchain.”',
+      source: {
+        label: 'Read Visa’s pilot announcement',
+        url: 'https://www.businesswire.com/news/home/20230905549860/en/Visa-Expands-Stablecoin-Settlement-Capabilities-to-Merchant-Acquirers',
+      },
+    },
     eraIndex: 3,
     date: 'Aug–Sep 2023',
     exactDateIso: '2023-09-05',
@@ -565,7 +644,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Shopify · Visa USDC',
     headline: 'Payments giants pick Solana.',
     story:
-      'Solana Pay launches as a native Shopify app on August 23, and on September 5 Visa expands its cross-border USDC settlement pilot to Solana. In December 2025 that pilot graduates to live U.S. bank settlement.',
+      'Solana Pay arrives on Shopify in August. Visa’s pilot follows in September and extends to live U.S. bank settlement in December 2025.',
     metric: 'Visa USDC Live on Solana',
     keyPlayers: ['Visa', 'Shopify', 'Circle'],
     sculptureKind: 'portal',
@@ -575,6 +654,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'silly-dragon',
+    artifact: { style: 'culture', edition: 'dragon' },
     eraIndex: 3,
     date: 'Oct 31, 2023',
     exactDateIso: '2023-10-31',
@@ -593,7 +673,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Toly the Silly Dragon',
     headline: '“I’m Anatoly, and I’m a silly dragon.”',
     story:
-      'On Halloween at Breakpoint Amsterdam, Anatoly walks on stage in a green dragon suit and introduces himself as a silly dragon. The bit becomes instant community lore and inspires “The Toly,” a golden award for Solana builders.',
+      'Yakovenko walks onstage in a green dragon suit on Halloween. The costume becomes community lore and inspires The Toly, a golden award for Solana builders.',
     metric: '“I’m a silly dragon”',
     keyPlayers: ['Anatoly Yakovenko', 'Breakpoint'],
     sculptureKind: 'dragon',
@@ -603,6 +683,8 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'jito-saga',
+    artifact: { style: 'culture', edition: 'auction', sourceLabel: 'See Jito’s airdrop announcement' },
+    placardTitle: 'Jito & the Solana Saga',
     eraIndex: 3,
     date: 'Dec 7, 2023',
     exactDateIso: '2023-12-07',
@@ -624,7 +706,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: '$5K Saga Phone',
     headline: 'A phone worth more than a phone.',
     story:
-      'Jito’s $JTO airdrop rewards early stakers just as the $599 Solana Saga sells out. Each phone came with 30M $BONK that was suddenly worth more than the hardware, so Sagas flip for up to $5,000 on eBay.',
+      'Jito rewards early stakers just as the Solana Saga sells out. By then, the BONK that came with the phone was itself worth more than the hardware at retail.',
     metric: '$599 Phone → $5,000 eBay',
     keyPlayers: ['Solana Mobile', 'Jito', 'BONK'],
     sculptureKind: 'phone',
@@ -634,6 +716,10 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'pump-jupiter',
+    artifact: {
+      style: 'builder',
+      roster: [['Pump.fun', 'One-click token launches'], ['Jupiter', 'Swap routing across Solana DEXs'], ['Meteora', 'Liquidity pools for new tokens']],
+    },
     eraIndex: 3,
     date: 'Jan 2024',
     exactDateIso: '2024-01-31',
@@ -652,7 +738,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Pump.fun · Jupiter',
     headline: 'Anyone can launch; everyone can swap.',
     story:
-      'Pump.fun launches on January 19 and makes creating a token a one-click affair. On January 31 Meow’s Jupiter airdrops $JUP to about a million wallets, and with Meteora’s pools Solana starts out-trading Ethereum in onchain DEX volume.',
+      'Jupiter’s JUP airdrop reaches about a million wallets. As token creation and swaps get easier, Solana starts out-trading Ethereum in onchain DEX volume.',
     metric: '~1M Wallets · DEX Volume #1',
     keyPlayers: ['Pump.fun', 'Jupiter', 'Meteora', 'Anza', 'Pyth'],
     sculptureKind: 'pavilion',
@@ -693,6 +779,11 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'paypal-firedancer',
+    artifact: {
+      style: 'terminal',
+      status: 'Firedancer · 1,000,000+ TPS demo',
+      rows: [['Client', 'Jump Crypto’s Firedancer'], ['Demo', 'Breakpoint Singapore · Sep 2024'], ['Payments', 'PYUSD and Stripe USDC payouts']],
+    },
     eraIndex: 3,
     date: 'May–Oct 2024',
     exactDateIso: '2024-05-29',
@@ -711,7 +802,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'PYUSD · Firedancer',
     headline: 'Fintech arrives; the engine revs.',
     story:
-      'PayPal brings PYUSD to Solana on May 29 and Stripe adds Solana USDC payouts. At Breakpoint Singapore in September, Jump Crypto’s Kevin Bowers demos the Firedancer client pushing past a million transactions a second.',
+      'PayPal’s stablecoin launch and Stripe’s USDC payouts bring established payment companies onto Solana. Firedancer gives validators a second independent client implementation.',
     metric: '1,000,000+ TPS Demo',
     keyPlayers: ['PayPal', 'Stripe', 'Jump Crypto', 'Firedancer'],
     sculptureKind: 'portal',
@@ -723,6 +814,8 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   // ---- Era 4 · 2025 All-Time High & Wall Street Entry ----
   {
     id: 'ath-summit',
+    artifact: { style: 'culture', edition: 'summit' },
+    placardTitle: 'The All-Time High',
     eraIndex: 4,
     date: 'Jan 19, 2025',
     exactDateIso: '2025-01-19',
@@ -741,7 +834,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: '$293.31 All-Time High',
     headline: 'The summit.',
     story:
-      'Record retail demand during $TRUMP launch week drives SOL to an intraday all-time high of $293.31. The DEX rails take global-scale traffic in stride, with Seeker, Sanctum and Squads building the next layer alongside.',
+      'Retail demand surges during $TRUMP launch week. Solana’s decentralized exchanges handle the rush while Seeker, Sanctum and Squads build out the next layer.',
     metric: '$293.31 All-Time High',
     keyPlayers: ['Seeker', 'Sanctum', 'Squads'],
     sculptureKind: 'monolith',
@@ -751,6 +844,14 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   },
   {
     id: 'buidl-etfs',
+    artifact: {
+      style: 'builder',
+      roster: [
+        ['BlackRock', 'Tokenized U.S. Treasuries through BUIDL'],
+        ['Securitize', 'Onchain issuance and transfer agency'],
+        ['Bitwise', 'Solana exposure with staking through BSOL'],
+      ],
+    },
     eraIndex: 4,
     date: 'Mar–Oct 2025',
     exactDateIso: '2025-03-25',
@@ -772,7 +873,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'BlackRock · Solana ETFs',
     headline: 'Wall Street walks in.',
     story:
-      'BlackRock extends its BUIDL tokenized Treasury fund to Solana on March 25. On October 28 U.S. spot Solana ETFs with built-in staking, including Bitwise’s BSOL, open for trading: only the third crypto asset after Bitcoin and Ether.',
+      'BUIDL opens a Solana share class in March. By October, the first U.S. spot Solana funds with staking begin trading alongside the already established Bitcoin and Ether products.',
     metric: '3rd U.S. Spot Crypto ETF',
     keyPlayers: ['BlackRock', 'Bitwise', 'Securitize'],
     sculptureKind: 'pavilion',
@@ -784,6 +885,12 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
   // ---- Era 5 · 2026 Solana 1.0 & Global Financial Rail ----
   {
     id: 'solana-1-0',
+    artifact: {
+      style: 'terminal',
+      status: 'Solana v1.0 · finality comparison',
+      finalityComparison: true,
+      sourceLabel: 'Read Anza’s protocol announcement',
+    },
     eraIndex: 5,
     date: 'Oct–Nov 2026',
     exactDateIso: '2026-11-16',
@@ -806,7 +913,7 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     shortLabel: 'Solana 1.0 · Alpenglow',
     headline: 'Mainnet-Beta graduates.',
     story:
-      'A $1.02T DEX year, Visa bank settlement in USDC, 2,701 tokenized real-world assets worth $5.22B and DTCC tokenization plans turn Solana into a financial rail. Slots drop to 200ms on October 9, Alpenglow targets ~150ms finality on October 21, and at Breakpoint London on November 16 Solana 1.0 retires the Mainnet-Beta name with Agave and Firedancer both in production.',
+      'At Breakpoint London, Solana retires the Mainnet Beta name with Agave and Firedancer in production. Visa bank settlement and DTCC tokenization plans show how far the network has moved into financial infrastructure.',
     metric: '2,701 RWAs · ~150ms Target · v1.0',
     keyPlayers: ['Anza', 'Firedancer', 'Visa', 'DTCC'],
     sculptureKind: 'portal',

@@ -1,12 +1,16 @@
-// Each venue focuses the DEX market's history, fee-rate map and comparison table.
-// The venue's pools and the launch-survival study live in Learn more.
+// The four Token Launchpads & DEXs chapters, read beside the live hatchery (HatcheryWorld):
+//   1 · Who captures Solana DEX fees: the five venues' daily stack; its metric, window and scrub
+//       re-height the world's terraces.
+//   2 · Venue deep dive: one venue's headline, figures, daily chart and Top 5 Pools.
+//   3 · Fee Rate Map & Compare: 30-day volume against fees, and the sortable comparison table.
+//   4 · Launch Survival: day 1/7/30/today survival with Wilson 95% intervals, and surviving launches.
 
 import { useState } from 'react';
 import type { DexId, DexSurvivalReport, ExtinctionLabData } from '../../../shared/types.ts';
 import { fmtCompactUsd } from '../../../shared/eras.ts';
 import { ExternalLinkIcon } from '../ui/icons.tsx';
 import { fmtDateStr } from '../world/terrain.ts';
-import { ChartHead, ChartTip, FONT, INK, METRIC, Seg, VENUE_COLOR, niceTicks, useChartSize, useNarrow } from './chartKit.tsx';
+import { ChartHead, ChartTip, FONT, INK, METRIC, Seg, VENUE_COLOR, downloadCsv, niceTicks, useChartSize, useNarrow } from './chartKit.tsx';
 import {
   checkpoint,
   cohortWindow,
@@ -22,7 +26,7 @@ import {
   type DexWindow,
 } from './labData.ts';
 import { TimeChart, type Series } from './TimeChart.tsx';
-import { KpiStrip, type PngMeta } from './worldKit.tsx';
+import { KpiStrip, SheetLead, type PngMeta } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -38,8 +42,8 @@ export interface MarketState {
   sort: { key: SortKey; dir: 1 | -1 };
 }
 
-type SortKey = 'name' | 'vol' | 'fees' | 'rate';
-const pctTxt = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+export type SortKey = 'name' | 'vol' | 'fees' | 'rate';
+export const pctTxt = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 const STACK_ORDER: DexId[] = ['orca', 'meteora', 'raydium', 'pump-fun', 'pumpswap'];
 const MEASURE: Record<Metric, string> = { volume: 'volume', fees: 'fees', share: 'share of tracked fees', rate: 'effective fee rate' };
 
@@ -64,31 +68,103 @@ export function allDexHeadline(lab: ExtinctionLabData): string | null {
   return `${pumpFun.name} + ${pumpSwap.name} took ${feeShare}% of ${venues.length}-venue 30d fees (${fmtCompactUsd(fees)}) on ${volumeShare}% of volume`;
 }
 
-export function MarketView({ lab, ranked, active, onPick, st, set }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void; st: MarketState; set: (p: Partial<MarketState>) => void }) {
-  const d = ranked.find((r) => r.dexId === active)!;
-  const history = st.chart === 'venue' || st.chart === 'all';
+export const METRIC_OPTIONS: ReadonlyArray<readonly [Metric, string]> = [['volume', 'Volume'], ['fees', 'Fees'], ['rate', 'Fee Rate'], ['share', 'Share']];
+const DAY_OPTIONS: ReadonlyArray<readonly ['30' | '90' | '365', string]> = [['30', '30D'], ['90', '90D'], ['365', '1Y']];
+const toDays = (v: string): MarketState['days'] => (v === '365' ? 365 : v === '90' ? 90 : 30);
+type Scrub = [number | null, (i: number | null) => void];
+
+function HistoryControls({ st, set }: { st: MarketState; set: (p: Partial<MarketState>) => void }) {
+  return (
+    <div className="obs-market-controls">
+      <Seg label="Metric" value={st.metric} onChange={(metric) => set({ metric })} options={METRIC_OPTIONS} />
+      <Seg label="History window" value={String(st.days) as '30' | '90' | '365'} onChange={(days) => set({ days: toDays(days) })} options={DAY_OPTIONS} />
+    </div>
+  );
+}
+
+/** Chapter 1: all five venues' daily stack. Scrubbing a day re-heights the world's terraces to that day. */
+export function FeesChapter({ lab, ranked, st, set, scrub }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; st: MarketState; set: (p: Partial<MarketState>) => void; scrub: Scrub }) {
+  return (
+    <>
+      <SheetLead>{allDexHeadline(lab) ?? 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
+      <section className="obs-hero obs-market">
+        <HistoryControls st={st} set={set} />
+        <History lab={lab} ranked={ranked} active={ranked[0]?.dexId ?? 'orca'} st={st} scrub={scrub} />
+      </section>
+    </>
+  );
+}
+
+/** Chapter 2: one venue (picked here or by its terrace in the world). */
+export function VenueChapter({ lab, ranked, d, onPick, st, set, poolSort, setPoolSort }: {
+  lab: ExtinctionLabData;
+  ranked: DexSurvivalReport[];
+  d: DexSurvivalReport;
+  onPick: (i: number) => void;
+  st: MarketState;
+  set: (p: Partial<MarketState>) => void;
+  poolSort: PoolSort;
+  setPoolSort: (s: PoolSort) => void;
+}) {
   const m30 = dexWindow(d, '30d');
   const rate = windowFeeRate(d, '30d');
   return (
-    <section className="obs-hero obs-market">
-      <div className="obs-market-controls">
-        <Seg label="DEX chart" value={st.chart} onChange={(chart) => set({ chart, metric: chart === 'all' ? 'share' : 'volume', days: 30 })} options={[[ 'venue', d.name ], [ 'all', 'All 5 DEXs' ], [ 'map', 'Fee Rate Map' ], [ 'compare', 'Compare' ]]} />
-        {history && <>
-          <Seg label="Metric" value={st.metric} onChange={(metric) => set({ metric })} options={[[ 'volume', 'Volume' ], [ 'fees', 'Fees' ], [ 'share', 'Share' ], [ 'rate', 'Fee Rate' ]]} />
-          <Seg label="History window" value={String(st.days)} onChange={(days) => set({ days: days === '365' ? 365 : days === '90' ? 90 : 30 })} options={[[ '30', '30D' ], [ '90', '90D' ], [ '365', '1Y' ]]} />
-        </>}
-        {st.chart === 'compare' && <Seg label="Comparison window" value={st.win} onChange={(win) => set({ win })} options={[[ '24h', '24h' ], [ '7d', '7d' ], [ '30d', '30d' ]]} />}
+    <>
+      <div className="chapter-venues">
+        <Seg label="Venue" value={d.dexId} onChange={(id) => onPick(ranked.findIndex((x) => x.dexId === id))} options={ranked.map((x) => [x.dexId, x.name] as const)} />
       </div>
-      {st.chart === 'venue' && <KpiStrip items={[
+      <SheetLead>{venueLead(d)}</SheetLead>
+      <KpiStrip items={[
         { label: '30d Volume', value: fmtVolume(m30.vol) },
         { label: '30d Fees', value: fmtVolume(m30.fees) },
         { label: 'Fee Rate', value: rate === null ? '—' : fmtFeeRate(rate) },
-      ]} />}
-      {history && <History lab={lab} ranked={ranked} active={active} st={st} />}
-      {st.chart === 'map' && <TakeRateMap ranked={ranked} active={active} onPick={onPick} />}
-      {st.chart === 'compare' && <Compare ranked={ranked} active={active} onPick={onPick} st={st} set={set} />}
-    </section>
+      ]} />
+      <section className="obs-hero obs-market">
+        <HistoryControls st={st} set={set} />
+        <History lab={lab} ranked={ranked} active={d.dexId} st={st} />
+      </section>
+      <VenueView d={d} sort={poolSort} setSort={setPoolSort} />
+    </>
   );
+}
+
+/** Chapter 3: the fee-rate scatter and the comparison table; hovering either walks the gecko there. */
+export function MapChapter({ ranked, active, onPick, onHot, st, set }: {
+  ranked: DexSurvivalReport[];
+  active: DexId;
+  onPick: (i: number) => void;
+  onHot: (id: DexId | null) => void;
+  st: MarketState;
+  set: (p: Partial<MarketState>) => void;
+}) {
+  return (
+    <>
+      <SheetLead>{rateLead(ranked)}</SheetLead>
+      <section className="obs-hero">
+        <TakeRateMap ranked={ranked} active={active} onPick={onPick} onHot={onHot} />
+      </section>
+      <div className="obs-market-controls">
+        <Seg label="Comparison window" value={st.win} onChange={(win) => set({ win })} options={[[ '24h', '24h' ], [ '7d', '7d' ], [ '30d', '30d' ]]} />
+      </div>
+      <Compare ranked={ranked} active={active} onPick={onPick} onHot={onHot} st={st} set={set} />
+    </>
+  );
+}
+
+function rateLead(ranked: DexSurvivalReport[]): string {
+  const rated = ranked.map((d) => ({ d, rate: windowFeeRate(d, '30d') })).filter((x): x is { d: DexSurvivalReport; rate: number } => x.rate !== null);
+  if (rated.length < 2) return 'Effective fee rates across the five tracked Solana DEXs.';
+  const hi = rated.reduce((a, b) => (b.rate > a.rate ? b : a));
+  const lo = rated.reduce((a, b) => (b.rate < a.rate ? b : a));
+  return `${hi.d.name} keeps ${fmtFeeRate(hi.rate)} of every dollar traded; ${lo.d.name} keeps ${fmtFeeRate(lo.rate)}.`;
+}
+
+/** Chapter 4's finding: the focused venue's day-30 survivors, with the exact Wilson interval. */
+export function survivalLead(d: DexSurvivalReport): string {
+  const c = checkpoint(d, 'Day 30');
+  if (!c?.sampledPools) return `${d.name} launch survival is unavailable.`;
+  const ci = c.ciLowPct != null && c.ciHighPct != null ? ` (Wilson 95% CI ${c.ciLowPct.toFixed(1)}–${c.ciHighPct.toFixed(1)}%)` : '';
+  return `${c.alivePools} of ${c.sampledPools} ${d.name} launches were still trading on day 30${ci}.`;
 }
 
 const historyVenues = (ranked: DexSurvivalReport[], active: DexId, st: MarketState) =>
@@ -160,7 +236,7 @@ export function marketCsvRows(lab: ExtinctionLabData, ranked: DexSurvivalReport[
   return [['row_type', 'date_utc_or_window', 'venue', 'volume_usd', 'fees_usd', 'fee_rate_pct', 'fee_share_pct'], ...summary, ...daily];
 }
 
-function History({ lab, ranked, active, st }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; active: DexId; st: MarketState }) {
+function History({ lab, ranked, active, st, scrub }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; active: DexId; st: MarketState; scrub?: Scrub }) {
   const days = historyRows(lab, ranked, active, st);
   const venues = historyVenues(ranked, active, st);
   const ts = days.map((p) => dayTs(p.date));
@@ -185,7 +261,8 @@ function History({ lab, ranked, active, st }: { lab: ExtinctionLabData; ranked: 
         total={st.chart === 'all' && (st.metric === 'volume' || st.metric === 'fees') ? 'Total' : undefined}
         title={(i) => `${fmtDay(ts[i])} · complete UTC day`}
         label={`Daily ${measure} · ${venues.map((d) => d.name).join(', ')}`}
-        minHeight={185}
+        height={260}
+        scrub={scrub}
       />
       <div className="obs-history-end">
         <p className="obs-note">Latest complete UTC day · {fmtDay(ts.at(-1)!)}{st.chart === 'all' && st.metric === 'volume' && ` · ${fmtUsdShort(lastTotal)} total`}</p>
@@ -198,10 +275,14 @@ function History({ lab, ranked, active, st }: { lab: ExtinctionLabData; ranked: 
 }
 
 /** 30-day volume (x) against 30-day fees (y), both from zero, with iso-fee-rate rays. */
-function TakeRateMap({ ranked, active, onPick }: { ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void }) {
+function TakeRateMap({ ranked, active, onPick, onHot }: { ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void; onHot: (id: DexId | null) => void }) {
   const narrow = useNarrow();
   const [box, w, hBox] = useChartSize<HTMLDivElement>();
-  const [hot, setHot] = useState<DexId | null>(null);
+  const [hot, setHotLocal] = useState<DexId | null>(null);
+  const setHot = (id: DexId | null) => {
+    setHotLocal(id);
+    onHot(id);
+  };
   const pts = ranked.map((d) => ({ d, ...dexWindow(d, '30d') })).filter((p): p is { d: DexSurvivalReport; vol: number; fees: number } => p.vol !== null && p.vol > 0 && p.fees !== null);
   const totF = pts.reduce((s, p) => s + p.fees, 0);
   if (!pts.length) return <p className="obs-muted">Thirty-day volume and fees are unavailable.</p>;
@@ -270,7 +351,8 @@ function TakeRateMap({ ranked, active, onPick }: { ranked: DexSurvivalReport[]; 
                     role="button"
                     tabIndex={0}
                     aria-pressed={on}
-                    aria-label={`${p.d.name}: ${fmtUsdShort(p.vol)} 30d volume, ${fmtUsdShort(p.fees)} 30d fees, ${fmtFeeRate((p.fees / p.vol) * 100)} fee rate. Open its tab`}
+                    aria-label={`${p.d.name}: ${fmtUsdShort(p.vol)} 30d volume, ${fmtUsdShort(p.fees)} 30d fees, ${fmtFeeRate((p.fees / p.vol) * 100)} fee rate. Walk to its terrace`}
+                    data-dot={p.d.dexId}
                     onClick={() => onPick(ranked.indexOf(p.d))}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -313,7 +395,7 @@ function TakeRateMap({ ranked, active, onPick }: { ranked: DexSurvivalReport[]; 
   );
 }
 
-function Compare({ ranked, active, onPick, st, set }: { ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void; st: MarketState; set: (p: Partial<MarketState>) => void }) {
+function Compare({ ranked, active, onPick, onHot, st, set }: { ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void; onHot: (id: DexId | null) => void; st: MarketState; set: (p: Partial<MarketState>) => void }) {
   const rows = ranked.map((d) => {
     const { vol, fees } = dexWindow(d, st.win);
     return { d, vol, fees, rate: windowFeeRate(d, st.win) };
@@ -344,7 +426,7 @@ function Compare({ ranked, active, onPick, st, set }: { ranked: DexSurvivalRepor
   };
   return (
     <>
-      <ChartHead title={st.win === '24h' ? 'Last 24 hours' : `Last ${st.win === '7d' ? 7 : 30} days`} />
+      <h3 className="obs-h4">{st.win === '24h' ? 'Last 24 hours' : `Last ${st.win === '7d' ? 7 : 30} days`}</h3>
       <div className="obs-scroll obs-compare" aria-label="All five venues compared">
         <table className="obs-table">
           <thead>
@@ -357,7 +439,8 @@ function Compare({ ranked, active, onPick, st, set }: { ranked: DexSurvivalRepor
           </thead>
           <tbody>
             {sorted.map((r) => (
-              <tr key={r.d.dexId} className={r.d.dexId === active ? 'is-on' : undefined} onClick={() => onPick(ranked.indexOf(r.d))}>
+              <tr key={r.d.dexId} className={r.d.dexId === active ? 'is-on' : undefined} onClick={() => onPick(ranked.indexOf(r.d))}
+                onPointerEnter={() => onHot(r.d.dexId)} onPointerLeave={() => onHot(null)} onFocus={() => onHot(r.d.dexId)} onBlur={() => onHot(null)}>
                 <th scope="row">
                   <button type="button" className="obs-rowpick" onClick={(e) => (e.stopPropagation(), onPick(ranked.indexOf(r.d)))} aria-current={r.d.dexId === active ? 'true' : undefined}>
                     <i style={{ background: VENUE_COLOR[r.d.dexId] }} />
@@ -414,6 +497,7 @@ export function poolCsvRows(d: DexSurvivalReport, sort: PoolSort) {
 }
 
 export function VenueView({ d, sort, setSort }: { d: DexSurvivalReport; sort: PoolSort; setSort: (sort: PoolSort) => void }) {
+  const exportPools = () => downloadCsv(`origins-${d.dexId}-top-pools`, poolCsvRows(d, sort));
   const [ref, w] = useChartSize<HTMLDivElement>();
   const pools = topPools(d);
   const max = Math.max(1, ...pools.map((p) => p.volume24hUsd));
@@ -427,8 +511,11 @@ export function VenueView({ d, sort, setSort }: { d: DexSurvivalReport; sort: Po
   );
   return (
     <section className="obs-venue-pools">
-      <h4 className="obs-h4">Top 5 pools by rolling 24h volume</h4>
-      <p className="obs-note">{rows.length} pools · {d.name}</p>
+      <h3 className="obs-h4">Top 5 pools by rolling 24h volume</h3>
+      <div className="obs-catalog-page">
+        <p className="obs-note">{rows.length} pools · {d.name} · CSV follows the table’s sort</p>
+        {rows.length > 0 && <button type="button" className="obs-tool" onClick={exportPools}>Pools CSV</button>}
+      </div>
       {rows.length ? <>
         <div ref={ref} className="obs-pool-chart">
           {w > 0 && <svg data-chart width={w} height={pools.length * 29} fontFamily={FONT} role="img" aria-label={`${d.name} top pools by rolling 24-hour volume`}>
@@ -497,10 +584,11 @@ export function SampleView({ d, lab, ranked, onPick }: { d: DexSurvivalReport; l
   const aliveToday = checkpoint(d, 'Today')?.alivePools ?? alive.length;
   return (
     <section className="obs-hero obs-sample">
-      <p>Indexed sample of {d.sampleSize} launches from {cohortWindow(lab)}. Days 1, 7 and 30 measure historical trading activity. Today requires at least {usd(lab.liquidityThresholdUsd)} in liquidity and {usd(lab.activeVolumeThresholdUsd)} in rolling 24h volume.</p>
+      <SheetLead>{survivalLead(d)}</SheetLead>
+      <p className="obs-muted">Indexed sample of {d.sampleSize} launches from {cohortWindow(lab)}. Days 1, 7 and 30 measure historical trading activity. Today requires at least {usd(lab.liquidityThresholdUsd)} in liquidity and {usd(lab.activeVolumeThresholdUsd)} in rolling 24h volume.</p>
       <div className="obs-sample-chart">
+        <h3 className="obs-h4">GeckoTerminal indexed sample (Wilson 95% CI)</h3>
         <ChartHead
-          title="GeckoTerminal indexed sample (Wilson 95% CI)"
           controls={
             <span className="ck-legend is-static">
               {ranked.map((x) => (
@@ -530,11 +618,12 @@ export function SampleView({ d, lab, ranked, onPick }: { d: DexSurvivalReport; l
             return lo != null && hi != null ? [{ name: `${d.name} Wilson 95% CI`, value: `${lo.toFixed(1)}–${hi.toFixed(1)}%` }] : [];
           }}
           label="Share of each venue's indexed launches still trading at day 1, day 7, day 30 and today"
-          minHeight={200}
+          chartId="origins-launch-survival"
+          height={260}
         />
       </div>
       <div className="obs-sample-list">
-        <h4 className="obs-h4">Surviving launches (sample)</h4>
+        <h3 className="obs-h4">Surviving launches (sample)</h3>
         <p className="obs-note">
           {aliveToday} of {d.sampleSize} indexed {d.name} launches pass today’s screen.
           {aliveToday > alive.length && alive.length > 0 && ` Showing ${alive.length} examples.`}

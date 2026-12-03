@@ -1,47 +1,64 @@
-// Layer 1A · Token Launchpads & DEXs (/lab?biome=launchpads): five Solana venues on terraces of cooled
-// lava, ordered left to right by 30-day protocol volume (DeFiLlama; stable, unlike one day) with each
-// terrace's height proportional to it, joined by a glowing stepping-stone trail. The rigged gecko walks
-// between them (click a venue or the dock, ←/→, A/D, 1–5); the lens re-lights every beam for 30 d fees
-// or volume. When the gecko arrives, the Observatory Sheet opens on that venue (DexBoards.tsx: Market,
-// Venue, Sample), with the dock as its tabs; ?biome=launchpads&dex=…&view=… deep-links any of them.
+// Token Launchpads & DEXs (/lab?biome=dex): a scrollytelling observatory over five Solana venues on
+// terraces of cooled lava, ordered left to right by 30-day protocol volume (DeFiLlama). The hatchery
+// stays live in the sticky stage while four chapters scroll beside it (below it on phones):
+//   1 · Who captures Solana DEX fees: every terrace's height is its venue's value for the chapter's
+//       metric (Volume | Fees | Fee Rate | Share) over its window (30D | 90D | 1Y), linear from zero;
+//       scrubbing the daily chart re-heights them to that day.
+//   2 · Venue deep dive: a venue pill, or its terrace in the world, walks the gecko onto it.
+//   3 · Fee Rate Map & Compare: hovering a dot or row walks the gecko to that terrace.
+//   4 · Launch Survival: each terrace raises a day-30 survival gauge with its Wilson 95% CI band.
+// ?board=1…4, ?dex=orca (chapter 2), ?view=survival (chapter 4), ?chart=all|venue|map|compare, and
+// ?metric= / ?days= deep-link the same states.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DexId, DexSurvivalReport, ExtinctionLabData } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
+import { Attribution } from '../components/Attribution.tsx';
 import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/atmosphere.ts';
 import { PALETTES } from '../world/palettes.ts';
 import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { Seg, VENUE_COLOR, downloadCsv, useNarrow } from './chartKit.tsx';
-import { MarketView, SampleView, VenueView, allDexHeadline, dexDetailsPngMeta, marketCsvRows, marketPngMeta, poolCsvRows, survivalCsvRows, venueLead, type DexView, type MarketState, type PoolSort } from './DexBoards.tsx';
-import { ArrowLeftIcon, ArrowRightIcon, LabIcon } from './LabIcon.tsx';
-import { checkpoint, dexWindow, economicsHeadline, fmtUsdShort, isDexId, pct0, rankBy30d } from './labData.ts';
+import { VENUE_COLOR, downloadCsv } from './chartKit.tsx';
+import {
+  FeesChapter,
+  MapChapter,
+  SampleView,
+  VenueChapter,
+  dexDetailsPngMeta,
+  marketCsvRows,
+  marketPngMeta,
+  pctTxt,
+  survivalCsvRows,
+  type MarketState,
+  type Metric,
+  type PoolSort,
+} from './DexBoards.tsx';
+import { checkpoint, dexWindow, fmtDay, dayTs, fmtFeeRate, fmtUsdShort, isDexId, pct0, rankBy30d } from './labData.ts';
 import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import {
-  ObservatorySheet,
-  SheetLead,
-  TabDock,
+  Chapter,
+  ScrollyWorld,
   WalkingGecko,
   activateOnKey,
   buildTerrain,
   cameraTransform,
   groundBand,
+  initialChapter,
   labParam,
   setLabParams,
   surfaceCap,
-  useDataBoard,
+  useDeepLinkJump,
   useElementSize,
+  useScrolly,
   useWorldKeys,
-  type SheetTab,
+  type ChapterTab,
 } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 const PAL = PALETTES.asteroid;
 
-type Lens = 'fees' | 'volume';
-
-/** How each venue's terrace is dressed (master art only); its cap, dock chip and chart color are VENUE_COLOR. */
+/** How each venue's terrace is dressed (master art only); its cap, rail pill and chart color are VENUE_COLOR. */
 const HABITAT: Record<DexId, { place: string }> = {
   meteora: { place: 'amber thermal ledge' },
   orca: { place: 'deep teal lagoon' },
@@ -50,189 +67,276 @@ const HABITAT: Record<DexId, { place: string }> = {
   pumpswap: { place: 'ember reef' },
 };
 
-const vol30 = (d: DexSurvivalReport) => dexWindow(d, '30d').vol ?? 0;
+type ChapterId = 'fees' | 'venue' | 'map' | 'survival';
+const CHAPTERS: ReadonlyArray<{ id: ChapterId; sign: string; title: string; accent: string }> = [
+  { id: 'fees', sign: 'All 5 DEXs', title: 'Who Captures Solana DEX Fees?', accent: '#ffb347' },
+  { id: 'venue', sign: 'Venue', title: 'Venue Deep Dive', accent: '#26b5a2' },
+  { id: 'map', sign: 'Fee Rates', title: 'Fee Rate Map & Compare', accent: '#408ef0' },
+  { id: 'survival', sign: 'Survival', title: 'Launch Survival', accent: '#ff8156' },
+];
+const IDS = CHAPTERS.map((c) => c.id);
+const TABS: ChapterTab[] = CHAPTERS.map((c) => ({ id: c.id, label: c.sign, color: c.accent }));
+const METHOD = 'DeFiLlama reports protocol-wide daily volume and fees on complete UTC days. Fee share divides each venue’s fees by the five venues’ daily total. CoinGecko ranks each venue’s top pools by rolling 24-hour volume.';
+const SOURCE = 'DeFiLlama · CoinGecko';
+
+/** The chapter a link opens on: ?board wins, then the legacy view/chart params, then ?dex (a venue). */
+function linkedChapter(): number {
+  const board = initialChapter(IDS, { pools: 'venue', sample: 'survival', all: 'fees', compare: 'map' });
+  if (board >= 0) return board;
+  const view = labParam('view');
+  if (view === 'survival' || view === 'sample') return 3;
+  if (view === 'pools' || view === 'venue') return 1;
+  const chart = labParam('chart');
+  if (chart === 'map' || chart === 'compare') return 2;
+  if (chart === 'venue') return 1;
+  if (chart === 'all') return 0;
+  return isDexId(labParam('dex')) ? 1 : -1;
+}
+
+const isMetric = (m: string | null): m is Metric => m === 'volume' || m === 'fees' || m === 'rate' || m === 'share';
+const parseDays = (d: string | null): MarketState['days'] => (d === '365' ? 365 : d === '90' ? 90 : 30);
+const BASE: MarketState = { chart: 'all', metric: 'fees', days: 30, win: '30d', sort: { key: 'vol', dir: -1 } };
+
+/**
+ * Each venue's value for a metric over the last `days` complete UTC days (sums; rate and share from the
+ * summed dollars), or on one day when `day` is set. Falls back to the rolling 30-day window without a
+ * daily series.
+ */
+export function terraceValues(lab: ExtinctionLabData, ranked: DexSurvivalReport[], metric: Metric, days: number, day: number | null): Array<number | null> {
+  const series = (lab.dailyVenueSeries ?? []).slice(-days);
+  const pick = day !== null && series[day] ? [series[day]] : series;
+  if (!pick.length) {
+    const fees30 = ranked.reduce((t, d) => t + (dexWindow(d, '30d').fees ?? 0), 0);
+    return ranked.map((d) => {
+      const { vol, fees } = dexWindow(d, '30d');
+      if (metric === 'volume') return vol;
+      if (metric === 'fees') return fees;
+      if (metric === 'rate') return vol && fees !== null ? (100 * fees) / vol : null;
+      return fees !== null && fees30 ? (100 * fees) / fees30 : null;
+    });
+  }
+  const vol = ranked.map((d) => pick.reduce((t, p) => t + (p.volumeByDex[d.dexId] ?? 0), 0));
+  const fees = ranked.map((d) => pick.reduce((t, p) => t + (p.feesByDex[d.dexId] ?? 0), 0));
+  const totalFees = fees.reduce((a, b) => a + b, 0);
+  return ranked.map((_, i) => {
+    if (metric === 'volume') return vol[i];
+    if (metric === 'fees') return fees[i];
+    if (metric === 'rate') return vol[i] ? (100 * fees[i]) / vol[i] : null;
+    return totalFees ? (100 * fees[i]) / totalFees : null;
+  });
+}
+
+function fmtMetric(metric: Metric, v: number | null): string {
+  if (v === null) return '—';
+  if (metric === 'rate') return fmtFeeRate(v);
+  if (metric === 'share') return pctTxt(v);
+  return fmtUsdShort(v, metric === 'volume' ? 2 : 1);
+}
+const METRIC_UNIT: Record<Metric, string> = { volume: 'volume', fees: 'fees', rate: 'fee rate', share: 'fee share' };
 
 export function HatcheryWorld({
   lab,
   split,
   reducedMotion,
   keysEnabled,
-  onMap,
-  onFirstCities,
 }: {
   lab: Resource<ExtinctionLabData>;
   split: boolean;
   reducedMotion: boolean;
   keysEnabled: boolean;
-  onMap: () => void;
-  onFirstCities: () => void;
-  /** Kept for the shell's shared world contract; the brief lives on the map. */
-  onDispatch?: () => void;
 }) {
   const data = lab.data;
-  const narrow = useNarrow();
   const ranked = useMemo(() => (data ? rankBy30d(data) : []), [data]);
-  const headline = useMemo(() => (data ? economicsHeadline(data) : null), [data]);
+  const [deep] = useState(linkedChapter);
+  const { active, jump, register } = useScrolly(CHAPTERS.length, Math.max(0, deep), reducedMotion);
+  useDeepLinkJump(deep, ranked.length > 0, jump);
+  useWorldKeys(keysEnabled && ranked.length > 0, CHAPTERS.length, active, jump, () => undefined);
+
   // The venue is held by id, so a deep link (?dex=pump-fun) resolves once the ranking arrives.
   const [dexId, setDexId] = useState<DexId | null>(() => {
     const q = labParam('dex');
     return isDexId(q) ? q : null;
   });
-  const [view, setView] = useState<DexView>(() => {
-    const q = labParam('view');
-    return q === 'pools' || q === 'venue' ? 'pools' : q === 'survival' || q === 'sample' ? 'survival' : null;
-  });
-  const [lens, setLens] = useState<Lens>('fees');
-  const [poolSort, setPoolSort] = useState<PoolSort>({ key: 'volume24hUsd', dir: -1 });
-  const [market, setMarket] = useState<MarketState>(() => {
-    const c = labParam('chart');
+  const [hotId, setHotId] = useState<DexId | null>(null);
+  const [fees, setFees] = useState<MarketState>(() => {
     const m = labParam('metric');
-    const days = labParam('days');
+    return { ...BASE, metric: isMetric(m) ? m : 'fees', days: parseDays(labParam('days')) };
+  });
+  const [venue, setVenue] = useState<MarketState>({ ...BASE, chart: 'venue', metric: 'volume' });
+  const [compare, setCompare] = useState<MarketState>(() => {
     const win = labParam('window');
     const sort = labParam('sort');
     return {
-      chart: c === 'all' || c === 'map' || c === 'compare' ? c : 'venue',
-      metric: m === 'fees' || m === 'rate' || m === 'share' || m === 'volume' ? m : c === 'all' ? 'share' : 'volume',
-      days: days === '365' ? 365 : days === '90' ? 90 : 30,
+      ...BASE,
+      chart: 'compare',
       win: win === '24h' || win === '7d' ? win : '30d',
       sort: { key: sort === 'fees' || sort === 'rate' || sort === 'name' ? sort : 'vol', dir: labParam('dir') === 'asc' ? 1 : -1 },
     };
   });
-  const board = useDataBoard(reducedMotion);
-  const index = Math.max(0, ranked.findIndex((d) => d.dexId === dexId));
-  const d = ranked[index] ?? null;
+  const [poolSort, setPoolSort] = useState<PoolSort>({ key: 'volume24hUsd', dir: -1 });
+  const [dayIdx, setDayIdx] = useState<number | null>(null);
+
+  const selected = Math.max(0, ranked.findIndex((d) => d.dexId === dexId));
+  const hot = hotId ? ranked.findIndex((d) => d.dexId === hotId) : -1;
+  const d = ranked[selected] ?? null;
+  // Chapter 3 lets a hover lead the gecko; everywhere else it stands on the selected venue.
+  const geckoAt = active === 2 && hot >= 0 ? hot : selected;
+
   useEffect(() => {
-    if (d) setLabParams({
-      dex: d.dexId, view, chart: market.chart, metric: market.metric, days: String(market.days),
-      window: market.chart === 'compare' ? market.win : null,
-      sort: market.chart === 'compare' ? market.sort.key : null,
-      dir: market.chart === 'compare' ? (market.sort.dir === 1 ? 'asc' : 'desc') : null,
+    if (!d) return;
+    setLabParams({
+      board: active === 0 ? null : String(active + 1),
+      dex: active === 0 ? null : d.dexId,
+      metric: fees.metric === BASE.metric ? null : fees.metric,
+      days: fees.days === BASE.days ? null : String(fees.days),
+      window: active === 2 && compare.win !== '30d' ? compare.win : null,
+      sort: active === 2 && compare.sort.key !== 'vol' ? compare.sort.key : null,
+      dir: active === 2 && compare.sort.dir === 1 ? 'asc' : null,
+      view: null,
+      chart: null,
     });
-  }, [d, view, market]);
+  }, [d, active, fees.metric, fees.days, compare]);
+  useEffect(() => setDayIdx(null), [fees.metric, fees.days]);
 
-  /** From the world, walk and open on arrival; inside the sheet a tab swaps the board at once. */
-  const pick = (i: number, reset: boolean) => {
-    const j = Math.max(0, Math.min(ranked.length - 1, i));
-    if (reset) setMarket((m) => ({ ...m, chart: 'venue', metric: 'volume', days: 30 }));
-    if (j === index) {
-      if (!board.open) board.show();
-      return;
-    }
-    if (!board.open) board.arm();
-    setDexId(ranked[j]?.dexId ?? null);
+  const values = useMemo(() => (data ? terraceValues(data, ranked, fees.metric, fees.days, dayIdx) : []), [data, ranked, fees.metric, fees.days, dayIdx]);
+  const series = data?.dailyVenueSeries?.slice(-fees.days) ?? [];
+  const scrubDay = dayIdx !== null && series[dayIdx] ? fmtDay(dayTs(series[dayIdx].date)) : null;
+  const unit = `${METRIC_UNIT[fees.metric]} · ${scrubDay ?? (fees.days === 365 ? '1Y' : `${fees.days}D`)}`;
+
+  /** A pick from the world or a chapter: select the venue; from chapter 1, read it in chapter 2. */
+  const pick = (i: number) => {
+    const next = ranked[i];
+    if (!next) return;
+    setDexId(next.dexId);
+    if (active === 0) jump(1);
   };
-  const go = (i: number) => pick(i, true);
-  useWorldKeys(keysEnabled && ranked.length > 0, ranked.length, index, go, board.open ? board.close : onMap);
+  const embed = d ? embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} · DEX Economics · Origins`) : '';
 
-  const tabs: SheetTab[] = ranked.map((x) => ({ id: x.dexId, label: x.name, color: VENUE_COLOR[x.dexId] }));
-  const setMarketState = (p: Partial<MarketState>) => setMarket((m) => ({ ...m, ...p }));
-  const allDexLead = useMemo(() => data && allDexHeadline(data), [data]);
-  const detailsPngMeta = data && d ? dexDetailsPngMeta(data, ranked, d, view) : undefined;
+  const stage = (
+    <HatcheryStage
+      ranked={ranked}
+      values={values}
+      metric={fees.metric}
+      unit={unit}
+      index={geckoAt}
+      chapter={active}
+      onPick={pick}
+      split={split}
+      reducedMotion={reducedMotion}
+    />
+  );
 
-  return (
-    <div className={`lab-world lab-world-hatchery${split ? ' is-split' : ''}${board.open ? ' is-reading' : ''}`}>
-      <HatcheryStage reading={board.open} ranked={ranked} index={index} onPick={go} lens={lens} split={split} reducedMotion={reducedMotion} onArrive={board.arrive} />
-
-      <header className="lab-world-head">
-        <div className="lab-world-nav">
-          <button type="button" className="origins-pill origins-pill-sm lab-back lab-arrowed" onClick={onMap}>
-            <ArrowLeftIcon />
-            World Map
+  const waiting = (
+    <div className="lab-state" role={lab.loading ? 'status' : 'alert'}>
+      {lab.loading ? (
+        <p>Reading 30 days of volume and fees across five venues…</p>
+      ) : (
+        <>
+          <p>{lab.error ?? 'The venues are still warming up.'}</p>
+          <button type="button" className="origins-btn origins-btn-primary" onClick={lab.retry}>
+            Try again
           </button>
-          <button type="button" className="origins-pill origins-pill-sm lab-arrowed" onClick={onFirstCities}>
-            RWAs vs. Wall Street
-            <ArrowRightIcon />
-          </button>
-        </div>
-        <h1 className="lab-world-title">Token Launchpads & DEXs</h1>
-        {headline && !board.open && <p className="lab-world-headline">{headline}</p>}
-      </header>
-
-      {!board.open && (
-        <div className="lab-world-hud" role="group" aria-label="Venues">
-          {!data && !lab.loading && (
-            <div className="lab-state lab-hud-state" role="alert">
-              <p>{lab.error ?? 'The venues are still warming up.'}</p>
-              <button type="button" className="origins-btn origins-btn-primary" onClick={lab.retry}>
-                Try again
-              </button>
-            </div>
-          )}
-          {!data && lab.loading && (
-            <p className="lab-hud-state lab-muted" role="status">
-              Reading 30 days of volume and fees across five venues…
-            </p>
-          )}
-          {ranked.length > 0 && (
-            <div className="lab-hud-row">
-              {!board.open && <LensToggle lens={lens} onLens={setLens} />}
-              {d && !board.open && (
-                <button type="button" className="origins-pill origins-pill-sm lab-data-pill" onClick={board.show} title={`${d.name} Data Board`}>
-                  <LabIcon d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-                  Data
-                </button>
-              )}
-              {split ? (
-                <div className="lab-steppers">
-                  <button type="button" className="origins-icon-btn" aria-label="Previous venue" disabled={index === 0} onClick={() => go(index - 1)}>
-                    <ArrowLeftIcon />
-                  </button>
-                  <button type="button" className="origins-icon-btn" aria-label="Next venue" disabled={index === ranked.length - 1} onClick={() => go(index + 1)}>
-                    <ArrowRightIcon />
-                  </button>
-                </div>
-              ) : (
-                <TabDock tabs={tabs} index={index} onPick={go} reading={false} label="Walk to a venue" />
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {board.open && data && d && (
-        <ObservatorySheet
-          title={`${d.name} · DEX Economics`}
-          accent={VENUE_COLOR[d.dexId]}
-          tabs={tabs}
-          index={index}
-          onTab={go}
-          narrow={narrow}
-          trigger={board.trigger}
-          dock={!narrow && (
-            <div className="lab-world-hud">
-              <TabDock tabs={tabs} index={index} onPick={go} reading label="Venues" />
-            </div>
-          )}
-          csvDownload={view === 'pools' ? () => downloadCsv(`origins-${d.dexId}-top-pools`, poolCsvRows(d, poolSort))
-            : view === 'survival' ? () => downloadCsv('origins-launch-survival', survivalCsvRows(data, ranked)) : undefined}
-          boardExport={{
-            csvDownload: () => downloadCsv(`origins-dex-${market.chart === 'venue' ? d.dexId : market.chart}`, marketCsvRows(data, ranked, d.dexId, market)),
-            png: marketPngMeta(data, ranked, d, market),
-          }}
-          drawerPng={Boolean(detailsPngMeta)}
-          drawerPngMeta={detailsPngMeta}
-          embed={embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} · DEX Economics · Origins`)}
-          detailsOpen={view !== null}
-          onDetailsChange={(open) => setView(open ? 'pools' : null)}
-          detailsLabel={narrow ? 'Learn more' : 'Learn more (Pools & Survival) →'}
-          source="DeFiLlama · CoinGecko"
-          method={
-            <>
-              <Seg label="DEX analysis" value={view ?? 'pools'} onChange={setView} options={[[ 'pools', 'Top 5 Pools' ], [ 'survival', 'Launch Survival' ]]} />
-              {view === 'pools' && <VenueView d={d} sort={poolSort} setSort={setPoolSort} />}
-              {view === 'survival' && <SampleView d={d} lab={data} ranked={ranked} onPick={(i) => pick(i, false)} />}
-              <h3>Methodology</h3>
-              <p>DeFiLlama reports protocol-wide daily volume and fees on complete UTC days. Fee share divides each venue’s fees by the five venues’ daily total. CoinGecko ranks each venue’s top pools by rolling 24-hour volume.</p>
-              <p className="obs-method-all">{data.method}</p>
-            </>
-          }
-          onClose={board.close}
-        >
-          <SheetLead>{market.chart === 'venue' ? venueLead(d) : market.chart === 'all' && allDexLead ? allDexLead : market.chart === 'map' ? 'Effective fee rates across the five tracked Solana DEXs.' : 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
-          <MarketView lab={data} ranked={ranked} active={d.dexId} onPick={(i) => pick(i, false)} st={market} set={setMarketState} />
-        </ObservatorySheet>
+        </>
       )}
     </div>
+  );
+  const ready = data && d ? { data, d } : null;
+  const method = (extra?: string) => (
+    <>
+      <p>{METHOD}</p>
+      {extra && <p>{extra}</p>}
+      {data && <p className="obs-method-all">{data.method}</p>}
+    </>
+  );
+
+  return (
+    <ScrollyWorld
+      className="lab-world lab-world-hatchery"
+      stage={stage}
+      tabs={TABS}
+      active={active}
+      onJump={jump}
+      intro={
+        <header className="scrolly-intro">
+          <h1 className="scrolly-title">Token Launchpads &amp; DEXs</h1>
+          <p className="scrolly-dek">Five Solana venues, who earns the fees, what each one charges, and how many launches are still alive a month later. Scroll, and the terraces follow.</p>
+          <p className="scrolly-credit">
+            <Attribution variant="compact" />
+          </p>
+        </header>
+      }
+    >
+      <Chapter
+        index={0}
+        id="fees"
+        kicker={CHAPTERS[0].title}
+        accent={CHAPTERS[0].accent}
+        register={register(0)}
+        source={SOURCE}
+        embed={embed}
+        exports={ready ? { png: marketPngMeta(ready.data, ranked, ready.d, fees), csvDownload: () => downloadCsv('origins-dex-all', marketCsvRows(ready.data, ranked, ready.d.dexId, fees)) } : undefined}
+        method={method('Terrace heights in the world are each venue’s value for the chosen metric and window, linear from zero; scrubbing the chart sets them to that day.')}
+      >
+        {ready ? <FeesChapter lab={ready.data} ranked={ranked} st={fees} set={(p) => setFees((m) => ({ ...m, ...p }))} scrub={[dayIdx, setDayIdx]} /> : waiting}
+      </Chapter>
+
+      <Chapter
+        index={1}
+        id="venue"
+        kicker={CHAPTERS[1].title}
+        accent={d ? VENUE_COLOR[d.dexId] : CHAPTERS[1].accent}
+        register={register(1)}
+        source={SOURCE}
+        embed={embed}
+        exports={ready ? { png: marketPngMeta(ready.data, ranked, ready.d, venue), csvDownload: () => downloadCsv(`origins-dex-${ready.d.dexId}`, marketCsvRows(ready.data, ranked, ready.d.dexId, venue)) } : undefined}
+        method={method()}
+      >
+        {ready ? (
+          <VenueChapter lab={ready.data} ranked={ranked} d={ready.d} onPick={(i) => setDexId(ranked[i]?.dexId ?? null)} st={venue} set={(p) => setVenue((m) => ({ ...m, ...p }))} poolSort={poolSort} setPoolSort={setPoolSort} />
+        ) : (
+          waiting
+        )}
+      </Chapter>
+
+      <Chapter
+        index={2}
+        id="map"
+        kicker={CHAPTERS[2].title}
+        accent={CHAPTERS[2].accent}
+        register={register(2)}
+        source={SOURCE}
+        embed={embed}
+        exports={
+          ready
+            ? {
+                png: marketPngMeta(ready.data, ranked, ready.d, { ...compare, chart: 'map' }),
+                csvDownload: () => downloadCsv('origins-dex-compare', marketCsvRows(ready.data, ranked, ready.d.dexId, compare)),
+              }
+            : undefined
+        }
+        method={method('Dashed rays are constant fee rates: a venue above a ray keeps more of each dollar traded than that rate.')}
+      >
+        {ready ? (
+          <MapChapter ranked={ranked} active={ranked[geckoAt]?.dexId ?? ready.d.dexId} onPick={(i) => setDexId(ranked[i]?.dexId ?? null)} onHot={setHotId} st={compare} set={(p) => setCompare((m) => ({ ...m, ...p }))} />
+        ) : (
+          waiting
+        )}
+      </Chapter>
+
+      <Chapter
+        index={3}
+        id="survival"
+        kicker={CHAPTERS[3].title}
+        accent={CHAPTERS[3].accent}
+        register={register(3)}
+        source={SOURCE}
+        embed={embed}
+        exports={ready ? { png: dexDetailsPngMeta(ready.data, ranked, ready.d, 'survival'), csvDownload: () => downloadCsv('origins-launch-survival', survivalCsvRows(ready.data, ranked)) } : undefined}
+        method={method('Each checkpoint is a share of an indexed launch sample, so it carries a Wilson 95% score interval: with 0 of 60 survivors the interval still runs from 0.0% to 6.0%.')}
+      >
+        {ready ? <SampleView d={ready.d} lab={ready.data} ranked={ranked} onPick={(i) => setDexId(ranked[i]?.dexId ?? null)} /> : waiting}
+      </Chapter>
+    </ScrollyWorld>
   );
 }
 
@@ -241,163 +345,145 @@ export function HatcheryWorld({
 /** Rig-space reach from the gecko's feet to its tail tip (tail path tip ≈ -114, plus pose squash headroom). */
 const GECKO_TAIL = 126;
 /** Minimum on-screen gap between the gecko's tail tip and the stage's left edge at stop 0. */
-const EDGE_PAD = 24;
-/** The camera's push-in on the active stop. */
-const LANDING_ZOOM = 1.05;
+const EDGE_PAD = 20;
 
-const lensRaw = (d: DexSurvivalReport, lens: Lens): number => (lens === 'fees' ? (dexWindow(d, '30d').fees ?? 0) : vol30(d));
-
-function lensValue(d: DexSurvivalReport, lens: Lens, max: number): number {
-  return max > 0 ? lensRaw(d, lens) / max : 0;
-}
-
-function lensLabel(d: DexSurvivalReport, lens: Lens): [string, string] {
-  const w = dexWindow(d, '30d');
-  if (lens === 'fees') return [w.fees === null ? '—' : fmtUsdShort(w.fees), 'fees 30d'];
-  return [w.vol === null ? '—' : fmtUsdShort(w.vol, 2), 'vol 30d'];
+/** Eases an array of numbers toward its target (rAF); reduced motion jumps. */
+function useTween(target: number[], ms: number, still: boolean): number[] {
+  const [cur, setCur] = useState(target);
+  const curRef = useRef(cur);
+  curRef.current = cur;
+  const key = target.map((v) => v.toFixed(4)).join(',');
+  useEffect(() => {
+    const from = curRef.current;
+    if (still || from.length !== target.length) {
+      setCur(target);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / ms);
+      const e = 1 - (1 - p) ** 3;
+      setCur(target.map((v, i) => from[i] + (v - from[i]) * e));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ms, still]);
+  return cur;
 }
 
 function HatcheryStage({
-  reading,
   ranked,
+  values,
+  metric,
+  unit,
   index,
+  chapter,
   onPick,
-  lens,
   split,
   reducedMotion,
-  onArrive,
 }: {
-  reading: boolean;
   ranked: DexSurvivalReport[];
+  values: Array<number | null>;
+  metric: Metric;
+  unit: string;
   index: number;
+  chapter: number;
   onPick: (i: number) => void;
-  lens: Lens;
   split: boolean;
   reducedMotion: boolean;
-  onArrive: () => void;
 }) {
   const [ref, { w, h }] = useElementSize<HTMLDivElement>();
   const n = ranked.length;
+  const survival = chapter === 3;
+  const max = Math.max(1e-12, ...values.map((v) => v ?? 0));
+  const heights = useTween(values.map((v) => (v ?? 0) / max), 520, reducedMotion);
 
-  const geo = useMemo(() => {
+  // Horizontal layout only depends on the stage size: all five terraces always fit the stage.
+  const layout = useMemo(() => {
     if (!w || !h || n === 0) return null;
-    // The world fills the screen; the right margin mirrors the left plus room for the camera's 5% push-in.
-    const openR = w;
-    const minGap = split ? 170 : 150;
-    const layout = (mL: number) => {
-      const mR = split ? 72 : mL + w * 0.03;
-      const wW = Math.max(openR, mL + mR + (n - 1) * minGap);
-      const g = n > 1 ? (wW - mL - mR) / (n - 1) : 0;
-      const kk = Math.max(0.34, Math.min(0.95, g / 300, h / 920));
-      return { worldW: wW, gap: g, k: kk, flat: g * 0.29, geckoScale: Math.max(0.4, Math.min(0.8, kk * 0.85)) };
+    const lay = (mL: number) => {
+      // The last terrace's habitat art reaches right of its centre: keep it inside the stage.
+      const mR = split ? 52 : Math.max(mL * 0.75, 116);
+      const gap = n > 1 ? (w - mL - mR) / (n - 1) : 0;
+      const k = Math.max(split ? 0.3 : 0.34, Math.min(0.95, gap / 300, h / 920));
+      return { gap, k, flat: gap * 0.3, geckoScale: Math.max(split ? 0.28 : 0.36, Math.min(0.7, k * 0.85)) };
     };
-    // Stop 0 lands with the camera anchored on it (tx >= 0 there), so on screen the gecko's tail tip sits at
-    // marginL - zoom * (flat + GECKO_TAIL * scale). Raise marginL until that clears EDGE_PAD; a wider margin
-    // only shrinks gap, flat and scale, so one pass sized on the base layout is conservative.
-    const baseL = split ? 84 : Math.max(90, openR * 0.07);
-    const base = layout(baseL);
-    const marginL = Math.max(baseL, LANDING_ZOOM * (base.flat + GECKO_TAIL * base.geckoScale) + EDGE_PAD);
-    const { worldW, gap, k, flat, geckoScale } = layout(marginL);
-    // Terraces live in the lower part of the frame: the tallest beam's badge stays under the title block
-    // (≈250 px on desktop), and the lowest terrace clears the milestone HUD at the bottom.
-    const top = split ? h * 0.66 : Math.max(h * 0.56, 420);
-    const bottom = split ? h * 0.82 : Math.max(top + 50, Math.min(h - 215, top + h * 0.2));
-    // Terrace height is proportional to 30-day volume: the band's floor is zero volume, its top the leader.
-    const vmax = Math.max(1, ...ranked.map(vol30));
-    const stops: Array<[number, number]> = ranked.map((d, i) => [marginL + i * gap, bottom - (vol30(d) / vmax) * (bottom - top)]);
-    // The gecko stops on each terrace's left edge; every habitat's creatures and foliage sit right of
-    // centre (HabitatArt), so its nose stays ~45–60 px clear of them instead of standing in the fern.
-    const terrain = buildTerrain(stops, flat, 30 * k, stops.map(([x]) => x - flat));
-    const beamMax = split ? h * 0.1 : Math.min(130, h * 0.14);
-    const rng = createRng(4711);
-    const veins = cracks(rng, Math.max(2, Math.round(worldW / 420)), -w * 0.2, worldW + w * 0.2, terrain.profile, k);
+    // Stop 0's gecko faces right with its tail behind it: keep the tail tip EDGE_PAD inside the stage.
+    const baseL = split ? 56 : Math.max(80, w * 0.08);
+    const base = lay(baseL);
+    const marginL = Math.max(baseL, base.flat + GECKO_TAIL * base.geckoScale + EDGE_PAD);
+    const { gap, k, flat, geckoScale } = lay(marginL);
+    // Terrace tops span `top` (the leader) to `floor` (zero): a true linear scale on screen.
+    const top = h * (split ? 0.44 : 0.4);
+    const floor = Math.min(h * (split ? 0.72 : 0.74), h - (split ? 70 : 120));
+    const beamMax = split ? h * 0.2 : Math.min(150, h * 0.2);
+    const xs = ranked.map((_, i) => marginL + i * gap);
     const far = ridgeFn(h * 0.5, 30 * k, 1.3);
-    const mid = ridgeFn(h * 0.58, 24 * k, 2.9);
-    return { openR, worldW, gap, stops, k, flat, geckoScale, terrain, beamMax, veins, far, mid };
+    const mid = ridgeFn(h * 0.6, 24 * k, 2.9);
+    return { gap, k, flat, geckoScale, top, floor, beamMax, xs, far, mid };
   }, [w, h, n, split, ranked]);
 
-  const maxLens = Math.max(0, ...ranked.map((d) => lensRaw(d, lens)));
-  const leader = 0;
-  const lowest = n - 1;
-  const arrivePose = (i: number): GeckoPose => (i === leader ? 'cheer' : i === lowest ? 'startled' : 'walk');
+  const geo = useMemo(() => {
+    if (!layout) return null;
+    const stops: Array<[number, number]> = layout.xs.map((x, i) => [x, layout.floor - (heights[i] ?? 0) * (layout.floor - layout.top)]);
+    // The gecko stops on each terrace's left edge; every habitat's creatures sit right of centre.
+    const terrain = buildTerrain(stops, layout.flat, 26 * layout.k, stops.map(([x]) => x - layout.flat));
+    const veins = cracks(createRng(4711), Math.max(2, Math.round(w / 420)), -w * 0.2, w * 1.2, terrain.profile, layout.k);
+    return { stops, terrain, veins };
+  }, [layout, heights, w]);
 
-  // On a phone the viewport is narrower than a long walk, so the camera follows the gecko's live feet
-  // (written straight to the DOM before each paint) instead of easing ahead of it to the destination.
-  const follow = split && !reducedMotion;
-  const camRef = useRef<SVGGElement>(null);
-  const farRef = useRef<SVGGElement>(null);
-  const shot = (ax: number, ay: number) => {
-    const tx = geo && split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : geo ? (geo.openR / 2 - ax) * 0.08 : 0;
-    return { cam: cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : LANDING_ZOOM), far: `translateX(${f1(tx * 0.3)}px)` };
-  };
-  const shotRef = useRef(shot);
-  shotRef.current = shot;
-  const feetRef = useRef<[number, number] | null>(null);
-  const followRef = useRef(follow);
-  followRef.current = follow;
-  const aim = () => {
-    const feet = feetRef.current;
-    if (!followRef.current || !feet || !camRef.current || !farRef.current) return;
-    const s = shotRef.current(feet[0], feet[1]);
-    camRef.current.style.transform = s.cam;
-    farRef.current.style.transform = s.far;
-  };
-  const onStep = (x: number, y: number) => {
-    feetRef.current = [x, y];
-    aim();
-  };
-  // Entering follow mode or a resized stage re-aims on the gecko's last feet (React just dropped the style).
-  useLayoutEffect(aim, [follow, geo]);
-  const still = geo && !follow ? shot(...(geo.stops[index] ?? [0, 0])) : null;
+  const arrivePose = (i: number): GeckoPose => (survival ? 'startled' : i === 0 ? 'cheer' : i === n - 1 ? 'startled' : 'walk');
+  // Chapters 2–3 push in on the venue being read; 1 and 4 frame all five terraces.
+  const zoom = reducedMotion || chapter === 0 || survival ? 1 : split ? 1.28 : 1.07;
+  const [ax, ay] = geo?.stops[index] ?? [w / 2, h / 2];
+  const tx = Math.max(w - ax - zoom * (w - ax), Math.min(zoom * ax - ax, w / 2 - ax));
+  const cam = cameraTransform(zoom === 1 ? 0 : tx, 0, ax, ay, zoom);
 
   return (
-    <div ref={ref} inert={reading || undefined} aria-hidden={reading || undefined} className={`lab-stage${reducedMotion ? ' is-still' : ''}${follow ? ' is-follow' : ''}`}>
-      {geo && (
+    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}${survival ? ' is-survival' : ''}`} data-chapter={chapter}>
+      {layout && geo && (
         <svg className="lab-stage-svg" viewBox={`0 0 ${w} ${h}`} width={w} height={h}>
           <g dangerouslySetInnerHTML={{ __html: ATMOSPHERE_DEFS }} />
           <ArtSharedDefs />
           <defs>
-            <linearGradient id="hx-beam-volume" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0" stopColor="#6ea8fe" stopOpacity=".85" />
-              <stop offset="1" stopColor="#6ea8fe" stopOpacity="0" />
-            </linearGradient>
-            <linearGradient id="hx-beam-fees" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0" stopColor="#ffb347" stopOpacity=".9" />
-              <stop offset="1" stopColor="#ff6a2a" stopOpacity="0" />
-            </linearGradient>
             <radialGradient id="hx-aura">
               <stop offset="0" stopColor="#fff1b0" stopOpacity=".7" />
               <stop offset="1" stopColor="#ff8a3a" stopOpacity="0" />
             </radialGradient>
+            <linearGradient id="hx-lava" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stopColor="#ff6a2a" />
+              <stop offset="1" stopColor="#ffd27a" />
+            </linearGradient>
           </defs>
           <SkyLayer id="hx" pal={PAL} w={w} h={h} horizon={h * 0.5} starCount={split ? 40 : 80} />
-          <Moon id="hx" cx={split ? w * 0.82 : geo.openR * 0.62} cy={h * (split ? 0.3 : 0.17)} r={Math.min(62, h * 0.07)} kind="lava" />
+          <Moon id="hx" cx={w * 0.8} cy={h * (split ? 0.2 : 0.14)} r={Math.min(56, h * 0.07)} kind="lava" />
 
-          <g ref={farRef} className="lab-cam" style={still ? { transform: still.far } : undefined}>
-            <path d={ridgeBand(geo.far, -w, geo.worldW + w, h)} fill={PAL.far} />
-            {PAL.smoke && <g className="lab-bd-plume" dangerouslySetInnerHTML={{ __html: plume(geo.worldW * 0.86, h * 0.5, Math.max(0.6, geo.k * 1.4), PAL.smoke) }} />}
-            <path d={ridgeBand(geo.mid, -w, geo.worldW + w, h)} fill={PAL.mid} />
+          <g className="lab-cam" style={{ transform: `translateX(${f1((zoom === 1 ? 0 : tx) * 0.3)}px)` }}>
+            <path d={ridgeBand(layout.far, -w, w * 2, h)} fill={PAL.far} />
+            {PAL.smoke && <g className="lab-bd-plume" dangerouslySetInnerHTML={{ __html: plume(w * 0.86, h * 0.5, Math.max(0.6, layout.k * 1.4), PAL.smoke) }} />}
+            <path d={ridgeBand(layout.mid, -w, w * 2, h)} fill={PAL.mid} />
           </g>
 
-          <g ref={camRef} className="lab-cam" style={still ? { transform: still.cam } : undefined}>
+          <g className="lab-cam" style={{ transform: cam }}>
             {PAL.ground.map((c, i) => (
-              <path key={i} d={groundBand(geo.terrain.profile, -w, geo.worldW + w, h + 60, [0, 10, 56, 130, 230][i] * geo.k)} fill={c} />
+              <path key={i} d={groundBand(geo.terrain.profile, -w, w * 2, h + 60, [0, 10, 56, 130, 230][i] * layout.k)} fill={c} />
             ))}
             <g className="lab-bd-cracks" dangerouslySetInnerHTML={{ __html: geo.veins }} />
             {geo.terrain.valleys.map(([vx, vy], i) => (
               <g key={i} className="lab-hx-lava" style={delay(i * 0.7)}>
-                <ellipse cx={vx} cy={vy + 2} rx={geo.gap * 0.14} ry={9 * geo.k} fill="#ff6a2a" />
-                <ellipse cx={vx} cy={vy + 1} rx={geo.gap * 0.07} ry={4 * geo.k} fill="#fff1b0" />
+                <ellipse cx={vx} cy={vy + 2} rx={layout.gap * 0.14} ry={9 * layout.k} fill="#ff6a2a" />
+                <ellipse cx={vx} cy={vy + 1} rx={layout.gap * 0.07} ry={4 * layout.k} fill="#fff1b0" />
               </g>
             ))}
-            <Trail terrain={geo.terrain} k={geo.k} />
+            <Trail terrain={geo.terrain} k={layout.k} />
             {geo.stops.map(([x, y], i) => (
-              <StonePad key={i} x={x - geo.flat} y={y} k={geo.k} />
+              <StonePad key={i} x={x - layout.flat} y={y} k={layout.k} />
             ))}
             {ranked.map((d, i) => {
               const [x, y] = geo.stops[i];
-              const v = lensValue(d, lens, maxLens);
-              const [value, label] = lensLabel(d, lens);
               return (
                 <Habitat
                   key={d.dexId}
@@ -405,21 +491,21 @@ function HatcheryStage({
                   rank={i + 1}
                   x={x}
                   y={y}
-                  k={geo.k}
-                  flat={geo.flat}
+                  k={layout.k}
+                  flat={layout.flat}
                   profile={geo.terrain.profile}
-                  beamMax={geo.beamMax}
-                  v={v}
-                  lens={lens}
-                  value={value}
-                  valueLabel={label}
+                  beamMax={layout.beamMax}
+                  value={fmtMetric(metric, values[i] ?? null)}
+                  unit={unit}
+                  survival={survival}
                   active={i === index}
+                  showBadge={!split || i === index}
                   reducedMotion={reducedMotion}
                   onPick={() => onPick(i)}
                 />
               );
             })}
-            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={geo.geckoScale} reducedMotion={reducedMotion} onStep={onStep} onArrive={onArrive} />
+            <WalkingGecko terrain={geo.terrain} index={index} arrivePose={arrivePose} scale={layout.geckoScale} reducedMotion={reducedMotion} />
           </g>
           <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: filmFinish(w, h, true, false) }} />
         </svg>
@@ -485,11 +571,11 @@ function Habitat({
   flat,
   profile,
   beamMax,
-  v,
-  lens,
   value,
-  valueLabel,
+  unit,
+  survival,
   active,
+  showBadge,
   reducedMotion,
   onPick,
 }: {
@@ -501,58 +587,72 @@ function Habitat({
   flat: number;
   profile: (x: number) => number;
   beamMax: number;
-  v: number;
-  lens: Lens;
   value: string;
-  valueLabel: string;
+  unit: string;
+  survival: boolean;
   active: boolean;
+  showBadge: boolean;
   reducedMotion: boolean;
   onPick: () => void;
 }) {
   const accent = VENUE_COLOR[d.dexId];
-  const beamW = 22 * k;
-  const by = y - beamMax * v - 26;
   const name = d.name;
-  // Sized to the active lens's own text (canvas-measured in the badge's fonts) plus 16 px a side.
-  const badgeW = Math.ceil(Math.max(textW(`${value} `, 800, 15) + textW(valueLabel, 600, 11), textW(`${rank} · ${name}`, 700, 12)) + 32);
+  // Survival mode: a glass gauge on the terrace, lava filled to the day-30 rate, the Wilson band over it.
+  const c30 = checkpoint(d, 'Day 30');
+  const rate = c30?.sampledPools ? c30.survivalRatePct : null;
+  const lo = c30?.ciLowPct ?? null;
+  const hi = c30?.ciHighPct ?? null;
+  const gw = Math.max(16, 22 * k);
+  const gTop = y - beamMax - 6;
+  const G = (p: number) => y - 6 - (Math.max(0, Math.min(100, p)) / 100) * beamMax;
+  const badgeY = survival ? gTop - 18 : y - 64 * k - 18;
+  const line1 = survival ? (rate === null ? '—' : `${pct0(rate)} day 30`) : value;
+  const line2 = survival ? (lo !== null && hi !== null ? `CI ${lo.toFixed(1)}–${hi.toFixed(1)}%` : 'no CI') : unit;
+  const badgeW = Math.ceil(Math.max(textW(line1, 800, 14), textW(line2, 600, 11), textW(`${rank} · ${name}`, 700, 12)) + 26);
   return (
     <g
       className={`lab-hab${active ? ' is-active' : ''}`}
       role="button"
       tabIndex={0}
       aria-pressed={active}
-      aria-label={`${rank}. ${d.name}, ${HABITAT[d.dexId].place}: ${value} ${valueLabel}`}
+      aria-label={`${rank}. ${d.name}, ${HABITAT[d.dexId].place}: ${line1}, ${line2}. Read this venue`}
+      data-terrace={d.dexId}
+      data-y={y.toFixed(1)}
       onClick={onPick}
       onKeyDown={activateOnKey(onPick)}
       style={{ ['--hab' as string]: accent }}
     >
       {/* Hit area: the whole terrace and the air above it. */}
-      <rect x={x - flat} y={by - 30} width={flat * 2} height={y - by + 60} fill="transparent" />
+      <rect x={x - flat} y={badgeY - 34} width={flat * 2} height={y - badgeY + 64} fill="transparent" />
       <ellipse className="lab-hab-ring" cx={x} cy={y + 2} rx={flat * 1.05} ry={14 * k} />
       <path d={surfaceCap(profile, x - flat, x + flat, 12 * k)} fill={accent} opacity=".9" />
       <HabitatArt id={d.dexId} x={x} y={y} k={k} reducedMotion={reducedMotion} />
-      <g className="lab-hab-beam" style={{ opacity: 0.3 + 0.7 * v }}>
-        <ellipse cx={x} cy={y} rx={(40 + 50 * v) * k} ry={12 * k} fill="url(#hx-aura)" />
-        <rect
-          className="lab-hab-beam-bar"
-          x={x - beamW / 2}
-          y={y - beamMax}
-          width={beamW}
-          height={beamMax}
-          rx={beamW / 2}
-          fill={`url(#hx-beam-${lens})`}
-          style={{ transform: `scaleY(${Math.max(0.04, v).toFixed(3)})` }}
-        />
-      </g>
-      <g className="lab-hab-badge" style={{ transform: `translate(${f1(x)}px, ${f1(by)}px)` }}>
-        <rect x={-badgeW / 2} y={-30} width={badgeW} height={44} rx={12} />
-        <text className="lab-hab-badge-value" x={0} y={-12} textAnchor="middle">
-          {value} <tspan className="lab-hab-badge-unit">{valueLabel}</tspan>
-        </text>
-        <text className="lab-hab-badge-name" x={0} y={6} textAnchor="middle">
-          {rank} · {name}
-        </text>
-      </g>
+      {survival && (
+        <g className="lab-hx-gauge" data-survival={rate === null ? '' : rate.toFixed(1)}>
+          <rect x={x - gw / 2} y={gTop} width={gw} height={beamMax + 2} rx={gw / 2} className="lab-hx-gauge-glass" />
+          {rate !== null && <rect x={x - gw / 2 + 3} y={G(rate)} width={gw - 6} height={Math.max(3, y - 6 - G(rate))} rx={(gw - 6) / 2} fill="url(#hx-lava)" />}
+          {lo !== null && hi !== null && (
+            <>
+              <rect x={x - gw / 2 - 5} y={G(hi)} width={gw + 10} height={Math.max(2, G(lo) - G(hi))} rx={4} className="lab-hx-gauge-ci" />
+              <line x1={x - gw / 2 - 5} x2={x + gw / 2 + 5} y1={G(hi)} y2={G(hi)} className="lab-hx-gauge-whisker" />
+            </>
+          )}
+        </g>
+      )}
+      {showBadge && (
+        <g className="lab-hab-badge" style={{ transform: `translate(${f1(x)}px, ${f1(badgeY)}px)` }}>
+          <rect x={-badgeW / 2} y={-44} width={badgeW} height={58} rx={12} />
+          <text className="lab-hab-badge-value" x={0} y={-25} textAnchor="middle">
+            {line1}
+          </text>
+          <text className="lab-hab-badge-unit" x={0} y={-10} textAnchor="middle">
+            {line2}
+          </text>
+          <text className="lab-hab-badge-name" x={0} y={6} textAnchor="middle">
+            {rank} · {name}
+          </text>
+        </g>
+      )}
     </g>
   );
 }
@@ -605,25 +705,6 @@ function HabitatArt({ id, x, y, k, reducedMotion }: { id: DexId; x: number; y: n
         </g>
       );
   }
-}
-
-// --- HUD --------------------------------------------------------------------------------------
-
-function LensToggle({ lens, onLens }: { lens: Lens; onLens: (l: Lens) => void }) {
-  return (
-    <div className="lab-lens" role="radiogroup" aria-label="Light the beams by">
-      {(
-        [
-          ['fees', '30d Fees'],
-          ['volume', '30d Volume'],
-        ] as const
-      ).map(([id, label]) => (
-        <button key={id} type="button" role="radio" aria-checked={lens === id} className={lens === id ? 'is-on' : undefined} onClick={() => onLens(id)}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 // --- Embed survival bars (/embed/extinction-lab) -------------------------------------------------

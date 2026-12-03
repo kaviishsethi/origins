@@ -22,6 +22,7 @@ import { sound } from '../anim/index.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
+import { effectiveCloseDate } from '../wrapped/wrappedDeck.ts';
 import { useRwaData } from '../lab/useExtinctionLab.ts';
 import {
   ROAM,
@@ -36,7 +37,7 @@ import {
   type ScenePose,
   type TrailEra,
 } from './firstPersonScene.ts';
-import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type ExhibitProof, type MuseumCategory, type MuseumExhibit, type MuseumTweet } from './solanaMuseum.ts';
+import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type ExhibitProof, type MuseumArtifact, type MuseumCategory, type MuseumExhibit, type MuseumTweet } from './solanaMuseum.ts';
 
 /** One milestone of the walk (the same stops the 2D film holds on). */
 export interface FirstPersonStop {
@@ -625,16 +626,6 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   );
 }
 
-function ProofIcon({ kind }: { kind: Exclude<ExhibitProof['kind'], 'tweet'> }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      {kind === 'onchain'
-        ? <path d="m10 13.5 4-3m-.4-3.4 1.7-1.7a3.5 3.5 0 0 1 5 5l-3.2 3.2a3.5 3.5 0 0 1-5 0m-1.7 3.3-1.7 1.7a3.5 3.5 0 0 1-5-5l3.2-3.2a3.5 3.5 0 0 1 5 0" />
-        : <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />}
-    </svg>
-  );
-}
-
 const tweetDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
 const tweetTime = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true });
 const tweetCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
@@ -743,63 +734,206 @@ function ProofSources({ sources }: { sources: ExhibitProof['relatedSources'] }) 
   );
 }
 
-function ExhibitArtifact({ proof }: { proof: ExhibitProof }) {
-  if (proof.kind === 'tweet') {
-    return (
-      <section className="fp-tweet-proof" aria-label="Exhibit source">
-        <TweetCard tweet={proof} />
-        <ProofSources sources={proof.relatedSources} />
-      </section>
-    );
-  }
+function SourceLink({ href, children }: { href: string; children: ReactNode }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer">{children} <span aria-hidden="true">↗</span></a>;
+}
+
+function ArtifactSource({ proof, label }: { proof: ExhibitProof; label?: string }) {
+  return <SourceLink href={proof.sourceUrl}>{label ?? (proof.kind === 'tweet' ? 'View the original post' : proof.sourceLabel)}</SourceLink>;
+}
+
+function FinalityComparison() {
+  const finality = [
+    { protocol: 'TowerBFT', seconds: 12.8, label: '12.8 s' },
+    { protocol: 'Alpenglow', seconds: 0.15, label: '~150 ms target' },
+  ];
   return (
-    <section className="fp-proof" aria-label="Exhibit source">
-      <header className="fp-proof-header">
-        <ProofIcon kind={proof.kind} />
-        <div className="fp-proof-author">
-          <strong>{proof.author}</strong>
-          <span>{proof.handleOrDomain}</span>
+    <dl className="fp-finality">
+      {finality.map(({ protocol, seconds, label }) => (
+        <div key={protocol}>
+          <dt>{protocol}</dt><dd>{label}</dd>
+          <svg viewBox="0 0 12800 4" preserveAspectRatio="none" aria-hidden="true">
+            <rect width="12800" height="4" className="fp-finality-track" />
+            <rect width={seconds * 1000} height="4" className="fp-finality-fill" />
+          </svg>
         </div>
-        <span className="fp-proof-tag">{proof.proofTag}</span>
-      </header>
-      {proof.kind === 'onchain'
-        ? <p className="fp-proof-quote">{proof.quote}</p>
-        : <blockquote className="fp-proof-quote">{proof.quote}</blockquote>}
-      <footer className="fp-proof-footer">
-        <span>{proof.timestamp}</span>
-        <a href={proof.sourceUrl} target="_blank" rel="noopener noreferrer">{proof.sourceLabel} ↗</a>
-      </footer>
-      <ProofSources sources={proof.relatedSources} />
+      ))}
+    </dl>
+  );
+}
+
+const cultureTitles = {
+  auction: 'Auction Flip Receipt',
+  airdrop: 'Christmas Airdrop Split',
+  dragon: 'Breakpoint Stage Poster',
+  mint: 'Mint Sellout Ticket',
+  summit: 'Summit Stamp',
+};
+
+function CultureArtifact({ artifact, proof }: { artifact: Extract<MuseumArtifact, { style: 'culture' }>; proof: ExhibitProof }) {
+  const { edition, sourceLabel } = artifact;
+  return (
+    <section className={`fp-artifact fp-culture fp-culture--${edition}`} aria-label={cultureTitles[edition]}>
+      {edition === 'auction' && <>
+        <h3>{cultureTitles.auction}</h3>
+        <div className="fp-auction-prices">
+          <div><strong>$599</strong><span>Retail</span></div>
+          <span aria-hidden="true">→</span>
+          <div><strong>$5,000</strong><span>eBay</span></div>
+          <span className="fp-auction-ratio">8.3× retail</span>
+        </div>
+        <p className="fp-auction-strip"><strong>30,000,000 $BONK</strong> airdrop inside</p>
+      </>}
+      {edition === 'airdrop' && <>
+        <h3>{cultureTitles.airdrop}</h3>
+        <div className="fp-bonk-split">
+          <div><strong>50%</strong> Community airdrop</div>
+          <div className="fp-bonk-bar" aria-hidden="true"><span /></div>
+          <p>Devs · Artists · NFT Holders · OpenBook</p>
+        </div>
+      </>}
+      {edition === 'dragon' && <>
+        <div className="fp-dragon-poster">
+          <div>
+            <blockquote>“{proof.quote}”</blockquote>
+            <p>Breakpoint Amsterdam · Oct 31, 2023</p>
+          </div>
+          <svg viewBox="0 0 120 114" className="fp-dragon-emblem" aria-hidden="true">
+            <circle cx="63" cy="55" r="44" fill="#e4da6c" />
+            <path d="m27 70 13-24-9-23 27 12 18-8 7-17 7 20 12 21 12 2-3 19-23 6-12 17-19-2-15 10 1-20-24 5Z" fill="#17352f" stroke="#17352f" strokeWidth="4" strokeLinejoin="round" />
+            <path d="m44 35 11 10-13 15m19 28 12-16-9-9m23-14 7 4-9 2Z" fill="none" stroke="#e4da6c" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="103" cy="57" r="2" fill="#e4da6c" />
+          </svg>
+        </div>
+      </>}
+      {edition === 'mint' && <>
+        <h3>{cultureTitles.mint}</h3>
+        <div className="fp-mint-ticket">
+          <div><strong>10,000 Apes</strong><span>Minted · Aug 2021</span></div>
+          <div><strong>8 minutes</strong><span>Time to sellout</span></div>
+        </div>
+      </>}
+      {edition === 'summit' && <>
+        <h3>{cultureTitles.summit}</h3>
+        <div className="fp-summit-stamp">
+          <div><strong>$293.31</strong><span>Intraday ATH · Jan 19, 2025</span></div>
+          <svg viewBox="0 0 148 72" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+            <path d="M2 66 36 33l17 11L95 5l51 61ZM71 28l15 5 10-10 15 14 9-6M95 5v12h24l-8-6 8-6Z" />
+            <path d="M60 66 95 41l30 25M17 65l20-20 13 10" opacity=".6" />
+          </svg>
+        </div>
+      </>}
+      <footer className="fp-artifact-source"><ArtifactSource proof={proof} label={sourceLabel} /></footer>
     </section>
   );
 }
 
-const priceChange = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' });
+function ExhibitArtifact({ exhibit }: { exhibit: MuseumExhibit }) {
+  const { artifact, proof } = exhibit;
+  if (!artifact) return proof.kind === 'tweet' ? <div className="fp-tweet-proof"><TweetCard tweet={proof} /></div> : null;
+
+  switch (artifact.style) {
+    case 'terminal':
+      return (
+        <section className="fp-artifact fp-terminal" aria-label="Protocol receipt">
+          <h3 className="fp-terminal-status"><span aria-hidden="true" />{artifact.status}</h3>
+          {'finalityComparison' in artifact ? <FinalityComparison /> : (
+            <dl className="fp-terminal-rows">
+              {artifact.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl>
+          )}
+          <footer className="fp-artifact-source">
+            <span>{proof.kind === 'tweet' ? proof.author : proof.proofTag}</span>
+            <ArtifactSource proof={proof} label={artifact.sourceLabel} />
+          </footer>
+        </section>
+      );
+    case 'builder':
+      return (
+        <section className="fp-artifact fp-dossier" aria-label="Builder dossier">
+          <header>
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <path d="M3 25 21 7h24L27 25Zm0 16 18-18h24L27 41Z" fill="currentColor" />
+              <path d="m3 25 18-18m6 34 18-18" stroke="currentColor" strokeWidth="2" />
+              <path d="M15 24 32 7M15 40l18-18" stroke="#172822" strokeWidth="2" />
+            </svg>
+            <h3>Builder Dossier</h3>
+          </header>
+          <dl className="fp-builder-roster">
+            {artifact.roster.map(([name, role]) => <div key={name}><dt>{name}</dt><dd>{role}</dd></div>)}
+          </dl>
+          <footer className="fp-artifact-source">
+            {proof.kind !== 'tweet' && <span>{proof.timestamp}</span>}
+            <ArtifactSource proof={proof} />
+          </footer>
+        </section>
+      );
+    case 'culture':
+      return <CultureArtifact artifact={artifact} proof={proof} />;
+    case 'wire':
+      return (
+        <section className="fp-artifact fp-wire" aria-label="Financial wire dispatch">
+          <div className="fp-wire-record"><span>{artifact.dateline}</span><span>{artifact.publisher}</span><span>{artifact.record}</span></div>
+          <h3>{artifact.headline}</h3>
+          <blockquote>{artifact.excerpt}</blockquote>
+          <footer className="fp-artifact-source">
+            {artifact.source ? <SourceLink href={artifact.source.url}>{artifact.source.label}</SourceLink> : <ArtifactSource proof={proof} />}
+          </footer>
+        </section>
+      );
+  }
+}
+
+const priceChange = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+const DAY_MS = 86_400_000;
+const SPARKLINE_HEIGHT = 54;
 
 function ExhibitPriceReceipt({ date, world }: { date: string; world: WorldData }) {
-  // CoinGecko stamps a completed UTC day's close at the following midnight.
-  const nextMidnight = new Date(`${date}T00:00:00Z`);
-  nextMidnight.setUTCDate(nextMidnight.getUTCDate() + 1);
-  const close = world.daily.find(({ ts }) => ts === nextMidnight.getTime())?.price;
-  const hasClose = close !== undefined && Number.isFinite(close) && close > 0;
-  const hasLaterPeak = world.ath.date > date;
-  const comparison = hasLaterPeak ? world.ath.price : world.livePrice.usd;
-  const change = hasClose && Number.isFinite(comparison) && comparison > 0 ? comparison / close - 1 : null;
+  const eventDay = tsOf(date);
+  const start = eventDay - 30 * DAY_MS;
+  const end = eventDay + 60 * DAY_MS;
+  // Filter by sample time first, with one extra day for the next-midnight UTC close.
+  const samples = world.daily
+    .filter(({ ts, price }) => ts >= start && ts <= end + DAY_MS && Number.isFinite(price) && price > 0)
+    .map((point) => ({ day: tsOf(effectiveCloseDate(point)), price: point.price, isClose: point.ts % DAY_MS === 0 }))
+    .filter(({ day }) => day >= start && day <= end);
+  const close = samples.find((sample) => sample.day === eventDay && sample.isClose);
+  const last = samples.at(-1);
+  const elapsed = last ? (last.day - eventDay) / DAY_MS : 0;
+  const comparison = elapsed > 0 ? last : undefined;
+  const change = close && comparison ? comparison.price / close.price - 1 : null;
+  const prices = samples.map(({ price }) => price);
+  const low = Math.min(...prices);
+  const range = Math.max(...prices) - low;
+  const x = (day: number) => (100 * (day - start)) / (end - start);
+  const y = (price: number) => range > 0 ? 48 - (42 * (price - low)) / range : SPARKLINE_HEIGHT / 2;
+  const line = samples.map(({ day, price }, index) => `${index === 0 ? 'M' : 'L'}${x(day).toFixed(2)},${y(price).toFixed(2)}`).join(' ');
+  const first = samples[0];
+  const moveLabel = comparison ? `${elapsed}d move${comparison.isClose ? '' : ' so far'}` : '60d move';
 
   return (
     <section className="fp-price-proof" aria-label="CoinGecko SOL price receipt">
       <div className="fp-price-proof-values">
         <div>
           <span>SOL that day</span>
-          <strong>{hasClose ? fmtUsd(close) : date < world.firstMarketDate ? 'Pre-market' : 'Close unavailable'}</strong>
+          <strong>{close ? fmtUsd(close.price) : date < world.firstMarketDate ? 'Pre-market' : 'Close unavailable'}</strong>
         </div>
         <div>
-          <span>{hasLaterPeak ? '→ Peak after' : '→ Today'}</span>
-          <strong>{fmtUsd(comparison)}{change !== null && <small>({priceChange.format(change)})</small>}</strong>
+          <span>{comparison && !close ? `SOL after ${elapsed}d` : moveLabel}</span>
+          <strong>{comparison ? fmtUsd(comparison.price) : 'Unavailable'}{change !== null && <small>({priceChange.format(change)})</small>}</strong>
         </div>
       </div>
+      {first && last ? (
+        <div className="fp-price-sparkline">
+          <svg viewBox={`0 0 100 ${SPARKLINE_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`Daily SOL price from ${fmtDate(first.day)} to ${fmtDate(last.day)}`}>
+            <path className="fp-price-spark-area" d={`${line} L${x(last.day)},${SPARKLINE_HEIGHT} H${x(first.day)} Z`} />
+            <path className="fp-price-spark-line" d={line} vectorEffect="non-scaling-stroke" />
+          </svg>
+          {close && <span className="fp-price-spark-dot" aria-hidden="true" style={{ left: `${x(close.day)}%`, top: y(close.price) }} />}
+        </div>
+      ) : <p className="fp-price-spark-empty">{date < world.firstMarketDate ? 'SOL had no tracked market in this window.' : 'Daily prices unavailable in this window.'}</p>}
       <div className="fp-price-proof-meta">
-        <time dateTime={date}>{fmtDateStr(date)} · {hasClose ? 'UTC close' : 'UTC'}</time>
+        <time dateTime={date}>{fmtDateStr(date)}{close && ' · UTC close'}</time>
         <span>CoinGecko Pro</span>
       </div>
     </section>
@@ -827,7 +961,7 @@ function MuseumPlacard({ exhibit, world, onStep, onClose }: { exhibit: MuseumExh
         tabIndex={-1}
         style={{ '--accent': exhibit.accentColor } as CSSProperties}
       >
-        <div className="fp-placard-scroll" tabIndex={0} aria-label="Exhibit details" role="region">
+        <div key={exhibit.id} className="fp-placard-scroll" tabIndex={0} aria-label="Exhibit details" role="region">
           <div className="fp-placard-meta">
             <span className={`fp-badge is-${exhibit.category}`}>{CATEGORY_LABEL[exhibit.category]}</span>
             <span className="fp-placard-date">{exhibit.date}</span>
@@ -836,17 +970,20 @@ function MuseumPlacard({ exhibit, world, onStep, onClose }: { exhibit: MuseumExh
             </span>
           </div>
           <h2 id="fp-placard-title" className="fp-placard-title">
-            {exhibit.title}
+            {exhibit.placardTitle ?? exhibit.title}
           </h2>
-          <ExhibitArtifact proof={exhibit.proof} />
-          <ExhibitPriceReceipt date={exhibit.exactDateIso} world={world} />
-          <p className="fp-placard-metric">{exhibit.metric}</p>
-          <p className="fp-placard-story">{exhibit.story}</p>
-          <ul className="fp-chips" aria-label="Key players">
-            {exhibit.keyPlayers.map((k) => (
-              <li key={k}>{k}</li>
-            ))}
-          </ul>
+          <ExhibitArtifact exhibit={exhibit} />
+          <div className="fp-placard-reading">
+            <ExhibitPriceReceipt date={exhibit.exactDateIso} world={world} />
+            <p className="fp-placard-story">{exhibit.story}</p>
+            {exhibit.artifact && exhibit.proof.kind === 'tweet' && (
+              <details className="fp-proof-sources fp-original-post">
+                <summary>Original X post · {exhibit.proof.author}</summary>
+                <TweetCard tweet={exhibit.proof} />
+              </details>
+            )}
+            <ProofSources sources={exhibit.proof.relatedSources} />
+          </div>
         </div>
         <footer className="fp-placard-foot">
           <button type="button" className="fp-placard-step" disabled={i === 0} onClick={() => onStep(-1)}>

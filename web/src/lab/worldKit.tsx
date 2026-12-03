@@ -1,8 +1,8 @@
 // The walkable-world kit shared by both Data Worlds (Token Launchpads & DEXs, RWAs vs. Wall Street):
 // stage sizing (1 SVG unit = 1 CSS px, so every label's font-size is its real size), a terrain of
 // plateaus joined by valleys, the rigged gecko walking that terrain by arc length, world keys, deep
-// links, the Observatory Sheet (with the dock as its tab bar) that opens when the gecko arrives, and
-// the slide-over drawer.
+// links, the scrollytelling observatory (a sticky live world beside natively scrolling chapters; an
+// IntersectionObserver picks the chapter the reader is on and the world reacts), and the slide-over drawer.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
@@ -282,7 +282,7 @@ export function useWorldKeys(enabled: boolean, count: number, index: number, go:
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('.obs-details[open]')) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
       const s = state.current;
       const k = e.key.toLowerCase();
       if (k === 'arrowleft' || k === 'a') s.go(Math.max(0, s.index - 1));
@@ -307,49 +307,6 @@ export function activateOnKey(fn: () => void) {
   };
 }
 
-// --- Milestone Data Board -----------------------------------------------------------------------
-
-/**
- * When the board opens. Walking somewhere with the board closed arms it; the gecko's arrival opens it.
- * Entering a world arms it too, so the first milestone's board opens once the camera dive has landed.
- * Closing it ("View World", Escape, the backdrop) disarms it until the next walk.
- */
-export function useDataBoard(reducedMotion: boolean) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLElement | SVGElement | null>(null);
-  const armed = useRef(true);
-  const first = useRef(true);
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const arrive = useCallback(() => {
-    if (!armed.current) return;
-    armed.current = false;
-    window.clearTimeout(timer.current);
-    // The first board waits for the 550 ms camera dive; later ones open as the gecko settles.
-    const wait = reducedMotion ? 0 : first.current ? 650 : 90;
-    first.current = false;
-    timer.current = window.setTimeout(() => setOpen(true), wait);
-  }, [reducedMotion]);
-  const arm = useCallback(() => {
-    const active = document.activeElement;
-    trigger.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
-    armed.current = true;
-  }, []);
-  const close = useCallback(() => {
-    armed.current = false;
-    window.clearTimeout(timer.current);
-    setOpen(false);
-  }, []);
-  const show = useCallback(() => {
-    const active = document.activeElement;
-    trigger.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
-    armed.current = false;
-    window.clearTimeout(timer.current);
-    setOpen(true);
-  }, []);
-  return { open, arrive, arm, close, show, trigger };
-}
-
 // --- Deep links ---------------------------------------------------------------------------------
 
 /** One query parameter of the current Lab URL. */
@@ -370,46 +327,6 @@ export function setLabParams(params: Record<string, string | null>): void {
 }
 
 // --- Observatory Sheet ----------------------------------------------------------------------------
-
-export interface SheetTab {
-  id: string;
-  label: string;
-  color: string;
-}
-
-/**
- * The world's milestone dock, which doubles as the sheet's tab bar: digits 1…n and a
- * short label. In reading mode the chips are tabs (`aria-selected`); a pick swaps the sheet at once
- * while the gecko walks behind it. `chips` is the phone sheet's scrollable 44 px row.
- */
-export function TabDock({ tabs, index, onPick, reading, label, variant = 'dock' }: { tabs: SheetTab[]; index: number; onPick: (i: number) => void; reading: boolean; label: string; variant?: 'dock' | 'chips' }) {
-  const current = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (variant === 'chips') current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [index, variant]);
-  return (
-    <div className={variant === 'chips' ? 'obs-chips' : 'lab-dock'} role={reading ? 'tablist' : 'group'} aria-label={label}>
-      {tabs.map((t, i) => (
-        <button
-          key={t.id}
-          ref={i === index ? current : undefined}
-          type="button"
-          role={reading ? 'tab' : undefined}
-          aria-selected={reading ? i === index : undefined}
-          aria-current={!reading && i === index ? 'true' : undefined}
-          className={`lab-dock-chip${i === index ? ' is-on' : ''}`}
-          style={{ ['--hab' as string]: t.color } as CSSProperties}
-          onClick={() => onPick(i)}
-        >
-          <span className="lab-dock-key" aria-hidden>
-            {i + 1}
-          </span>
-          <span className="lab-dock-name">{t.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** The board's one-line finding, computed from live numbers. */
 export function SheetLead({ children }: { children: ReactNode }) {
@@ -532,236 +449,269 @@ async function exportBoardPng(svg: SVGSVGElement, meta: PngMeta, source: string)
   downloadBlob(blob, `origins-${meta.slug}.png`);
 }
 
-export function ObservatorySheet({
-  title,
-  accent,
+// --- Scrollytelling observatory ------------------------------------------------------------------
+
+export interface ChapterTab {
+  id: string;
+  /** Short rail label. */
+  label: string;
+  color: string;
+}
+
+const WIDE = '(min-width: 1024px)';
+/** True at ≥ 1024 px: the world sticks beside the chapters instead of above them. */
+export function useWide(): boolean {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
+/**
+ * Which chapter the reader is on. One IntersectionObserver watches a 2%-tall reading line (40% down on
+ * desktop, just under the sticky world on phones); a chapter becomes active as it crosses that line,
+ * and between chapters the last one holds. The page scrolls natively: `jump` only calls
+ * `scrollIntoView`, and pauses the observer until that scroll settles so the gecko walks straight to
+ * the picked landmark instead of visiting every chapter on the way.
+ */
+export function useScrolly(count: number, initial: number, reducedMotion: boolean) {
+  const wide = useWide();
+  const [active, setActive] = useState(initial);
+  const nodes = useRef<Array<HTMLElement | null>>([]);
+  const hold = useRef(0);
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (performance.now() < hold.current) return;
+        for (const e of entries) {
+          if (e.isIntersecting) setActive(Number((e.target as HTMLElement).dataset.chapter));
+        }
+      },
+      { rootMargin: wide ? '-40% 0px -58% 0px' : '-56% 0px -42% 0px' },
+    );
+    nodes.current.slice(0, count).forEach((el) => el && io.observe(el));
+    return () => io.disconnect();
+  }, [count, wide]);
+  useEffect(() => {
+    const release = () => {
+      hold.current = 0;
+    };
+    window.addEventListener('scrollend', release);
+    window.addEventListener('wheel', release, { passive: true });
+    window.addEventListener('touchstart', release, { passive: true });
+    return () => {
+      window.removeEventListener('scrollend', release);
+      window.removeEventListener('wheel', release);
+      window.removeEventListener('touchstart', release);
+    };
+  }, []);
+  const jump = useCallback(
+    (i: number, instant = false) => {
+      const el = nodes.current[i];
+      if (!el) return;
+      hold.current = performance.now() + 1400;
+      setActive(i);
+      el.scrollIntoView({ block: 'start', behavior: instant || reducedMotion ? 'auto' : 'smooth' });
+    },
+    [reducedMotion],
+  );
+  const register = useCallback((i: number) => (el: HTMLElement | null) => {
+    nodes.current[i] = el;
+  }, []);
+  return { active, jump, register, wide };
+}
+
+/**
+ * The observatory layout: the live world in a sticky stage (left column ≥ 1024 px, a 34dvh band under
+ * the top bar on phones) with the chapter rail pinned to its foot, and the chapters in normal document
+ * flow beside or below it. Nothing ever covers the world.
+ */
+export function ScrollyWorld({
+  className,
+  stage,
   tabs,
-  index,
-  onTab,
-  narrow,
-  dock,
-  trigger,
-  csvHref,
-  csvDownload,
-  boardExport,
-  drawerPng = true,
-  drawerPngMeta,
-  onPng,
-  method,
-  embed,
-  source,
-  detailsOpen,
-  onDetailsChange,
-  detailsLabel = 'Learn more',
-  onClose,
+  active,
+  onJump,
+  intro,
   children,
 }: {
-  title: string;
-  accent: string;
-  tabs: SheetTab[];
-  index: number;
-  onTab: (i: number) => void;
-  narrow: boolean;
-  dock?: ReactNode;
-  trigger: RefObject<HTMLElement | SVGElement | null>;
-  csvHref?: string;
-  csvDownload?: () => void;
-  boardExport?: { csvHref?: string; csvDownload?: () => void; png?: PngMeta };
-  drawerPng?: boolean;
-  drawerPngMeta?: PngMeta;
-  /** Share-card fallback for boards with no chart. */
-  onPng?: () => Promise<void>;
-  method: ReactNode;
-  embed: string;
-  source: string;
-  detailsOpen?: boolean;
-  onDetailsChange?: (open: boolean) => void;
-  detailsLabel?: string;
-  onClose: () => void;
+  className: string;
+  stage: ReactNode;
+  tabs: ChapterTab[];
+  active: number;
+  onJump: (i: number) => void;
+  intro: ReactNode;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  const wrap = useRef<HTMLDivElement>(null);
-  const detailsButton = useRef<HTMLButtonElement>(null);
-  const [pngError, setPngError] = useState(false);
-  const [localOpen, setLocalOpen] = useState(false);
-  const open = detailsOpen ?? localOpen;
-  const setOpen = onDetailsChange ?? setLocalOpen;
-  const touch = useRef<{ x: number; y: number } | null>(null);
-  const tab = tabs[index];
-  const next = (index + 1) % tabs.length;
-  useLayoutEffect(() => {
-    const node = wrap.current;
-    const world = node?.closest('.lab-world');
-    const before = trigger.current;
-    const topbars = [...document.querySelectorAll<HTMLElement>('.origins-topbar, .lab-topbar')].filter((el) => !el.inert);
-    topbars.forEach((el) => { el.inert = true; });
-    if (!node?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
-    const onTabKey = (e: KeyboardEvent) => {
-      if (e.key === 'Tab' && node && !document.querySelector('dialog:modal')) keepDialogFocus(e, node, ref.current);
-    };
-    document.addEventListener('keydown', onTabKey);
-    return () => {
-      document.removeEventListener('keydown', onTabKey);
-      topbars.forEach((el) => { el.inert = false; });
-      queueMicrotask(() => {
-        if (node?.isConnected || !world?.isConnected) return;
-        if (before && before !== document.body) before.focus({ preventScroll: true });
-        if (document.activeElement === document.body) {
-          const dataButton = before?.matches('.rwa-data-pill, .lab-data-pill');
-          world.querySelector<HTMLElement>(dataButton ? '.rwa-data-pill, .lab-data-pill' : '.lab-dock-chip.is-on, .lab-steppers button:enabled')?.focus({ preventScroll: true });
-        }
-      });
-    };
-  }, [trigger]);
-  const downloadPng = (drawer: boolean) => {
-    const detailsChart = drawer && wrap.current?.querySelector<SVGSVGElement>('.obs-details-body svg[data-chart]');
-    const chart = detailsChart || ref.current?.querySelector<SVGSVGElement>('.obs-body svg[data-chart]');
-    if (chart) {
-      const meta = (detailsChart ? drawerPngMeta : boardExport?.png) ?? {
-        slug: chart.dataset.chart?.startsWith('origins-') ? chart.dataset.chart.slice('origins-'.length) : tab.id,
-        title,
-        scope: chart.getAttribute('aria-label') || 'Solana',
-      };
-      const attribution = source === 'DeFiLlama · CoinGecko' ? 'CoinGecko · DeFiLlama' : source;
-      return exportBoardPng(chart, meta, attribution);
-    }
-    return onPng?.() ?? Promise.reject(new Error('Chart unavailable'));
-  };
   return (
-    <div ref={wrap} className="obs-wrap" role="dialog" aria-modal="true" aria-label={`${title} Data Board`}
-      onClick={(e) => { if (e.currentTarget === e.target) onClose(); }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && open && !e.defaultPrevented) {
-          e.preventDefault();
-          setOpen(false);
-        }
-      }}
-      style={{ ['--hab' as string]: accent } as CSSProperties}>
-      <section ref={ref} className="obs-sheet" tabIndex={-1} inert={open || undefined}>
-        <header className="obs-head">
-          <span className="obs-sheet-title">{title}</span>
-          <div className="obs-tools">
-            <button ref={detailsButton} type="button" className="obs-tool" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-              {detailsLabel}
+    <div className={`scrolly ${className}`} style={{ ['--hab' as string]: tabs[active]?.color } as CSSProperties}>
+      <div className="scrolly-stage">
+        {stage}
+        <nav className="scrolly-rail" aria-label="Chapters">
+          {tabs.map((t, i) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`scrolly-pill${i === active ? ' is-on' : ''}`}
+              aria-current={i === active ? 'step' : undefined}
+              aria-label={`${i + 1}. ${t.label}`}
+              style={{ ['--hab' as string]: t.color } as CSSProperties}
+              onClick={() => onJump(i)}
+            >
+              <span className="scrolly-pill-n" aria-hidden>
+                {i + 1}
+              </span>
+              <span className="scrolly-pill-label">{t.label}</span>
             </button>
-            <button type="button" className="obs-close" onClick={onClose}>View world</button>
-          </div>
-        </header>
-        {narrow && <TabDock tabs={tabs} index={index} onPick={onTab} reading label={`${title} boards`} variant="chips" />}
-        <div
-          key={tab?.id ?? index}
-          className="obs-body"
-          onTouchStart={(e) => {
-            const t = e.touches[0];
-            const el = e.target as HTMLElement;
-            touch.current = narrow && t && !el.closest('.ck-plot, .obs-scroll, input, .ck-seg, .obs-hscroll') ? { x: t.clientX, y: t.clientY } : null;
-          }}
-          onTouchEnd={(e) => {
-            const s = touch.current;
-            const t = e.changedTouches[0];
-            touch.current = null;
-            if (!s || !t) return;
-            const dx = t.clientX - s.x;
-            const dy = t.clientY - s.y;
-            if (Math.abs(dx) > 64 && Math.abs(dx) > 2 * Math.abs(dy)) onTab(Math.max(0, Math.min(tabs.length - 1, index + (dx < 0 ? 1 : -1))));
-          }}
-        >
-          {children}
-        </div>
-        <footer className="obs-footer">
-          <span className="obs-src">Data: {source}</span>
-          {boardExport && <div className="obs-board-export">
-            {boardExport.png && <button type="button" className="obs-tool" onClick={() => void downloadPng(false).then(() => setPngError(false), () => setPngError(true))}>{pngError ? 'Retry PNG' : 'PNG'}</button>}
-            <CsvControl href={boardExport.csvHref} download={boardExport.csvDownload} label="CSV" />
-          </div>}
-          <button type="button" className="obs-next" aria-label={`Next → ${tabs[next]?.label}`} onClick={() => onTab(next)}>
-            Next →
-          </button>
-        </footer>
-      </section>
-      {open && (
-        <>
-          <div className="obs-details-scrim" aria-hidden="true" onClick={() => setOpen(false)} />
-          <BoardDetails title={title} source={source} csvHref={csvHref} csvDownload={csvDownload} onPng={drawerPng ? () => downloadPng(true) : undefined} embed={embed}
-            trigger={detailsButton} onClose={() => setOpen(false)}>
-            {method}
-          </BoardDetails>
-        </>
-      )}
-      {dock}
+          ))}
+        </nav>
+      </div>
+      <div className="scrolly-flow">
+        {intro}
+        {children}
+      </div>
     </div>
   );
 }
 
-function CsvControl({ href, download, label }: { href?: string; download?: () => void; label: string }) {
-  if (href) return <a className="obs-tool" href={href} download>{label}</a>;
-  return download ? <button type="button" className="obs-tool" onClick={download}>{label}</button> : null;
-}
-
-function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClose, trigger, children }: {
-  title: string;
-  source: string;
+export interface ChapterExport {
+  /** PNG of the chapter's first `svg[data-chart]`, with this title, scope and legend. */
+  png?: PngMeta;
   csvHref?: string;
   csvDownload?: () => void;
-  onPng?: () => Promise<void>;
+  csvLabel?: string;
+}
+
+/**
+ * One scrollytelling chapter: a kicker, the board itself (its h2 finding, figures and hero visual),
+ * the PNG / CSV row, and a collapsible "Methodology & details" with link and embed copies.
+ */
+export function Chapter({
+  index,
+  id,
+  kicker,
+  accent,
+  register,
+  source,
+  exports,
+  method,
+  embed,
+  children,
+}: {
+  index: number;
+  id: string;
+  kicker: string;
+  accent: string;
+  register: (el: HTMLElement | null) => void;
+  source: string;
+  exports?: ChapterExport;
+  method: ReactNode;
   embed: string;
-  onClose: () => void;
-  trigger: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLElement | null>(null);
+  const [png, setPng] = useState<'idle' | 'busy' | 'error'>('idle');
   const { copied, failed, copy } = useCopy();
-  const [saving, setSaving] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    dialog?.querySelector('button')?.focus({ preventScroll: true });
-    return () => queueMicrotask(() => {
-      if (!dialog?.isConnected) trigger.current?.focus({ preventScroll: true });
-    });
-  }, [trigger]);
+  const savePng = async () => {
+    const chart = ref.current?.querySelector<SVGSVGElement>('.chapter-board svg[data-chart]');
+    if (!chart || !exports?.png) return;
+    setPng('busy');
+    try {
+      await exportBoardPng(chart, exports.png, source === 'DeFiLlama · CoinGecko' ? 'CoinGecko · DeFiLlama' : source);
+      setPng('idle');
+    } catch {
+      setPng('error');
+    }
+  };
   return (
-    <dialog
-      ref={ref}
-      open
-      className="obs-details obs-drawer"
-      aria-modal="true"
-      aria-labelledby="obs-details-title"
-      onKeyDown={(e) => keepDialogFocus(e, e.currentTarget, ref.current)}
+    <section
+      ref={(el) => {
+        ref.current = el;
+        register(el);
+      }}
+      id={`chapter-${id}`}
+      data-chapter={index}
+      className="chapter"
+      aria-labelledby={`chapter-${id}-kicker`}
+      style={{ ['--hab' as string]: accent } as CSSProperties}
     >
-      <div className="obs-details-panel">
-        <header className="obs-details-head">
-          <h2 id="obs-details-title">Learn more</h2>
-          <button type="button" className="obs-close" onClick={onClose} aria-label="Close Learn more"><CloseIcon /></button>
-        </header>
-        <div className="obs-details-body">
-          <h3>{title}</h3>
-          <p className="obs-details-source">Data: {source}</p>
-          <div className="obs-actions" role="group" aria-label="Export and share">
-            {onPng && <button type="button" className="obs-tool" disabled={saving === 'busy'} onClick={async () => {
-              setSaving('busy');
-              try {
-                await onPng();
-                setSaving('done');
-              } catch {
-                setSaving('error');
-              }
-            }}>
-              {saving === 'busy' ? 'Saving…' : saving === 'done' ? 'PNG saved' : saving === 'error' ? 'Retry PNG' : 'Download PNG'}
-            </button>}
-            <CsvControl href={csvHref} download={csvDownload} label="Download CSV" />
-            <button type="button" className="obs-tool" onClick={() => copy('link', window.location.href)}>
-              {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy Link'}
+      <p id={`chapter-${id}-kicker`} className="chapter-kicker">
+        <span aria-hidden className="chapter-n">{index + 1}</span>
+        {kicker}
+      </p>
+      <div className="chapter-board">{children}</div>
+      <footer className="chapter-foot">
+        <span className="chapter-src">Data: {source}</span>
+        {exports && (
+          <div className="chapter-exports">
+            {exports.png && (
+              <button type="button" className="obs-tool" disabled={png === 'busy'} onClick={() => void savePng()}>
+                {png === 'busy' ? 'Saving…' : png === 'error' ? 'Retry PNG' : 'PNG'}
+              </button>
+            )}
+            {exports.csvHref ? (
+              <a className="obs-tool" href={exports.csvHref} download>
+                {exports.csvLabel ?? 'CSV'}
+              </a>
+            ) : exports.csvDownload ? (
+              <button type="button" className="obs-tool" onClick={exports.csvDownload}>
+                {exports.csvLabel ?? 'CSV'}
+              </button>
+            ) : null}
+          </div>
+        )}
+      </footer>
+      <details className="chapter-details">
+        <summary>Methodology &amp; details</summary>
+        <div className="chapter-details-body">
+          {method}
+          <div className="obs-actions" role="group" aria-label="Share this chapter">
+            <button type="button" className="obs-tool" onClick={() => copy('link', chapterLink(index))}>
+              {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy link'}
             </button>
             <button type="button" className="obs-tool" onClick={() => copy('embed', embed)}>
-              {copied === 'embed' ? 'Embed copied' : failed === 'embed' ? 'Copy blocked' : 'Copy Embed'}
+              {copied === 'embed' ? 'Embed copied' : failed === 'embed' ? 'Copy blocked' : 'Copy embed'}
             </button>
           </div>
-          {children}
         </div>
-      </div>
-    </dialog>
+      </details>
+    </section>
   );
+}
+
+function chapterLink(index: number): string {
+  const u = new URL(window.location.href);
+  u.searchParams.set('board', String(index + 1));
+  return u.toString();
+}
+
+/** `?board=` as a chapter index: 1-based numbers, or a chapter id (old board ids map through `alias`). */
+export function initialChapter(ids: readonly string[], alias: Record<string, string> = {}): number {
+  const q = labParam('board');
+  if (!q) return -1;
+  const n = Number(q);
+  if (Number.isInteger(n) && n >= 1 && n <= ids.length) return n - 1;
+  return ids.indexOf(alias[q] ?? q);
+}
+
+/**
+ * Scrolls to the deep-linked chapter once, as soon as the chapters have their real height (data
+ * loaded), so `?board=3` lands on the Solana catalog rather than wherever a loading card ended.
+ */
+export function useDeepLinkJump(target: number, ready: boolean, jump: (i: number, instant?: boolean) => void) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || !ready) return;
+    done.current = true;
+    if (target <= 0) return;
+    const raf = requestAnimationFrame(() => jump(target, true));
+    return () => cancelAnimationFrame(raf);
+  }, [ready, target, jump]);
 }
 
 function keepDialogFocus(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'defaultPrevented' | 'preventDefault'>, root: HTMLElement, fallback?: HTMLElement | null) {

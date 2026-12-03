@@ -22,6 +22,7 @@
 // texture and the WebGL context.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { EraId } from '../../../shared/eras.ts';
 import { PALETTES } from '../world/palettes.ts';
 import type { SculptureKind } from './solanaMuseum.ts';
@@ -75,6 +76,8 @@ const EXHIBIT_TURN = 0.45;
 const CLICK_RANGE = 130;
 /** The summit plaza stands left of the trail. */
 const SPIRE_REL = -19;
+/** Sculptures animate only while the camera is within this distance (fog hides the rest). */
+const SCULPT_ANIM_R = 170;
 
 // Flat accents allowed beside the era palettes.
 const IVORY = '#f4f1ea';
@@ -501,6 +504,10 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     { x: cx(TRAIL_LEN - 4), d: TRAIL_LEN - 4, r: 46 },
     { x: cx(14), d: 14, r: 22 },
     ...exhibits.map((e) => ({ x: e.x, d: e.d, r: EXHIBIT_R + 2 })),
+    // The arrival view: where a glide sets the gecko down and the camera behind it.
+    ...exhibits.flatMap((e) =>
+      [EXHIBIT_STAND, EXHIBIT_STAND + 5.5, EXHIBIT_STAND + 10.5].map((u) => ({ x: e.x + Math.sin(e.yaw) * u, d: e.d - Math.cos(e.yaw) * u, r: 3.2 })),
+    ),
   ];
   const isClear = (x: number, d: number, r: number) => keepClear.every((k) => Math.hypot(x - k.x, d - k.d) > k.r + r);
 
@@ -1326,21 +1333,47 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     addLabel(lm.key, lm.label, at(signRel, lm.d, signY), lm.d);
   }
 
-  // ---- the Solana Living Museum: 24 sculptures on stone plazas beside the promenade ----
-  // Static stone and gold go into the shared instanced batches; only the floating, spinning pieces
-  // are their own meshes, on shared geometries and cached materials.
+  // ---- the Solana Living Museum: 24 bespoke sculptures on stone plazas beside the promenade ----
+  // Each exhibit id gets its own landmark (buildExhibitSculpture). Static stone and gold go into the
+  // shared instanced batches; moving pieces are meshes on shared geometries and cached materials, and
+  // a sculpture's animation only runs while the camera is within SCULPT_ANIM_R of it.
   const ex = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    boxB: gBox,
+    cylC: new THREE.CylinderGeometry(1, 1, 1, 18),
+    cylB: new THREE.CylinderGeometry(1, 1, 1, 18).translate(0, 0.5, 0),
+    coin: new THREE.CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2),
+    coinHalf: new THREE.CylinderGeometry(1, 1, 1, 12, 1, false, 0, Math.PI).rotateX(Math.PI / 2),
+    ball: new THREE.IcosahedronGeometry(1, 1),
+    sphere: new THREE.SphereGeometry(1, 24, 16),
     gem: new THREE.OctahedronGeometry(1, 0),
     torus: new THREE.TorusGeometry(1, 0.12, 8, 40),
+    torusFat: new THREE.TorusGeometry(1, 0.28, 10, 36),
+    arch: new THREE.TorusGeometry(1, 0.3, 8, 20, Math.PI),
+    ringFlat: new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2),
+    planetRing: new THREE.RingGeometry(1.35, 2.1, 48).rotateX(-Math.PI / 2),
     disc: new THREE.CircleGeometry(1, 32),
-    plaque: new THREE.BoxGeometry(1, 1, 1),
-    beam: new THREE.CylinderGeometry(0.55, 0.85, 1, 10, 1, true).translate(0, 0.5, 0),
-    dome: new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2),
-    brim: new THREE.TorusGeometry(1, 0.22, 8, 30),
-    cuff: new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0),
-    ball: new THREE.IcosahedronGeometry(1, 1),
+    plane: new THREE.PlaneGeometry(1, 1),
+    /** Open light shaft widening upward from its base. */
+    beamUp: new THREE.CylinderGeometry(1, 0.45, 1, 12, 1, true).translate(0, 0.5, 0),
+    /** Open cone, apex at the origin, widening along +z. */
+    beamCone: new THREE.ConeGeometry(1, 1, 14, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2),
+    /** Open spotlight cone, apex at the origin, widening downward. */
+    spot: new THREE.ConeGeometry(1, 1, 12, 1, true).translate(0, -0.5, 0),
     horn: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0),
-    head: new THREE.IcosahedronGeometry(1, 0),
+    dome: new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2),
+    cuff: new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0),
+    prism: new THREE.CylinderGeometry(1, 1, 1, 3),
+    capsule: new THREE.CapsuleGeometry(0.5, 1, 4, 10),
+    /** A drip hanging from its top (y 0 … −2). */
+    drip: new THREE.CapsuleGeometry(0.5, 1, 3, 8).translate(0, -1, 0),
+    /** A ray starting at the origin along +x. */
+    ray: new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0),
+    /** A shallow parabolic dish, concave up, rim at y ≈ 0.27. */
+    dish: new THREE.SphereGeometry(1, 20, 6, 0, Math.PI * 2, 0, 0.75).rotateX(Math.PI).translate(0, 1, 0),
+    band: new THREE.CylinderGeometry(1, 1, 1, 16, 1, true),
+    gear: gearGeometry(12),
+    gearSmall: gearGeometry(9),
   };
   const glowCache = new Map<string, THREE.MeshBasicMaterial>();
   const glowShared = (color: string, opacity: number) => {
@@ -1353,10 +1386,1137 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     }
     return m;
   };
+  /** An unshared toon material, for pieces whose glow or opacity animates. */
+  const toonOwn = (color: string, emissive = 0, extra: THREE.MeshToonMaterialParameters = {}) =>
+    new THREE.MeshToonMaterial({ color, gradientMap: ramp, emissive: color, emissiveIntensity: emissive, ...extra });
+  const fade = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+  const canvasTex = (w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (ctx) draw(ctx);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    textures.push(t);
+    return t;
+  };
+  /** Text redraws once the display font has loaded. */
+  const textRedraws: Array<() => void> = [];
+  const textMat = (text: string, fg: string, bg: string | null, w = 512, h = 160) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    textures.push(tex);
+    const draw = () => {
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+      if (bg) {
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.roundRect(0, 0, w, h, h * 0.18);
+        ctx.fill();
+      }
+      let fs = h * 0.66;
+      ctx.font = `800 ${fs}px Outfit, system-ui, sans-serif`;
+      const tw = ctx.measureText(text).width;
+      if (tw > w * 0.86) fs *= (w * 0.86) / tw;
+      ctx.font = `800 ${fs}px Outfit, system-ui, sans-serif`;
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, w / 2, h / 2 + fs * 0.05);
+      tex.needsUpdate = true;
+    };
+    draw();
+    textRedraws.push(draw);
+    return { mat: new THREE.MeshBasicMaterial({ map: tex, transparent: !bg, depthWrite: !!bg }), aspect: h / w };
+  };
+  /** Bake several posed pieces into one geometry (one draw call). */
+  type V3 = [number, number, number];
+  /** Geometry, position, scale, rotation and (optionally) the rotation's Euler order. */
+  type Part = [THREE.BufferGeometry, V3, V3 | number, V3?, THREE.EulerOrder?];
+  const pv = new THREE.Vector3();
+  const pq = new THREE.Quaternion();
+  const ps = new THREE.Vector3();
+  const pe = new THREE.Euler();
+  const pm = new THREE.Matrix4();
+  const mergeParts = (parts: Part[]) => {
+    const list = parts.map(([geo, p, s, r, order]) => {
+      const gg = geo.index ? geo.toNonIndexed() : geo.clone();
+      gg.clearGroups();
+      pe.set(r?.[0] ?? 0, r?.[1] ?? 0, r?.[2] ?? 0, order ?? 'XYZ');
+      if (typeof s === 'number') ps.setScalar(s);
+      else ps.set(s[0], s[1], s[2]);
+      gg.applyMatrix4(pm.compose(pv.set(p[0], p[1], p[2]), pq.setFromEuler(pe), ps));
+      return gg;
+    });
+    const out = mergeGeometries(list);
+    list.forEach((x) => x.dispose());
+    if (!out) throw new Error('Could not merge sculpture parts');
+    return out;
+  };
+  /** A bar of `geo` (unit, centred, along y) spanning a → b. */
+  const strut = (geo: THREE.BufferGeometry, a: V3, b: V3, r: number): Part => {
+    const va = new THREE.Vector3(...a);
+    const dir = new THREE.Vector3(...b).sub(va);
+    const len = dir.length();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const e = new THREE.Euler().setFromQuaternion(q);
+    return [geo, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], [r, len, r], [e.x, e.y, e.z]];
+  };
+  /** n evenly spaced points along a curve, flat xyz (for things that ride it without allocating). */
+  const curvePts = (curve: THREE.Curve<THREE.Vector3>, n: number) => {
+    const out = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) curve.getPointAt(i / (n - 1), pv).toArray(out, i * 3);
+    return out;
+  };
+  const along = (pts: Float32Array, q: number, o: THREE.Vector3) => {
+    const n = pts.length / 3 - 1;
+    const f = clamp(q, 0, 1) * n;
+    const i = Math.min(Math.floor(f), n - 1);
+    const u = f - i;
+    const k = i * 3;
+    return o.set(pts[k] + (pts[k + 3] - pts[k]) * u, pts[k + 1] + (pts[k + 4] - pts[k + 1]) * u, pts[k + 2] + (pts[k + 5] - pts[k + 2]) * u);
+  };
   const phoneTex = makePhoneScreenTexture();
   textures.push(phoneTex);
-  const phoneScreenMat = new THREE.MeshBasicMaterial({ map: phoneTex });
   const B2 = { pyr: batch(base(new THREE.ConeGeometry(1, 1, 4)), white), litBox: batch(gBox, lit, false) };
+
+  interface Kit {
+    g: THREE.Group;
+    ph: number;
+    /** The exhibit's accent colour (for the fallback sculpture). */
+    color: string;
+    /** −1 left of the trail, +1 right: local +x·side points away from the promenade. */
+    side: number;
+    /** Static, batched piece at a local point (+z faces the trail). */
+    S: (b: Batch, l: V3, color: string, s: V3, rot?: V3) => void;
+    /** A mesh at a local point; shadows on unless `cast` is false. */
+    M: (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], l?: V3, s?: V3 | number, rot?: V3, parent?: THREE.Object3D, cast?: boolean) => THREE.Mesh;
+    G: (l?: V3, parent?: THREE.Object3D) => THREE.Group;
+    halo: (color: string, size: number, opacity: number, l: V3, parent?: THREE.Object3D) => THREE.Sprite;
+    plate: (text: string, fg: string, bg: string | null, l: V3, width: number, parent?: THREE.Object3D, rot?: V3) => THREE.Mesh;
+    /** Solid at a local point (blocks the gecko); `stand` lets it be stepped or jumped onto. */
+    block: (lx: number, lz: number, r: number, h: number, stand?: boolean) => void;
+    anim: (fn: (t: number, dt: number) => void) => void;
+  }
+
+  /** Builds exhibit `id`'s sculpture into the kit's group; returns its nameplate height. */
+  const buildExhibitSculpture = (id: string, k: Kit): number => {
+    const { S, M, G, halo, plate, block, anim, ph } = k;
+    switch (id) {
+      case 'genesis-poh': {
+        // A sundial arch of stone and gold, clockwork turning behind a 400 ms clock, and a 4 am coffee.
+        S(B.box, [0, 0, 0], STONE, [7.6, 0.5, 2.6]);
+        for (const sx of [-1, 1]) {
+          S(B.box, [sx * 2.7, 0.5, 0], STONE, [1.1, 4.9, 1.3]);
+          S(B.box, [sx * 2.7, 5.1, 0], GOLD, [1.35, 0.3, 1.55]);
+          block(sx * 2.7, 0, 0.9, 5.4);
+        }
+        M(ex.arch, toon(STONE), [0, 5.4, 0], [2.7, 2.7, 1.3]);
+        S(B.box, [0, 7.2, 0], GOLD, [0.8, 1.8, 1.5]);
+        const gearA = M(ex.gear, toon(GOLD, 0.3), [-1.55, 3.4, -0.35], [1.3, 1.3, 1.4]);
+        const gearB = M(ex.gearSmall, toon('#c98a1e', 0.25), [1.5, 6.1, -0.35], [0.95, 0.95, 1.4]);
+        const gearC = M(ex.gearSmall, toon('#b0773a', 0.2), [1.75, 3.0, 0.5], [0.72, 0.72, 1.4]);
+        M(ex.disc, toon(IVORY, 0.25), [0, 4.6, 0.2], 1.7);
+        M(ex.disc, toon(IVORY, 0.25), [0, 4.6, -0.2], 1.7, [0, Math.PI, 0]);
+        M(ex.torus, toon(GOLD, 0.35), [0, 4.6, 0], [1.75, 1.75, 3]);
+        for (let h = 0; h < 12; h++) {
+          const a = (h / 12) * Math.PI * 2;
+          S(B.blob, [Math.cos(a) * 1.42, 4.6 + Math.sin(a) * 1.42, 0.24], h % 3 ? INDIGO : CORAL, [0.09, 0.09, 0.05]);
+        }
+        const hub = G([0, 4.6, 0.28]);
+        const hourHand = G([0, 0, 0], hub);
+        M(ex.box, toon(INDIGO), [0, 0.45, 0], [0.16, 0.9, 0.06], undefined, hourHand, false);
+        hourHand.rotation.z = -Math.PI / 6;
+        const tick = G([0, 0, 0.04], hub);
+        M(ex.box, toon(CORAL, 0.4), [0, 0.6, 0], [0.07, 1.35, 0.05], undefined, tick, false);
+        M(ex.ball, toon(GOLD, 0.4), [0, 0, 0.05], 0.14, undefined, hub, false);
+        // The mug: coral ceramic, ivory stripe, coffee inside, a handle and three steam puffs.
+        const mx = 4.2;
+        const mz = 1.4;
+        M(ex.cylB, toon(CORAL, 0.1), [mx, 0, mz], [0.85, 1.7, 0.85]);
+        M(ex.cylB, toon(IVORY), [mx, 0.55, mz], [0.87, 0.32, 0.87]);
+        M(ex.disc, toon('#5a3420', 0.1), [mx, 1.71, mz], 0.72, [-Math.PI / 2, 0, 0], undefined, false);
+        M(ex.torusFat, toon(CORAL, 0.1), [mx + 0.9, 0.95, mz], [0.48, 0.48, 0.55]);
+        plate('4 AM', INDIGO, null, [mx, 1.15, mz + 0.88], 1.1);
+        block(mx, mz, 1, 1.7);
+        const puffs = [0, 1, 2].map(() => {
+          const m = fade('#ffffff', 0.7);
+          return { m, mesh: M(ex.ball, m, [mx, 2, mz], 0.3, undefined, undefined, false) };
+        });
+        anim((t) => {
+          const turn = t * 0.6;
+          gearA.rotation.z = turn;
+          gearB.rotation.z = -turn * (1.3 / 0.95) + 0.13;
+          gearC.rotation.z = -turn * (1.3 / 0.72);
+          // A 400 ms slot: the hand ticks forward in steps, a second sweeps in 2.4 s.
+          tick.rotation.z = -Math.floor(t / 0.4) * (Math.PI / 3);
+          hourHand.rotation.z = -Math.PI / 6 - t * 0.05;
+          puffs.forEach((p, i) => {
+            const q = (t * 0.4 + i / 3) % 1;
+            p.mesh.position.set(mx + Math.sin(t * 1.4 + i * 2.1) * 0.28, 1.9 + q * 2.6, mz);
+            p.mesh.scale.setScalar(0.22 + q * 0.5);
+            p.m.opacity = 0.75 * (1 - q) * Math.min(1, q * 6);
+          });
+        });
+        return 10.2;
+      }
+
+      case 'serum': {
+        // An order book in crystal: emerald bids climbing from the left, coral asks from the right,
+        // a glowing gold bridge spanning the spread between the best bid and ask.
+        S(B.box, [0, 0, 0], STONE, [9.2, 0.35, 3]);
+        const bars: Array<{ m: THREE.Mesh; h: number; k: number }> = [];
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 5; i++) {
+            const h = 1 + i * 0.85;
+            const m = M(ex.boxB, toon(side < 0 ? '#3fbf7f' : CORAL, 0.28), [side * (4 - i * 0.75), 0.35, 0], [0.68, h, 2.2]);
+            if (i < 4) bars.push({ m, h, k: i + (side > 0 ? 5 : 0) });
+          }
+          block(side * 2.5, 0, 1.9, 4.8);
+        }
+        const bridgeMat = toonOwn(GOLD, 0.5);
+        M(ex.box, bridgeMat, [0, 4.9, 0], [2.4, 0.24, 1.3]);
+        const gem = M(ex.gem, toon(GOLD, 0.55), [0, 6, 0], [0.4, 0.6, 0.4]);
+        halo(GOLD, 3.6, 0.4, [0, 5.1, 0]);
+        anim((t) => {
+          for (const b of bars) b.m.scale.y = b.h * (1 + 0.07 * Math.sin(t * 1.9 + b.k * 1.3));
+          bridgeMat.emissiveIntensity = 0.45 + 0.25 * Math.sin(t * 2.4);
+          gem.rotation.y = t * 1.4;
+          gem.position.y = 6 + Math.sin(t * 1.6) * 0.2;
+        });
+        return 8;
+      }
+
+      case 'sbf-3-tweet': {
+        // A giant gold medallion stamped with a bold 3, cracked jaggedly in two, turning slowly.
+        S(B.box, [0, 0, 0], STONE, [3.2, 0.9, 2]);
+        S(B.box, [0, 0.9, 0], GOLD, [2.6, 0.25, 1.5]);
+        block(0, 0, 1.7, 7.4);
+        const coin = G([0, 4.2, 0]);
+        const R = 2.7;
+        const goldM = toon(GOLD, 0.32);
+        M(ex.coinHalf, goldM, [0.07, 0, 0], [R, R, 0.55], [0, 0, -0.03], coin);
+        M(ex.coinHalf, goldM, [-0.07, 0, 0], [R, R, 0.55], [0, 0, Math.PI + 0.03], coin);
+        const crack = mergeParts([
+          [ex.box, [0.02, 2.05, 0], [0.16, 1.3, 0.6], [0, 0, 0.35]],
+          [ex.box, [-0.05, 0.8, 0], [0.16, 1.4, 0.6], [0, 0, -0.3]],
+          [ex.box, [0.06, -0.55, 0], [0.16, 1.4, 0.6], [0, 0, 0.32]],
+          [ex.box, [-0.03, -1.95, 0], [0.16, 1.5, 0.6], [0, 0, -0.25]],
+        ]);
+        M(crack, toon('#3a2410'), [0, 0, 0], 1, undefined, coin, false);
+        const three = mergeParts([
+          [ex.box, [0, 1.25, 0], [1.6, 0.4, 0.16]],
+          [ex.box, [0.15, 0, 0], [1.1, 0.38, 0.16]],
+          [ex.box, [0, -1.25, 0], [1.6, 0.4, 0.16]],
+          [ex.box, [0.62, 0.62, 0], [0.38, 1.1, 0.16]],
+          [ex.box, [0.62, -0.62, 0], [0.38, 1.1, 0.16]],
+        ]);
+        const relief = toon('#b9781c', 0.2);
+        M(three, relief, [0, 0, 0.32], 1, undefined, coin);
+        M(three, relief, [0, 0, -0.32], 1, [0, Math.PI, 0], coin);
+        M(ex.torus, toon('#c98a1e', 0.25), [0, 0, 0.28], [R * 0.9, R * 0.9, 0.6], undefined, coin, false);
+        M(ex.torus, toon('#c98a1e', 0.25), [0, 0, -0.28], [R * 0.9, R * 0.9, 0.6], undefined, coin, false);
+        halo(GOLD, 7, 0.32, [0, 4.2, -0.6]);
+        coin.rotation.z = 0.16;
+        anim((t) => {
+          coin.rotation.y = t * 0.45 + ph;
+          coin.position.y = 4.2 + Math.sin(t * 1.2 + ph) * 0.15;
+        });
+        return 8.6;
+      }
+
+      case 'phantom-raydium-orca': {
+        // A friendly ghost bobbing in an orbiting turquoise wave ring, a warm prism splitting light.
+        S(B.cyl10, [-1, 0, 0], STONE, [1.6, 0.5, 1.6]);
+        S(B.cyl10, [-1, 0.5, 0], GOLD, [1.75, 0.15, 1.75]);
+        block(-1, 0, 1.7, 5.2);
+        const ghost = G([-1, 3.4, 0]);
+        const lav = toon('#ab9ff2', 0.22);
+        M(ex.dome, lav, [0, 0.6, 0], [1.5, 1.6, 1.4], undefined, ghost);
+        M(ex.cylC, lav, [0, -0.05, 0], [1.5, 1.3, 1.4], undefined, ghost);
+        const scallops = mergeParts(Array.from({ length: 8 }, (_, i): Part => {
+          const a = (i / 8) * Math.PI * 2;
+          return [ex.ball, [Math.cos(a) * 1.12, -0.72, Math.sin(a) * 1.04], [0.44, 0.38, 0.44]];
+        }));
+        M(scallops, lav, [0, 0, 0], 1, undefined, ghost);
+        for (const sx of [-1, 1]) M(ex.sphere, toon(INDIGO), [sx * 0.45, 0.7, 1.3], [0.17, 0.3, 0.12], undefined, ghost, false);
+        M(ex.ball, toon('#ffffff', 0.6), [-0.6, 1.55, 0.95], [0.22, 0.14, 0.1], [0, 0, 0.5], ghost, false);
+        const wave = G([-1, 3.4, 0]);
+        const tilt = G([0, 0, 0], wave);
+        tilt.rotation.x = -Math.PI / 2 + 0.32;
+        M(ex.torusFat, toon('#3ec9c2', 0.35), [0, 0, 0], [2.5, 2.5, 0.7], undefined, tilt);
+        const crests = mergeParts(Array.from({ length: 9 }, (_, i): Part => {
+          const a = (i / 9) * Math.PI * 2;
+          return [ex.horn, [Math.cos(a) * 2.5, Math.sin(a) * 2.5, 0.1], [0.22, 0.6, 0.22], [Math.PI / 2, 0, 0]];
+        }));
+        M(crests, toon('#bff3ec', 0.3), [0, 0, 0], 1, undefined, tilt);
+        // Raydium: a crystal prism on a plinth, white light in, a warm fan out.
+        S(B.box, [3.4, 0, 0.6], STONE, [1.7, 1.2, 1.7]);
+        S(B.box, [3.4, 1.2, 0.6], GOLD, [1.85, 0.15, 1.85]);
+        block(3.4, 0.6, 1.2, 4.4);
+        const prism = M(ex.prism, toon('#ffe1b0', 0.3), [3.4, 2.45, 0.6], [0.8, 1.7, 0.8]);
+        M(ex.ray, glowShared('#ffffff', 0.5), [3.4, 2.45, 0.6], [2.4, 0.1, 0.1], [0, 0, Math.PI - 0.22], undefined, false);
+        const fan = ['#f07167', '#ff9f5a', GOLD].map((c, i) =>
+          M(ex.ray, glowShared(c, 0.55), [3.4, 2.45, 0.6], [3, 0.14, 0.14], [0, 0.35, 0.18 + i * 0.13], undefined, false),
+        );
+        anim((t) => {
+          ghost.position.y = 3.4 + Math.sin(t * 1.6 + ph) * 0.35;
+          ghost.rotation.y = Math.sin(t * 0.7) * 0.35;
+          ghost.rotation.z = Math.sin(t * 1.6) * 0.05;
+          wave.rotation.y = t * 0.8;
+          prism.rotation.y = t * 0.5;
+          fan.forEach((f, i) => (f.scale.y = f.scale.z = 0.12 + 0.05 * Math.sin(t * 3 + i)));
+        });
+        return 7.8;
+      }
+
+      case 'degen-apes': {
+        // An open-air gallery: three wooden easels in a semicircle, pop-art canvases under spotlights.
+        const easelGeo = mergeParts([
+          [ex.box, [-0.95, 2.1, 0.25], [0.16, 4.4, 0.16], [-0.1, 0, -0.13]],
+          [ex.box, [0.95, 2.1, 0.25], [0.16, 4.4, 0.16], [-0.1, 0, 0.13]],
+          [ex.box, [0, 2.0, -0.6], [0.16, 4.2, 0.16], [0.32, 0, 0]],
+          [ex.box, [0, 1.35, 0.42], [2.4, 0.14, 0.36]],
+          [ex.box, [0, 4.15, 0.1], [0.16, 0.9, 0.16]],
+          [ex.box, [0, 4.55, 0.45], [0.12, 0.12, 0.9]],
+          [ex.cylC, [0, 4.5, 0.95], [0.2, 0.3, 0.2]],
+        ]);
+        const wood = toon('#8a5a3a');
+        const frame = toon(GOLD, 0.25);
+        const spotMat = glowMat('#ffe7b0', 0.16);
+        spotMat.side = THREE.DoubleSide;
+        const arts = [0, 1, 2].map((v) => new THREE.MeshBasicMaterial({ map: makeApeArt(v, canvasTex) }));
+        [-0.72, 0, 0.72].forEach((a, i) => {
+          const eg = G([Math.sin(a) * 3.2, 0, -Math.cos(a) * 3.2 + 1.2]);
+          eg.rotation.y = -a;
+          M(easelGeo, wood, [0, 0, 0], 1, undefined, eg);
+          M(ex.box, [frame, frame, frame, frame, arts[i], frame], [0, 2.45, 0.36], [2.3, 1.9, 0.1], [-0.1, 0, 0], eg);
+          M(ex.spot, spotMat, [0, 4.4, 0.95], [0.75, 2.4, 0.75], [0.42, 0, 0], eg, false);
+          const w = { x: Math.sin(a) * 3.2, z: -Math.cos(a) * 3.2 + 1.2 };
+          block(w.x, w.z, 1.1, 4.6);
+        });
+        S(B.box, [0, 0, -1.8], STONE, [1.2, 0.9, 1.2]);
+        anim((t) => (spotMat.opacity = 0.13 + 0.05 * Math.sin(t * 1.7 + ph)));
+        return 7;
+      }
+
+      case 'outage-17h': {
+        // A comically big circuit breaker, its red lever thrown down to OFF, sparks popping off the top.
+        for (let i = 0; i < 7; i++) S(B.box, [-2.1 + i * 0.7, 0, 0], i % 2 ? INDIGO : GOLD, [0.7, 0.25, 2.6]);
+        S(B.box, [0, 0.25, 0], '#3b4060', [3.6, 5, 1.8]);
+        S(B.box, [0, 0.75, 0.9], '#5a6088', [3, 4, 0.12]);
+        S(B.box, [0, 5.25, 0], '#2c3148', [3.9, 0.3, 2.1]);
+        S(B.cyl10, [1.1, 5.55, 0], '#6b7090', [0.25, 1.6, 0.25]);
+        S(B.box, [0, 1.6, 0.97], INDIGO, [0.5, 2.8, 0.06]);
+        block(0, 0, 2.2, 5.6);
+        plate('ON', '#9fe7c4', '#1b1e30', [-1.05, 4.15, 0.99], 0.8);
+        plate('OFF', '#ffffff', '#d63a3a', [-1.05, 1.5, 0.99], 0.95);
+        plate('17h', '#ffb347', '#14122a', [1.05, 4.15, 0.99], 0.95);
+        M(ex.cylC, toon('#8a90b0'), [0, 3, 1.15], [0.45, 0.9, 0.45], [0, 0, Math.PI / 2]);
+        const lever = G([0, 3, 1.15]);
+        M(ex.box, toon('#d63a3a', 0.15), [0, -1.2, 0], [0.38, 2.4, 0.38], undefined, lever);
+        M(ex.ball, toon('#d63a3a', 0.25), [0, -2.45, 0], 0.55, undefined, lever);
+        const warnMat = glowMat('#ffb347', 0.9);
+        M(ex.ball, warnMat, [-1.2, 5.75, 0], 0.32, undefined, undefined, false);
+        const sparkMat = glowMat('#ffc062', 0.95);
+        const sparks = Array.from({ length: 8 }, (_, i) => ({
+          m: M(ex.ball, sparkMat, [0, 0, 0], 0.11, undefined, undefined, false),
+          vx: Math.cos(i * 2.39) * (1.2 + (i % 3) * 0.5),
+          vz: Math.sin(i * 2.39) * (1.2 + (i % 3) * 0.5),
+          vy: 3 + (i % 4) * 0.8,
+        }));
+        anim((t) => {
+          const jig = Math.max(0, Math.sin(t * 1.3 + ph)) ** 8;
+          lever.rotation.x = -0.6 + Math.sin(t * 28) * 0.07 * jig;
+          warnMat.opacity = Math.sin(t * 9) > 0.2 ? 0.95 : 0.25;
+          const cyc = t / 1.7 + ph;
+          const q = (cyc % 1) * 1.7;
+          const on = q < 0.7 && Math.floor(cyc) % 3 !== 1;
+          for (const s of sparks) {
+            s.m.visible = on;
+            if (!on) continue;
+            s.m.position.set(1.1 + s.vx * q, 7.1 + s.vy * q - 9 * q * q, s.vz * q);
+          }
+        });
+        return 8.6;
+      }
+
+      case 'gcr-do-kwon': {
+        // A monumental gold balance tipping hard to one side under stacks of $10M casino chips.
+        S(B.box, [0, 0, 0], STONE, [3, 0.6, 3]);
+        S(B.box, [0, 0.6, 0], GOLD, [2.2, 0.3, 2.2]);
+        S(B.cyl10, [0, 0.9, 0], GOLD, [0.32, 5.6, 0.32]);
+        S(B.blob, [0, 6.75, 0], GOLD, [0.45, 0.45, 0.45]);
+        block(0, 0, 1.6, 7);
+        plate('$10M', GOLD, INDIGO, [0, 0.33, 1.52], 1.8);
+        const goldM = toon(GOLD, 0.3);
+        const beam = G([0, 6.5, 0]);
+        M(ex.box, goldM, [0, 0, 0], [8.6, 0.32, 0.4], undefined, beam);
+        for (const sx of [-1, 1]) M(ex.ball, goldM, [sx * 4.3, 0, 0], 0.3, undefined, beam);
+        const chip = (x: number, y: number, z: number, r = 0.42): Part => [ex.cylC, [x, y, z], [r, 0.14, r]];
+        const stacks = (spots: Array<[number, number, number]>) => {
+          const em: Part[] = [];
+          const au: Part[] = [];
+          for (const [x, z, n] of spots) for (let c = 0; c < n; c++) (c % 2 ? au : em).push(chip(x, 0.2 + c * 0.15, z));
+          return { em: mergeParts(em), au: mergeParts(au) };
+        };
+        const emerald = toon('#2fa86b', 0.15);
+        const chipGold = toon('#f7cf6a', 0.25);
+        const pans = [-1, 1].map((s) => {
+          const pan = G();
+          M(ex.cylC, goldM, [0, 0, 0], [1.5, 0.18, 1.5], undefined, pan);
+          M(ex.torus, goldM, [0, 0.1, 0], [1.5, 1.5, 1.5], [Math.PI / 2, 0, 0], pan, false);
+          const strings = new THREE.BufferGeometry().setFromPoints(
+            [0, 1, 2].flatMap((j) => {
+              const a = (j / 3) * Math.PI * 2 + 0.5;
+              return [new THREE.Vector3(Math.cos(a) * 1.4, 0.1, Math.sin(a) * 1.4), new THREE.Vector3(0, 2.3, 0)];
+            }),
+          );
+          pan.add(new THREE.LineSegments(strings, new THREE.LineBasicMaterial({ color: GOLD })));
+          const st = s > 0 ? stacks([[-0.55, -0.4, 8], [0.5, -0.45, 7], [0, 0.55, 9], [0.75, 0.5, 5]]) : stacks([[0, 0, 3]]);
+          M(st.em, emerald, [0, 0, 0], 1, undefined, pan);
+          M(st.au, chipGold, [0, 0, 0], 1, undefined, pan);
+          return { pan, s };
+        });
+        for (let c = 0; c < 3; c++) S(B.terrace, [-2.3, c * 0.25, 1.7], c % 2 ? '#f7cf6a' : '#2fa86b', [0.85, 0.24, 0.85]);
+        S(B.terrace, [2.2, 0.2, 1.9], '#2fa86b', [0.85, 0.22, 0.85], [0.3, 0, 1.2]);
+        anim((t) => {
+          const th = 0.3 + Math.sin(t * 0.9 + ph) * 0.04;
+          beam.rotation.z = -th;
+          for (const { pan, s } of pans) pan.position.set(s * 4.3 * Math.cos(th), 6.5 - s * 4.3 * Math.sin(th) - 2.4, 0);
+        });
+        return 9.8;
+      }
+
+      case 'built-in-the-bear': {
+        // A warm-orange radar dish tracking the sky, beaming light, beside humming server racks.
+        S(B.cyl10, [1.4, 0, 0], '#3a3f5c', [1.3, 1.0, 1.3]);
+        S(B.cyl10, [1.4, 1, 0], '#4a5070', [0.35, 2.1, 0.35]);
+        block(1.4, 0, 1.4, 3.2);
+        const yaw = G([1.4, 3.1, 0]);
+        const pitch = G([0, 0, 0], yaw);
+        M(ex.ball, toon('#4a5070'), [0, 0, 0], 0.4, undefined, yaw);
+        M(ex.dish, toonOwn('#ff8a3d', 0.2, { side: THREE.DoubleSide }), [0, 0, 0], 3.2, undefined, pitch);
+        M(ex.cylB, toon('#4a5070'), [0, 0, 0], [0.08, 1.75, 0.08], undefined, pitch);
+        M(ex.ball, toon(GOLD, 0.6), [0, 1.8, 0], 0.22, undefined, pitch, false);
+        M(ex.beamUp, glowShared('#ffb347', 0.13), [0, 1.8, 0], [1.5, 20, 1.5], undefined, pitch, false);
+        halo('#ffb347', 3.2, 0.5, [0, 1.8, 0], pitch);
+        const racks = [-1.6, -2.85, -4.1];
+        for (const x of racks) {
+          S(B.box, [x, 0, 0], '#262a40', [1.1, 4.2, 1.4]);
+          S(B.box, [x, 4.2, 0], GOLD, [1.2, 0.12, 1.5]);
+          for (let r = 0; r < 4; r++) S(B.box, [x, 0.35 + r * 0.95, 0.71], '#353a58', [0.95, 0.07, 0.04]);
+        }
+        block(-2.85, 0, 2.0, 4.3);
+        const ledN = racks.length * 2 * 8;
+        const leds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.1, 0.04), new THREE.MeshBasicMaterial({ color: '#ffffff' }), ledN);
+        const ledOn = [new THREE.Color('#41d98a'), new THREE.Color(GOLD)];
+        const ledOff = new THREE.Color('#1b1e30');
+        const m4 = new THREE.Matrix4();
+        let n = 0;
+        for (const x of racks) for (let c = 0; c < 2; c++) for (let r = 0; r < 8; r++) leds.setMatrixAt(n++, m4.makeTranslation(x - 0.25 + c * 0.5, 0.5 + r * 0.44, 0.74));
+        for (let i = 0; i < ledN; i++) leds.setColorAt(i, ledOff);
+        leds.computeBoundingSphere();
+        k.g.add(leds);
+        let ledClock = -1;
+        anim((t) => {
+          yaw.rotation.y = Math.sin(t * 0.25 + ph) * 0.9;
+          pitch.rotation.x = 0.6 + Math.sin(t * 0.4) * 0.12;
+          const step = Math.floor(t * 8);
+          if (step === ledClock) return;
+          ledClock = step;
+          for (let i = 0; i < ledN; i++) leds.setColorAt(i, hash2(i, Math.floor(step / (1 + (i % 3)))) > 0.35 ? ledOn[i % 5 === 0 ? 1 : 0] : ledOff);
+          if (leds.instanceColor) leds.instanceColor.needsUpdate = true;
+        });
+        return 9;
+      }
+
+      case 'quic-qos': {
+        // Four raised lanes: one jammed coral lane of crawling blocks, walled off from three teal
+        // express lanes where light streaks zip past.
+        const lanes = [
+          { z: 2.4, h: 1.4 },
+          { z: 0.8, h: 2.0 },
+          { z: -0.8, h: 2.6 },
+          { z: -2.4, h: 3.2 },
+        ];
+        lanes.forEach(({ z, h }, i) => {
+          for (const x of [-4.2, 4.2]) {
+            S(B.box, [x, 0, z], STONE, [0.5, h, 0.5]);
+            block(x, z, 0.45, h);
+          }
+          S(B.box, [0, h, z], i === 0 ? '#7a3a44' : '#2d5d6e', [9.8, 0.25, 1.2]);
+          for (const e of [-0.56, 0.56]) S(B.box, [0, h + 0.25, z + e], GOLD, [9.8, 0.1, 0.08]);
+        });
+        S(B.box, [0, 0, 1.6], '#3a2a48', [9.8, 2.1, 0.15]);
+        S(B2.litBox, [0, 2.1, 1.6], GOLD, [9.8, 0.12, 0.2]);
+        const jamMat = toonOwn(CORAL, 0.3);
+        const jam = Array.from({ length: 6 }, () => M(ex.boxB, jamMat, [0, 1.65, 2.4], [0.9, 0.55, 0.8]));
+        const zipMat = glowMat('#6ff2e0', 0.9);
+        const zips = lanes.slice(1).flatMap(({ z, h }, li) =>
+          [0, 1].map((j) => ({ m: M(ex.box, zipMat, [0, h + 0.4, z], [1.8, 0.12, 0.32], undefined, undefined, false), off: li * 1.7 + j * 4.8, v: 9 + li * 1.5 })),
+        );
+        halo('#6ff2e0', 5, 0.25, [0, 3.2, -0.8]);
+        anim((t) => {
+          // Stop-and-go: the jam creeps in pulses.
+          const creep = t * 0.25 + Math.sin(t * 1.4) * 0.12;
+          jam.forEach((m, i) => (m.position.x = -4.6 + ((creep + i * 1.55) % 9.3)));
+          jamMat.emissiveIntensity = 0.25 + 0.25 * (0.5 + 0.5 * Math.sin(t * 3));
+          for (const z of zips) {
+            const x = -4.9 + ((t * z.v + z.off) % 9.8);
+            z.m.position.x = x;
+            z.m.scale.x = 1.8 * clamp((4.9 - Math.abs(x)) / 1.2, 0.1, 1);
+          }
+        });
+        return 6.8;
+      }
+
+      case 'ftx-crater': {
+        // A smoked-obsidian meteor shard jutting from a glowing, fractured magma rim, ash rising.
+        M(ex.torusFat, toon('#4a1a3a'), [0, 0.15, 0], [3.6, 3.6, 2.2], [Math.PI / 2, 0, 0]);
+        const coreMat = glowMat(CORAL, 0.6);
+        M(ex.disc, coreMat, [0, 0.06, 0], 3.3, [-Math.PI / 2, 0, 0], undefined, false);
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2 + 0.3;
+          S(B.fissure, [Math.cos(a) * 4.3, 0.02, Math.sin(a) * 4.3], CORAL, [0.14, 0.06, 1.6 + (i % 3) * 0.4], [0, Math.PI / 2 - a, 0]);
+        }
+        const obsidian = toon('#1c0818', 0.06);
+        const shard = M(ex.gem, obsidian, [0, 2.6, 0], [1.1, 3.1, 1.1], [0.25, 0.4, 0.45]);
+        M(ex.gem, obsidian, [1.3, 1.1, 0.6], [0.5, 1.4, 0.5], [0.2, 0, -0.6]);
+        M(ex.gem, obsidian, [-1.2, 0.9, -0.5], [0.45, 1.2, 0.45], [-0.3, 0.5, 0.7]);
+        halo(CORAL, 9, 0.5, [0, 1.5, 0]);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 + 0.4;
+          S(B.cyl6, [Math.cos(a) * 4.9, -0.2, Math.sin(a) * 4.9], i % 2 ? '#3a1832' : '#5a2a48', [0.45, 1 + (i % 3) * 0.9, 0.45], [i % 2 ? 0.3 : -0.2, i, 0]);
+        }
+        block(0, 0, 1.6, 5.6);
+        const ashMat = glowMat('#ff9a5a', 0.85);
+        const ash = Array.from({ length: 10 }, (_, i) => ({ m: M(ex.ball, ashMat, [0, 0, 0], 0.1, undefined, undefined, false), a: i * 2.39, r: 0.8 + (i % 4) * 0.7 }));
+        anim((t) => {
+          coreMat.opacity = 0.42 + 0.22 * Math.sin(t * 2.1 + ph);
+          shard.rotation.y = 0.4 + Math.sin(t * 0.5) * 0.05;
+          ash.forEach((p, i) => {
+            const q = (t * 0.22 + i / 10) % 1;
+            p.m.position.set(Math.cos(p.a) * p.r + Math.sin(t + i) * 0.3, 0.5 + q * 7.5, Math.sin(p.a) * p.r);
+            p.m.scale.setScalar(0.13 * (1 - q) + 0.03);
+          });
+        });
+        return 7.6;
+      }
+
+      case 'degods-bridge': {
+        // A gold suspension bridge running off the valley edge, away from the promenade, toward a
+        // floating pale-blue diamond. `u` runs along the bridge (negative is outward), `w` across it.
+        const o = k.side;
+        const at = (u: number, y: number, w: number): V3 => [-u * o, y, w];
+        for (let i = 0; i < 13; i++) S(B.box, at(3.2 - i * 0.7, 0.8, 0), i % 2 ? '#9a6a42' : '#8a5a3a', [0.6, 0.18, 2.2]);
+        S(B.box, at(3.4, 0, 0), STONE, [1, 0.8, 2.8]);
+        for (const u of [1.4, -3.6]) {
+          for (const w of [-1.25, 1.25]) {
+            S(B.box, at(u, 0, w), GOLD, [0.35, 5.6, 0.35]);
+            const p = at(u, 0, w);
+            block(p[0], p[2], 0.4, 5.6);
+          }
+          S(B.box, at(u, 5.2, 0), GOLD, [0.4, 0.3, 2.85]);
+        }
+        const goldM = toon(GOLD, 0.3);
+        const hangers: THREE.Vector3[] = [];
+        let cablePts = new Float32Array(0);
+        const v = (u: number, y: number, w: number) => new THREE.Vector3(...at(u, y, w));
+        for (const w of [-1.25, 1.25]) {
+          const curve = new THREE.CatmullRomCurve3([v(3.6, 0.9, w), v(1.4, 5.5, w), v(-1.1, 3.1, w), v(-3.6, 5.5, w), v(-7.5, 6.4, w * 0.6), v(-10.6, 7.2, w * 0.2)]);
+          M(new THREE.TubeGeometry(curve, 56, 0.07, 5), goldM, [0, 0, 0], 1);
+          if (w > 0) cablePts = curvePts(curve, 64);
+          for (let i = 0; i < 6; i++) {
+            const u = 1.0 - i * 0.8;
+            const y = 5.5 - 2.4 * Math.sin(((1.4 - u) / 5) * Math.PI);
+            hangers.push(v(u, y, w), v(u, 0.95, w));
+          }
+        }
+        k.g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(hangers), new THREE.LineBasicMaterial({ color: '#ffe1a0' })));
+        const dPos = at(-11.5, 7.4, 0);
+        const diamond = M(ex.gem, toon('#bfe3ff', 0.45), dPos, [1.1, 1.6, 1.1]);
+        halo('#bfe3ff', 6, 0.45, dPos);
+        const moteMat = glowMat('#ffe1a0', 0.9);
+        const motes = [0, 1, 2].map(() => M(ex.ball, moteMat, [0, 0, 0], 0.13, undefined, undefined, false));
+        // The signpost at the bridgehead faces walkers arriving from Genesis.
+        const sp = at(3.4, 0, 2.2);
+        S(B.box, sp, '#6b4a32', [0.22, 2.9, 0.22]);
+        S(B.box, [sp[0], 2.15, sp[2] + 0.12], '#8a5a3a', [2, 0.5, 0.1]);
+        S(B.box, [sp[0], 1.5, sp[2] + 0.12], '#8a5a3a', [1.7, 0.45, 0.1]);
+        plate(o > 0 ? 'OFF-WORLD →' : '← OFF-WORLD', IVORY, null, [sp[0], 2.4, sp[2] + 0.18], 1.85);
+        plate(o > 0 ? '← SOLANA' : 'SOLANA →', '#ffe1a0', null, [sp[0], 1.72, sp[2] + 0.18], 1.55);
+        block(sp[0], sp[2], 0.3, 2.9);
+        const mp = new THREE.Vector3();
+        anim((t) => {
+          diamond.rotation.y = t * 0.8;
+          diamond.position.y = 7.4 + Math.sin(t * 1.1 + ph) * 0.35;
+          motes.forEach((m, i) => {
+            along(cablePts, (t * 0.18 + i / 3) % 1, mp);
+            m.position.copy(mp);
+          });
+        });
+        return 8.4;
+      }
+
+      case 'bonk-airdrop': {
+        // A huge crimson gift box in gold ribbon, a big bow on top, dog-bone charms orbiting it.
+        const gift = G();
+        const crimson = toon('#c8323c', 0.12);
+        const ribbon = toon(GOLD, 0.35);
+        M(ex.boxB, crimson, [0, 0, 0], [3.4, 2.8, 3.4], undefined, gift);
+        M(ex.boxB, ribbon, [0, 0, 0], [0.7, 2.84, 3.46], undefined, gift);
+        M(ex.boxB, ribbon, [0, 0, 0], [3.46, 2.84, 0.7], undefined, gift);
+        M(ex.boxB, toon('#b02a34', 0.12), [0, 2.7, 0], [3.65, 0.6, 3.65], undefined, gift);
+        M(ex.boxB, ribbon, [0, 2.68, 0], [0.74, 0.64, 3.71], undefined, gift);
+        M(ex.boxB, ribbon, [0, 2.68, 0], [3.71, 0.64, 0.74], undefined, gift);
+        const bow = G([0, 3.3, 0], gift);
+        for (const sx of [-1, 1]) M(ex.torusFat, ribbon, [sx * 0.78, 0.62, 0], [0.75, 0.68, 1.2], [0, 0, sx * -0.45], bow);
+        M(ex.ball, ribbon, [0, 0.25, 0], 0.42, undefined, bow);
+        plate('BONK!', '#c8323c', IVORY, [1.05, 1.55, 1.75], 1.1, gift, [0, 0, 0.15]);
+        block(0, 0, 2.5, 3.9);
+        const boneGeo = mergeParts([
+          [ex.cylC, [0, 0, 0], [0.15, 1.1, 0.15], [0, 0, Math.PI / 2]],
+          ...[-1, 1].flatMap((ex1) => [-1, 1].map((ey): Part => [ex.ball, [ex1 * 0.58, ey * 0.14, 0], 0.2])),
+        ]);
+        const boneMat = toon('#ff9a3c', 0.25);
+        const bones = Array.from({ length: 5 }, () => M(boneGeo, boneMat, [0, 0, 0], 1.2));
+        anim((t) => {
+          const hop = Math.sin(t * 2.4 + ph);
+          gift.scale.set(1 + hop * 0.025, 1 - hop * 0.03, 1 + hop * 0.025);
+          bow.rotation.z = Math.sin(t * 2) * 0.12;
+          bones.forEach((b, i) => {
+            const a = t * 0.6 + (i / 5) * Math.PI * 2;
+            b.position.set(Math.cos(a) * 3.7, 2.2 + Math.sin(t * 1.5 + i) * 0.45, Math.sin(a) * 3.7);
+            b.rotation.set(0, -a, t * 1.8 + i);
+          });
+        });
+        return 7.6;
+      }
+
+      case 'vitalik-tweet': {
+        // A spinning sky-blue crystal octahedron atop a stone lighthouse, its gold beam sweeping the valley.
+        S(B.cyl10, [0, 0, 0], '#d8cba8', [2.4, 0.5, 2.4]);
+        S(B.taper, [0, 0.5, 0], STONE, [1.9, 4.6, 1.9]);
+        S(B.cyl10, [0, 1.9, 0], TERRACOTTA, [1.75, 0.4, 1.75]);
+        S(B.cyl10, [0, 3.6, 0], TERRACOTTA, [1.5, 0.4, 1.5]);
+        S(B.cyl10, [0, 5.1, 0], GOLD, [1.7, 0.3, 1.7]);
+        S(B.box, [0, 0, 2.9], STONE, [1.4, 1.1, 0.4]);
+        plate('$8', INDIGO, IVORY, [0, 0.72, 3.11], 1.05);
+        block(0, 0, 2.3, 7);
+        block(0, 2.9, 0.6, 1.1);
+        const gemG = G([0, 7.2, 0]);
+        M(ex.gem, toonOwn('#8fc4ff', 0.3, { transparent: true, opacity: 0.8 }), [0, 0, 0], [1.4, 2.1, 1.4], undefined, gemG);
+        M(ex.gem, toon(GOLD, 0.7), [0, 0, 0], [0.5, 0.75, 0.5], undefined, gemG, false);
+        const sweep = G([0, 7.2, 0]);
+        M(ex.beamCone, glowShared(GOLD, 0.12), [0, 0, 0], [1.7, 1.7, 18], undefined, sweep, false);
+        halo(GOLD, 5, 0.5, [0, 7.2, 0]);
+        anim((t) => {
+          gemG.rotation.y = t * 0.7;
+          gemG.position.y = 7.2 + Math.sin(t * 1.1 + ph) * 0.2;
+          sweep.rotation.y = t * 0.6 + ph;
+        });
+        return 10.6;
+      }
+
+      case 'state-compression-helium': {
+        // A white-and-teal lattice radio mast, its tip pulsing out concentric turquoise rings.
+        const H = 10;
+        const hw = (y: number) => 1.3 - 1.05 * (y / H);
+        const whites: Part[] = [];
+        const teal: Part[] = [];
+        for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) whites.push(strut(ex.box, [sx * hw(0), 0, sz * hw(0)], [sx * hw(H), H, sz * hw(H)], 0.16));
+        const corners = (y: number): V3[] => [[-hw(y), y, -hw(y)], [hw(y), y, -hw(y)], [hw(y), y, hw(y)], [-hw(y), y, hw(y)]];
+        for (let l = 0; l <= 5; l++) {
+          const y = l * 2;
+          const c = corners(y);
+          for (let j = 0; j < 4; j++) teal.push(strut(ex.box, c[j], c[(j + 1) % 4], 0.1));
+          if (l < 5) {
+            const c2 = corners(y + 2);
+            for (let j = 0; j < 4; j++) whites.push(strut(ex.box, c[j], c2[(j + 1) % 4], 0.07));
+          }
+        }
+        M(mergeParts(whites), toon(IVORY, 0.1));
+        M(mergeParts(teal), toon('#3ec9c2', 0.3));
+        S(B.cyl10, [0, H, 0], IVORY, [0.08, 1.3, 0.08]);
+        const tipMat = glowMat('#6ff2e0', 0.95);
+        M(ex.ball, tipMat, [0, H + 1.4, 0], 0.35, undefined, undefined, false);
+        halo('#6ff2e0', 3.5, 0.6, [0, H + 1.4, 0]);
+        block(0, 0, 1.5, H);
+        const rings = [0, 1, 2].map(() => {
+          const m = glowMat('#6ff2e0', 0.8);
+          m.side = THREE.DoubleSide;
+          return { m, mesh: M(ex.ringFlat, m, [0, H + 1.4, 0], 1, undefined, undefined, false) };
+        });
+        const hubMat = toonOwn('#3ec9c2', 0.3);
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + 0.8;
+          M(ex.dome, hubMat, [Math.cos(a) * 3.9, 0, Math.sin(a) * 3.9], [0.5, 0.6, 0.5]);
+        }
+        anim((t) => {
+          tipMat.opacity = 0.6 + 0.4 * Math.sin(t * 4);
+          hubMat.emissiveIntensity = Math.sin(t * 4 - 1.5) > 0.6 ? 0.9 : 0.25;
+          rings.forEach((r, i) => {
+            const q = (t * 0.35 + i / 3) % 1;
+            r.mesh.scale.setScalar(0.4 + q * 6.5);
+            r.mesh.position.y = H + 1.4 - q * 1.2;
+            r.m.opacity = 0.8 * (1 - q);
+          });
+        });
+        return 12.6;
+      }
+
+      case 'mad-lads-backpack': {
+        // A plump amber honey pot overflowing into a golden puddle where five little bots are stuck.
+        M(ex.cylB, toon('#f0a020', 0.35), [0, 0, 0], [4.7, 0.08, 4.7], undefined, undefined, false);
+        const honeyRings = [0, 1].map(() => {
+          const m = fade('#ffd36a', 0.6);
+          return { m, mesh: M(ex.ringFlat, m, [0, 0.1, 0], 1, undefined, undefined, false) };
+        });
+        const pot = toon('#e8901a', 0.25);
+        M(ex.ball, pot, [0, 2.1, 0], [2.2, 2.0, 2.2]);
+        M(ex.cylB, toon('#d87f12', 0.2), [0, 3.7, 0], [1.2, 0.7, 1.2]);
+        M(ex.torusFat, toon(GOLD, 0.3), [0, 4.4, 0], 1.25, [Math.PI / 2, 0, 0]);
+        M(ex.disc, toon('#ffc23a', 0.5), [0, 4.42, 0], 1.12, [-Math.PI / 2, 0, 0], undefined, false);
+        M(ex.cylC, toon('#a86b3c'), [0.55, 5, 0.2], [0.12, 2.4, 0.12], [0, 0, -0.35]);
+        M(ex.ball, toon('#a86b3c'), [0.98, 6.1, 0.2], 0.2);
+        plate('BOT TRAP', INDIGO, IVORY, [0, 2.2, 2.3], 1.7);
+        block(0, 0, 2.4, 4.6);
+        const honey = toon('#ffb21e', 0.45);
+        const drips = [0.6, 2.3, 4.1].map((a) => ({ a, m: M(ex.drip, honey, [Math.cos(a) * 1.28, 4.3, Math.sin(a) * 1.28], [0.22, 0.3, 0.22]) }));
+        const metal = toon('#b8c0d8', 0.12);
+        const botBody = mergeParts([
+          [ex.box, [0, 0.35, 0], 0.75],
+          [ex.cylC, [0, 0.95, 0], [0.04, 0.45, 0.04]],
+        ]);
+        const faceMat = new THREE.MeshBasicMaterial({ map: makeBotFaceTexture(canvasTex) });
+        const tip = toon(CORAL, 0.6);
+        const bots = Array.from({ length: 5 }, (_, i) => {
+          const a = (i / 5) * Math.PI * 2 + 0.6;
+          const bg = G([Math.cos(a) * 3.4, -0.12, Math.sin(a) * 3.4]);
+          bg.rotation.set(0, Math.PI / 2 - a + (i % 2 ? 0.5 : -0.4), 0);
+          const body = G([0, 0, 0], bg);
+          M(botBody, metal, [0, 0, 0], 1, undefined, body);
+          M(ex.plane, faceMat, [0, 0.38, 0.38], 0.6, undefined, body, false);
+          M(ex.ball, tip, [0, 1.22, 0], 0.1, undefined, body, false);
+          return { body, tilt: (i % 2 ? 1 : -1) * (0.18 + (i % 3) * 0.06) };
+        });
+        anim((t) => {
+          honeyRings.forEach((r, i) => {
+            const q = (t * 0.12 + i / 2) % 1;
+            r.mesh.scale.setScalar(2.4 + q * 2.6);
+            r.m.opacity = 0.6 * (1 - q);
+          });
+          drips.forEach((d, i) => {
+            const q = (t * 0.3 + i / 3) % 1;
+            d.m.scale.y = 0.15 + q * 0.7;
+          });
+          bots.forEach((b, i) => {
+            const struggle = Math.max(0, Math.sin(t * 1.1 + i * 1.9)) ** 4;
+            b.body.rotation.z = b.tilt + Math.sin(t * 16 + i) * 0.12 * struggle;
+            b.body.rotation.x = Math.sin(t * 13 + i * 2) * 0.06 * struggle;
+            b.body.position.y = struggle * 0.08;
+          });
+        });
+        return 7.4;
+      }
+
+      case 'shopify-visa': {
+        // A cobalt-and-gold payment card floating beside an emerald shopping-bag portal, glowing
+        // transaction arcs zipping between them.
+        const bag = '#2f9e6a';
+        S(B.box, [2.2, 0, 0], bag, [3, 3.8, 1.6]);
+        S(B.box, [2.2, 3.8, 0], '#38b07a', [3.05, 0.35, 1.65]);
+        for (const z of [-0.45, 0.45]) M(ex.arch, toon('#1f6e4a'), [2.2, 4.15, z], [0.8, 0.95, 0.4]);
+        const portal = new THREE.MeshBasicMaterial({ map: makePortalTexture(canvasTex), transparent: true });
+        M(ex.plane, portal, [2.2, 1.75, 0.81], [2.1, 2.8, 1], undefined, undefined, false);
+        const portalGlow = halo('#5ad1e6', 4.5, 0.35, [2.2, 1.9, 1.1]);
+        block(2.2, 0, 1.8, 4.2);
+        S(B.cyl10, [-1.9, 0, 0.3], STONE, [1, 0.9, 1]);
+        S(B.cyl10, [-1.9, 0.9, 0.3], GOLD, [1.1, 0.12, 1.1]);
+        block(-1.9, 0.3, 1.1, 1);
+        const card = G([-1.9, 3.8, 0.3]);
+        const cobalt = toon('#2f5bd3', 0.2);
+        const cardFace = new THREE.MeshBasicMaterial({ map: makeCardTexture(canvasTex) });
+        M(ex.box, [cobalt, cobalt, cobalt, cobalt, cardFace, cobalt], [0, 0, 0], [3.3, 2.1, 0.12], undefined, card);
+        halo('#6ea8fe', 4, 0.3, [-1.9, 3.8, 0]);
+        const arcMat = glowShared('#5ad1e6', 0.5);
+        const arcs = [0.7, -0.1].map((z, i) => {
+          const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-0.6, 4.1, z), new THREE.Vector3(0.5, 7 + i * 0.8, z), new THREE.Vector3(1.6, 2.6, z + 0.2));
+          M(new THREE.TubeGeometry(curve, 28, 0.045, 5), arcMat, [0, 0, 0], 1, undefined, undefined, false);
+          return curvePts(curve, 32);
+        });
+        const cometMat = glowMat('#c8f4ff', 0.95);
+        const comets = [0, 1, 2, 3].map(() => M(ex.ball, cometMat, [0, 0, 0], 0.16, undefined, undefined, false));
+        const cp = new THREE.Vector3();
+        anim((t) => {
+          card.rotation.set(-0.15 + Math.sin(t) * 0.05, 0.3 + Math.sin(t * 0.6 + ph) * 0.45, 0.12);
+          card.position.y = 3.8 + Math.sin(t * 1.3) * 0.2;
+          comets.forEach((c, i) => {
+            along(arcs[i % 2], (t * 0.55 + i * 0.27) % 1, cp);
+            c.position.copy(cp);
+          });
+          portalGlow.material.opacity = 0.28 + 0.12 * Math.sin(t * 2.2);
+        });
+        return 8.2;
+      }
+
+      case 'silly-dragon': {
+        // A silly little emerald dragon in sunglasses, gold belly plates and stubby wings, dancing on stage.
+        S(B.box, [0, 0, 0], '#2c3148', [5.2, 0.9, 3.6]);
+        S(B.box, [0, 0.9, 0], GOLD, [5.4, 0.12, 3.8]);
+        for (const x of [-2, -0.7, 0.7, 2]) S(B.lamp, [x, 1.08, 1.75], '#ffd27a', [0.2, 0.14, 0.12]);
+        plate('BREAKPOINT', IVORY, null, [0, 0.45, 1.81], 3.2);
+        block(0, 0, 3, 1.02, true);
+        block(0, 0, 1.3, 5);
+        const dg = G([0, 1.02, 0]);
+        const em = toon('#3fae6a', 0.14);
+        const goldM = toon(GOLD, 0.3);
+        const bodyGeo = mergeParts([
+          [ex.ball, [0, 1.55, 0], [1.15, 1.25, 1.0]],
+          ...[-1, 1].flatMap((sx): Part[] => [
+            [ex.cylB, [sx * 0.55, 0, 0.1], [0.38, 0.75, 0.42]],
+            [ex.ball, [sx * 0.55, 0.08, 0.45], [0.45, 0.2, 0.55]],
+          ]),
+          [ex.ball, [0, 0.7, -1.0], 0.45],
+          [ex.ball, [0.35, 0.45, -1.55], 0.32],
+          [ex.ball, [0.75, 0.32, -1.95], 0.22],
+        ]);
+        M(bodyGeo, em, [0, 0, 0], 1, undefined, dg);
+        M(ex.ball, goldM, [0, 1.45, 0.55], [0.75, 0.95, 0.55], undefined, dg);
+        M(mergeParts([-0.38, 0, 0.38].map((y): Part => [ex.box, [0, 1.45 + y, 1.06 + (y ? -0.04 : 0)], [1.0 - Math.abs(y) * 0.6, 0.07, 0.1]])), toon('#c98a1e', 0.2), [0, 0, 0], 1, undefined, dg, false);
+        const spikes = mergeParts([
+          ...[0.5, 0.95, 1.4, 1.85].map((th): Part => [ex.horn, [0, 1.55 + 1.2 * Math.cos(th), -0.95 * Math.sin(th)], [0.18, 0.45, 0.18], [-th, 0, 0]]),
+          [ex.horn, [0.95, 0.3, -2.12], [0.14, 0.4, 0.14], [-1.2, 0, -0.8]],
+        ]);
+        M(spikes, goldM, [0, 0, 0], 1, undefined, dg);
+        M(ex.capsule, em, [-1.0, 1.8, 0.45], [0.2, 0.4, 0.2], [0.6, 0, 0.7], dg);
+        const arm = G([1.0, 2.1, 0.35], dg);
+        M(ex.capsule, em, [0, 0.35, 0], [0.2, 0.4, 0.2], undefined, arm);
+        const wingShape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1.5, 0.95), new THREE.Vector2(1.25, 0.1), new THREE.Vector2(1.45, -0.35), new THREE.Vector2(0.7, -0.45)]);
+        const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.08, bevelEnabled: false });
+        const wingMat = toon('#7fd8a0', 0.2);
+        const wings = [-1, 1].map((sx) => {
+          const w = G([sx * 0.55, 2.4, -0.7], dg);
+          M(wingGeo, wingMat, [0, 0, 0], 1, undefined, w);
+          return { w, sx };
+        });
+        const head = G([0, 3.25, 0.25], dg);
+        M(ex.ball, em, [0, 0, 0], [0.95, 0.85, 0.9], undefined, head);
+        M(ex.ball, em, [0, -0.18, 0.75], [0.6, 0.42, 0.5], undefined, head);
+        const ink = toon('#121020');
+        M(mergeParts([[ex.ball, [-0.18, -0.08, 1.2], 0.06], [ex.ball, [0.18, -0.08, 1.2], 0.06]]), ink, [0, 0, 0], 1, undefined, head, false);
+        M(ex.arch, ink, [0, -0.38, 1.05], [0.26, 0.2, 0.15], [0, 0, Math.PI], head, false);
+        M(mergeParts([
+          [ex.box, [-0.36, 0.18, 0.84], [0.52, 0.32, 0.1]],
+          [ex.box, [0.36, 0.18, 0.84], [0.52, 0.32, 0.1]],
+          [ex.box, [0, 0.24, 0.86], [0.3, 0.07, 0.07]],
+          [ex.box, [-0.64, 0.22, 0.55], [0.06, 0.06, 0.6]],
+          [ex.box, [0.64, 0.22, 0.55], [0.06, 0.06, 0.6]],
+        ]), ink, [0, 0, 0], 1, undefined, head);
+        M(mergeParts([[ex.box, [-0.44, 0.25, 0.9], [0.2, 0.04, 0.02]], [ex.box, [0.28, 0.25, 0.9], [0.2, 0.04, 0.02]]]), toon('#ffffff', 0.8), [0, 0, 0], 1, undefined, head, false);
+        M(mergeParts([-1, 1].map((sx): Part => [ex.horn, [sx * 0.45, 0.55, -0.2], [0.14, 0.55, 0.14], [-0.4, 0, sx * -0.3]])), goldM, [0, 0, 0], 1, undefined, head);
+        anim((t) => {
+          const beat = t * 2.6 + ph;
+          dg.position.y = 1.02 + Math.abs(Math.sin(beat)) * 0.18;
+          dg.rotation.y = Math.sin(t * 1.3 + ph) * 0.35;
+          head.rotation.z = Math.sin(beat) * 0.12;
+          arm.rotation.z = -0.6 - Math.abs(Math.sin(beat * 1.5)) * 1.2;
+          for (const { w, sx } of wings) {
+            const f = 0.5 + Math.sin(t * 7) * 0.3;
+            w.rotation.y = sx > 0 ? f : Math.PI - f;
+          }
+        });
+        return 7.6;
+      }
+
+      case 'jito-saga': {
+        // A giant tilted phone with a glowing screen, a fountain of spinning coins arcing out of it
+        // onto a little auction pedestal.
+        S(B.cyl10, [-1.2, 0, 0], STONE, [1.5, 1.2, 1.5]);
+        S(B.cyl10, [-1.2, 1.2, 0], GOLD, [1.65, 0.18, 1.65]);
+        block(-1.2, 0, 1.6, 7.4);
+        const phone = G([-1.2, 4.6, 0]);
+        M(ex.box, toon('#241e4a', 0.05), [0, 0, 0], [2.7, 5.2, 0.38], undefined, phone);
+        M(ex.box, new THREE.MeshBasicMaterial({ map: phoneTex }), [0, 0, 0.2], [2.35, 4.7, 0.02], undefined, phone, false);
+        phone.rotation.set(-0.28, 0.25, 0.18);
+        S(B.box, [2.9, 0, 0.6], STONE, [1.8, 1.6, 1.8]);
+        S(B.box, [2.9, 1.6, 0.6], GOLD, [2, 0.2, 2]);
+        for (let i = 0; i < 7; i++) S(B.terrace, [2.6 + (i % 3) * 0.35, 1.8 + Math.floor(i / 3) * 0.12, 0.4 + (i % 2) * 0.4], i % 2 ? GOLD : '#f7cf6a', [0.36, 0.1, 0.36]);
+        S(B.cyl10, [3.35, 1.85, 1.15], '#8a5a3a', [0.08, 0.95, 0.08], [0, 0, 1.25]);
+        S(B.cyl10, [2.55, 1.75, 1.3], '#6b4a32', [0.2, 0.62, 0.2], [Math.PI / 2, 0, 0]);
+        block(2.9, 0.6, 1.3, 1.8);
+        const coinMat = toon(GOLD, 0.4);
+        const coins = Array.from({ length: 9 }, () => M(ex.coin, coinMat, [0, 0, 0], [0.42, 0.42, 0.1]));
+        anim((t) => {
+          phone.position.y = 4.6 + Math.sin(t * 1.1 + ph) * 0.2;
+          phone.rotation.y = 0.25 + Math.sin(t * 0.5 + ph) * 0.18;
+          coins.forEach((c, i) => {
+            const q = (t * 0.45 + i / 9) % 1;
+            const sx = -0.8;
+            const sy = 5.2;
+            c.position.set(sx + (2.8 - sx) * q, sy + (2.2 - sy) * q + Math.sin(Math.PI * q) * 2.6, 0.7 + Math.sin(i * 2.1) * 0.35);
+            c.rotation.set(t * 5 + i, t * 3 + i, 0);
+          });
+        });
+        return 9;
+      }
+
+      case 'pump-jupiter': {
+        // A glossy green-and-white capsule rocket angled for launch beside a spinning ringed Jupiter.
+        S(B.cyl10, [-2, 0, 0.3], '#3b4060', [1.6, 0.25, 1.6]);
+        S(B2.litBox, [-2, 0.25, 0.3], GOLD, [2.2, 0.04, 0.18]);
+        block(-2, 0.3, 1.6, 5.4);
+        const rocket = G([-2, 0, 0.3]);
+        const rt = G([0, 0.4, 0], rocket);
+        rt.rotation.z = 0.3;
+        const green = toon('#4fd37a', 0.2);
+        const ivory = toon(IVORY, 0.12);
+        M(ex.cylB, green, [0, 2.6, 0], [0.95, 1.4, 0.95], undefined, rt);
+        M(ex.dome, green, [0, 4.0, 0], 0.95, undefined, rt);
+        M(ex.cylB, ivory, [0, 1.2, 0], [0.95, 1.4, 0.95], undefined, rt);
+        M(ex.dome, ivory, [0, 1.2, 0], 0.95, [Math.PI, 0, 0], rt);
+        M(ex.torus, toon(GOLD, 0.35), [0, 2.6, 0], 0.98, [Math.PI / 2, 0, 0], rt, false);
+        M(ex.disc, toon(SKY, 0.5), [0, 3.35, 0.97], 0.33, undefined, rt, false);
+        M(ex.torus, toon(GOLD, 0.35), [0, 3.35, 0.96], 0.36, undefined, rt, false);
+        M(mergeParts([0, 1, 2].map((i): Part => {
+          const a = (i / 3) * Math.PI * 2;
+          return [ex.box, [Math.sin(a) * 1.0, 0.75, Math.cos(a) * 1.0], [0.12, 1.1, 0.75], [0, a, 0]];
+        })), toon(CORAL, 0.2), [0, 0, 0], 1, undefined, rt);
+        const puffs = Array.from({ length: 5 }, (_, i) => {
+          const m = fade('#fff7ec', 0.8);
+          return { m, mesh: M(ex.ball, m, [0, 0, 0], 0.3, undefined, rocket, false), a: i * 2.4 };
+        });
+        const jup = G([2.6, 5, -1.2]);
+        const planetTex = makeJupiterTexture(canvasTex);
+        const planet = M(ex.sphere, new THREE.MeshToonMaterial({ map: planetTex, gradientMap: ramp, emissive: '#ffffff', emissiveMap: planetTex, emissiveIntensity: 0.2 }), [0, 0, 0], 1.7, undefined, jup);
+        const ringTilt = G([0, 0, 0], jup);
+        ringTilt.rotation.set(0.38, 0, 0.22);
+        M(ex.planetRing, toonOwn('#f4d58a', 0.35, { side: THREE.DoubleSide, transparent: true, opacity: 0.85 }), [0, 0, 0], 1.5, undefined, ringTilt, false);
+        halo('#f4d58a', 7, 0.3, [2.6, 5, -1.2]);
+        S(B.cyl10, [2.6, 0, -1.2], STONE, [0.9, 1.2, 0.9]);
+        block(2.6, -1.2, 1, 1.2);
+        anim((t) => {
+          rt.position.set(Math.sin(t * 31) * 0.02, 0.4 + Math.abs(Math.sin(t * 2 + ph)) * 0.12, 0);
+          puffs.forEach((p, i) => {
+            const q = (t * 0.5 + i / 5) % 1;
+            p.mesh.position.set(-0.4 + Math.sin(p.a) * q * 1.6, 0.3 + q * 0.5, Math.cos(p.a) * q * 1.6);
+            p.mesh.scale.setScalar(0.3 + q * 0.7);
+            p.m.opacity = 0.8 * (1 - q);
+          });
+          planet.rotation.y = t * 0.4;
+          jup.position.y = 5 + Math.sin(t * 0.9 + ph) * 0.25;
+          ringTilt.rotation.z = 0.22 + Math.sin(t * 0.6) * 0.05;
+        });
+        return 9;
+      }
+
+      case 'wif-sphere': {
+        // A mini Vegas Sphere glowing in amber pixel bands, crowned with a huge knitted pink beanie.
+        S(B.cyl10, [0, 0, 0], '#2c3148', [2.4, 0.7, 2.4]);
+        S(B.terrace, [0, 0.62, 0], GOLD, [2.55, 0.1, 2.55]);
+        const pix = makeVegasTexture(canvasTex);
+        pix.wrapS = THREE.RepeatWrapping;
+        pix.wrapT = THREE.RepeatWrapping;
+        pix.repeat.set(3, 1);
+        M(ex.sphere, new THREE.MeshToonMaterial({ map: pix, gradientMap: ramp, emissive: '#ffffff', emissiveMap: pix, emissiveIntensity: 0.9 }), [0, 3.1, 0], 2.6);
+        halo('#ffb347', 9, 0.3, [0, 3.1, 0]);
+        block(0, 0, 2.7, 7);
+        const hat = G([0, 3.1, 0]);
+        M(ex.cuff, toon('#e98aa9', 0.1), [0, 1.3, 0], [2.3, 0.8, 2.3], undefined, hat);
+        M(ex.dome, toon('#f7a8c4', 0.12), [0, 2.05, 0], [2.25, 2.0, 2.25], undefined, hat);
+        const pom = M(ex.ball, toon('#fff0f4', 0.15), [0, 4.15, 0], 0.75, undefined, hat);
+        anim((t) => {
+          pix.offset.y = (t * 0.06) % 1;
+          pix.offset.x = (t * 0.015) % 1;
+          hat.rotation.z = Math.sin(t * 1.1 + ph) * 0.05;
+          hat.rotation.y = Math.sin(t * 0.4) * 0.2;
+          pom.position.y = 4.15 + Math.abs(Math.sin(t * 2.2)) * 0.14;
+        });
+        return 9.6;
+      }
+
+      case 'paypal-firedancer': {
+        // Twin flaming turbine rings spinning opposite ways, light streaks blasting through the core.
+        S(B.box, [0, 0, 0], STONE, [3.2, 0.5, 2.2]);
+        S(B.box, [0, 0.5, 0], '#3b4060', [0.8, 0.5, 0.8]);
+        block(0, 0, 1.8, 7.6);
+        const Y = 4.2;
+        const outerBlades = mergeParts(Array.from({ length: 10 }, (_, i): Part => {
+          const a = (i / 10) * Math.PI * 2;
+          return [ex.box, [Math.cos(a) * 2.5, Math.sin(a) * 2.5, 0], [0.8, 0.18, 0.08], [0.5, 0, a], 'ZYX'];
+        }));
+        const innerBlades = mergeParts(Array.from({ length: 8 }, (_, i): Part => {
+          const a = (i / 8) * Math.PI * 2;
+          return [ex.box, [Math.cos(a) * 1.3, Math.sin(a) * 1.3, 0], [1.1, 0.22, 0.08], [-0.5, 0, a], 'ZYX'];
+        }));
+        // The tunnel's axis turns ~50° off the arrival view so the rings read round and the streaks cross it.
+        const tunnel = G([0, Y, 0]);
+        tunnel.rotation.y = 0.9 * k.side;
+        const outer = G([0, 0, 0], tunnel);
+        M(ex.torus, toon('#ff7a2f', 0.45), [0, 0, 0], [3, 3, 5], undefined, outer);
+        M(outerBlades, toon(GOLD, 0.35), [0, 0, 0], 1, undefined, outer);
+        const inner = G([0, 0, 0], tunnel);
+        M(ex.torus, toon(GOLD, 0.5), [0, 0, 0], [1.95, 1.95, 4], undefined, inner);
+        M(innerBlades, toon('#ff7a2f', 0.4), [0, 0, 0], 1, undefined, inner);
+        S(B.box, [0, 1, 0], '#3b4060', [0.5, 0.5, 0.5]);
+        halo('#ff9a3c', 5.5, 0.6, [0, Y, 0]);
+        const streakMat = glowMat('#ffd27a', 0.9);
+        const streaks = Array.from({ length: 7 }, (_, i) => ({
+          m: M(ex.box, streakMat, [0, 0, 0], [0.08, 0.08, 2.4], undefined, tunnel, false),
+          y: Math.sin(i * 2.4) * 0.45,
+          x: Math.cos(i * 2.4) * 0.45,
+          off: i * 2.1,
+        }));
+        anim((t) => {
+          outer.rotation.z = t * 2.2;
+          inner.rotation.z = -t * 3.1;
+          for (const s of streaks) {
+            const z = -7 + ((t * 16 + s.off) % 14);
+            s.m.position.set(s.x, s.y, z);
+            s.m.scale.z = 2.4 * clamp((7 - Math.abs(z)) / 2, 0.05, 1);
+          }
+        });
+        return 9;
+      }
+
+      case 'ath-summit': {
+        // A royal gold crown hovering and turning around a beacon obelisk marked $293.
+        S(B.box, [0, 0, 0], STONE, [3.4, 0.5, 3.4]);
+        S(B.box, [0, 0.5, 0], '#e2d3b0', [2.6, 0.5, 2.6]);
+        S(B.box, [0, 1, 0], '#f2e7cf', [1.2, 7, 1.2]);
+        S(B2.litBox, [0, 3.6, 0.61], GOLD, [0.16, 4.2, 0.04]);
+        S(B2.pyr, [0, 8, 0], GOLD, [0.95, 1.2, 0.95], [0, Math.PI / 4, 0]);
+        plate('$293', GOLD, INDIGO, [0, 2.15, 0.62], 1.1);
+        block(0, 0, 1.9, 9.2);
+        const beacon = halo(GOLD, 5, 0.6, [0, 9.4, 0]);
+        const crown = G([0, 5.2, 0]);
+        const crownGold = toonOwn(GOLD, 0.4, { side: THREE.DoubleSide });
+        M(ex.band, crownGold, [0, 0, 0], [1.7, 0.9, 1.7], undefined, crown);
+        M(mergeParts(Array.from({ length: 8 }, (_, i): Part[] => {
+          const a = (i / 8) * Math.PI * 2;
+          return [
+            [ex.horn, [Math.cos(a) * 1.7, 0.45, Math.sin(a) * 1.7], [0.32, 0.9, 0.32]],
+            [ex.ball, [Math.cos(a) * 1.7, 1.42, Math.sin(a) * 1.7], 0.14],
+          ];
+        }).flat()), crownGold, [0, 0, 0], 1, undefined, crown);
+        M(mergeParts(Array.from({ length: 8 }, (_, i): Part => {
+          const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+          return [ex.ball, [Math.cos(a) * 1.76, 0, Math.sin(a) * 1.76], 0.18];
+        })), toon(CORAL, 0.5), [0, 0, 0], 1, undefined, crown, false);
+        anim((t) => {
+          crown.rotation.y = t * 0.5;
+          crown.position.y = 5.2 + Math.sin(t * 1.2 + ph) * 0.25;
+          beacon.material.opacity = 0.45 + 0.25 * Math.sin(t * 2);
+        });
+        return 11.2;
+      }
+
+      case 'buidl-etfs': {
+        // A white-stone Wall Street pediment, a bronze geometric bull charging out front and an amber
+        // ticker scrolling overhead.
+        S(B.box, [0, 0, -1.2], STONE, [7.4, 0.35, 3]);
+        S(B.box, [0, 0.35, -1.2], '#f4ecd8', [6.8, 0.35, 2.6]);
+        for (const x of [-2.7, -0.9, 0.9, 2.7]) {
+          S(B.box, [x, 0.7, -1.2], '#f4ecd8', [0.9, 0.25, 0.9]);
+          S(B.cyl10, [x, 0.95, -1.2], IVORY, [0.38, 3.75, 0.38]);
+          S(B.box, [x, 4.7, -1.2], '#f4ecd8', [0.95, 0.3, 0.95]);
+        }
+        S(B.box, [0, 5, -1.2], '#f4ecd8', [7, 0.8, 2.2]);
+        const ped = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-3.6, 0), new THREE.Vector2(3.6, 0), new THREE.Vector2(0, 1.5)]), { depth: 2, bevelEnabled: false }).translate(0, 0, -1);
+        M(ped, toon(IVORY, 0.08), [0, 5.8, -1.2]);
+        block(0, -1.2, 3.6, 7.3);
+        const tick = makeTickerTexture(canvasTex);
+        tick.wrapS = THREE.RepeatWrapping;
+        const tickMat = new THREE.MeshBasicMaterial({ map: tick });
+        M(ex.plane, tickMat, [0, 7.95, -1.18], [7.4, 0.62, 1], undefined, undefined, false);
+        M(ex.plane, tickMat, [0, 7.95, -1.22], [7.4, 0.62, 1], [0, Math.PI, 0], undefined, false);
+        for (const y of [7.58, 8.32]) S(B.box, [0, y, -1.2], GOLD, [7.6, 0.08, 0.14]);
+        halo('#ffb347', 6, 0.22, [0, 7.95, -1]);
+        S(B.box, [0, 0, 2], '#3b4060', [3.6, 0.3, 1.8], [0, 0.45, 0]);
+        block(0, 2, 1.7, 2.8);
+        const bull = G([0, 0.3, 2]);
+        bull.rotation.y = 0.45;
+        const bronze = toon('#b0773a', 0.15);
+        M(mergeParts([
+          [ex.box, [0, 1.55, 0], [2.4, 1.15, 1.15]],
+          [ex.box, [0.55, 2.0, 0], [1.2, 0.85, 1.3], [0, 0, -0.2]],
+          [ex.box, [-1.35, 1.85, 0], [0.1, 0.9, 0.1], [0, 0, 0.9]],
+          ...[-1, 1].flatMap((sz): Part[] => [
+            [ex.box, [0.85, 0.5, sz * 0.35], [0.3, 1.05, 0.3], [0, 0, -0.25]],
+            [ex.box, [-0.85, 0.5, sz * 0.35], [0.3, 1.05, 0.3], [0, 0, 0.2]],
+          ]),
+        ]), bronze, [0, 0, 0], 1, undefined, bull);
+        const bullHead = G([1.45, 1.75, 0], bull);
+        M(mergeParts([[ex.box, [0.2, 0, 0], [0.75, 0.75, 0.75]], [ex.box, [0.55, -0.3, 0], [0.45, 0.42, 0.6]]]), bronze, [0, 0, 0], 1, undefined, bullHead);
+        M(mergeParts([-1, 1].map((sz): Part => [ex.horn, [0.2, 0.3, sz * 0.4], [0.1, 0.65, 0.1], [sz * 0.9, 0, -0.4]])), toon(IVORY, 0.2), [0, 0, 0], 1, undefined, bullHead);
+        anim((t) => {
+          tick.offset.x = (t * 0.07) % 1;
+          bullHead.rotation.z = -0.45 + Math.sin(t * 2 + ph) * 0.1;
+        });
+        return 10;
+      }
+
+      case 'solana-1-0': {
+        // Two interlocking cores, emerald Agave and amber Firedancer, orbiting inside a white-and-glass
+        // triumphal ring marked v1.0. The ring's arch is tall enough to walk under.
+        S(B.box, [0, 0, 0], '#e2d3b0', [6.4, 0.3, 2]);
+        for (const sx of [-1, 1]) {
+          S(B.box, [sx * 2.6, 0.3, 0], STONE, [1.3, 1.6, 1.6]);
+          block(sx * 2.6, 0, 1, 1.9);
+        }
+        plate('AGAVE', '#3fbf7f', null, [-2.6, 1.1, 0.82], 1.15);
+        plate('FIREDANCER', '#ffb347', null, [2.6, 1.1, 0.82], 1.2);
+        const C = 4.8;
+        M(ex.torusFat, toon(IVORY, 0.2), [0, C, 0], [3.4, 3.4, 2]);
+        block(0, 0, 1, 1.9);
+        M(ex.torus, toon(GOLD, 0.45), [0, C, 0], [2.55, 2.55, 4], undefined, undefined, false);
+        M(ex.disc, new THREE.MeshBasicMaterial({ color: SKY, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }), [0, C, 0], 2.5, undefined, undefined, false);
+        S(B.box, [0, C + 3.95, 0], GOLD, [1.9, 0.75, 0.7]);
+        plate('v1.0', INDIGO, null, [0, C + 4.33, 0.36], 1.5);
+        plate('v1.0', INDIGO, null, [0, C + 4.33, -0.36], 1.5, undefined, [0, Math.PI, 0]);
+        const orbit = (tiltX: number, tiltY: number, color: string, glow: string) => {
+          const pivot = G([0, C, 0]);
+          pivot.rotation.set(tiltX, tiltY, 0);
+          M(ex.torus, glowShared(glow, 0.5), [0, 0, 0], [1.5, 1.5, 0.4], undefined, pivot, false);
+          const spin = G([0, 0, 0], pivot);
+          const core = M(ex.ball, toon(color, 0.7), [1.5, 0, 0], 0.6, undefined, spin);
+          halo(glow, 2.6, 0.55, [1.5, 0, 0], spin);
+          return { spin, core };
+        };
+        const agave = orbit(1.0, 0, '#3fbf7f', '#7fe0a8');
+        const fire = orbit(-1.0, 0.7, '#ffb347', '#ffd27a');
+        halo('#ffffff', 2.4, 0.5, [0, C, 0]);
+        anim((t) => {
+          agave.spin.rotation.z = t * 1.4;
+          fire.spin.rotation.z = -t * 1.7 + 1.3;
+          agave.core.rotation.y = t * 2;
+          fire.core.rotation.y = -t * 2;
+        });
+        return 10.4;
+      }
+
+      default: {
+        // An exhibit without its own sculpture yet: a gem over a plinth in its accent colour.
+        S(B.cyl10, [0, -0.3, 0], STONE, [1.8, 1.5, 1.8]);
+        S(B.cyl10, [0, 1.2, 0], GOLD, [2, 0.22, 2]);
+        block(0, 0, 1.9, 1.5);
+        const gem = M(ex.gem, toon(k.color, 0.45), [0, 4.4, 0], 1.1);
+        anim((t) => {
+          gem.position.y = 4.4 + Math.sin(t * 1.3 + ph) * 0.4;
+          gem.rotation.y = t * 1.2 + ph;
+        });
+        return 7;
+      }
+    }
+  };
+
   const ringColors: THREE.Color[] = [];
   const ringIdle = new THREE.Color('#d9d2ea');
   const ringGold = new THREE.Color(GOLD);
@@ -1372,6 +2532,8 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
   const proxyGeo = base(new THREE.CylinderGeometry(EXHIBIT_R - 0.5, EXHIBIT_R - 0.5, 11, 12));
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
   const proxies: THREE.Mesh[] = [];
+  /** Each sculpture's animation, run only while the camera is near it. */
+  const sculptAnims: Array<{ x: number; d: number; fns: Array<(t: number, dt: number) => void> }> = [];
 
   exhibits.forEach((e, i) => {
     const y0 = groundY(e.x, e.d);
@@ -1380,12 +2542,6 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     const s = Math.sin(e.yaw);
     /** Local (+z faces the trail) to world. */
     const W = (lx: number, ly: number, lz: number) => ({ x: e.x + lx * c + lz * s, y: top + ly, z: -e.d - lx * s + lz * c });
-    const yawed = (r: [number, number, number] = [0, 0, 0]): [number, number, number] => [r[0], e.yaw + r[1], r[2]];
-    /** Solid at a local point (blocks the gecko). */
-    const block = (lx: number, lz: number, r: number, h: number) => {
-      const w = W(lx, 0, lz);
-      solid(w.x, -w.z, r, top + h, false);
-    };
     // The plaza: a low stone disc with a gold lip, stepped onto without a jump.
     put(B.terrace, P(e.x, y0 - 2, e.d), '#e9dcc0', [EXHIBIT_R, 2.15, EXHIBIT_R]);
     put(B.terrace, P(e.x, y0 - 2.05, e.d), GOLD, [EXHIBIT_R + 0.3, 2.1, EXHIBIT_R + 0.3]);
@@ -1401,221 +2557,53 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     const g = new THREE.Group();
     g.position.set(e.x, top, -e.d);
     g.rotation.y = e.yaw;
-    const ph = i * 1.7;
-    const accent = toon(e.color, 0.45);
-    let plateY = 7;
-
-    if (e.kind === 'pavilion') {
-      // A sunlit colonnade kiosk: four columns, a roof with a glowing accent band, a floating crystal.
-      for (const [lx, lz] of [[-3, -2.2], [3, -2.2], [-3, 2.2], [3, 2.2]]) {
-        put(B.box, W(lx, 0, lz), STONE, [1.1, 0.4, 1.1], yawed());
-        put(B.cyl10, W(lx, 0.4, lz), IVORY, [0.36, 4.2, 0.36]);
-        block(lx, lz, 0.55, 5);
-      }
-      put(B.box, W(0, 4.6, 0), STONE, [7.6, 0.55, 5.8], yawed());
-      put(B2.litBox, W(0, 5.15, 0), e.color, [7.8, 0.22, 6], yawed());
-      put(B2.pyr, W(0, 5.26, 0), GOLD, [5.2, 1.9, 4], yawed([0, Math.PI / 4, 0]));
-      put(B.box, W(0, 0, 0), STONE, [1.6, 1.1, 1.6], yawed());
-      put(B.box, W(0, 1.1, 0), GOLD, [1.8, 0.18, 1.8], yawed());
-      block(0, 0, 1.1, 1.3);
-      const gem = shadowed(new THREE.Mesh(ex.gem, accent), true, false);
-      gem.scale.set(0.75, 1.15, 0.75);
-      g.add(gem);
-      toAnimate((t) => {
-        gem.position.y = 2.6 + Math.sin(t * 1.4 + ph) * 0.25;
-        gem.rotation.y = t * 0.9 + ph;
-      });
-      plateY = 8.4;
-    } else if (e.kind === 'totem') {
-      // A floating plaque over a stepped pedestal, a warm halo ring behind it.
-      put(B.box, W(0, 0, 0), STONE, [2.6, 0.8, 1.6], yawed());
-      put(B.box, W(0, 0.8, 0), GOLD, [2, 0.3, 1.2], yawed());
-      block(0, 0, 1.4, 1.1);
-      const plaque = shadowed(new THREE.Mesh(ex.plaque, accent));
-      plaque.scale.set(2.4, 3.2, 0.3);
-      const face = new THREE.Mesh(ex.plaque, toon(IVORY, 0.25));
-      face.scale.set(0.8, 0.72, 0.3);
-      face.position.z = 0.42;
-      plaque.add(face);
-      const ring = new THREE.Mesh(ex.torus, glowShared(GOLD, 0.75));
-      ring.scale.setScalar(2.7);
-      ring.position.set(0, 3.5, -0.5);
-      g.add(plaque, ring);
-      toAnimate((t) => {
-        plaque.position.y = 3.5 + Math.sin(t * 1.2 + ph) * 0.22;
-        ring.rotation.z = t * 0.4;
-      });
-      plateY = 6.6;
-    } else if (e.kind === 'monolith') {
-      // A dark obelisk with a glowing seam and a gold capstone.
-      put(B.box, W(0, 0, 0), STONE, [2.8, 0.5, 2.8], yawed());
-      put(B.box, W(0, 0.5, 0), '#2a2550', [1.5, 7.2, 1.5], yawed());
-      put(B2.litBox, W(0, 0.9, 0.77), e.color, [0.24, 6.2, 0.06], yawed());
-      put(B2.pyr, W(0, 7.7, 0), GOLD, [1.1, 1.4, 1.1], yawed([0, Math.PI / 4, 0]));
-      block(0, 0, 1.3, 9);
-      const glow = haloSprite(e.color, 5, 0.45);
-      glow.position.set(W(0, 8.4, 0).x, top + 8.4, W(0, 8.4, 0).z);
-      plateY = 11;
-    } else if (e.kind === 'beacon') {
-      // A plinth, a slow light beam, a spinning gem and three rings rising through it.
-      put(B.cyl10, W(0, -0.3, 0), STONE, [1.8, 1.5, 1.8]);
-      put(B.cyl10, W(0, 1.2, 0), GOLD, [2, 0.22, 2]);
-      block(0, 0, 1.9, 1.5);
-      const beamM = new THREE.Mesh(ex.beam, glowShared(e.color, 0.16));
-      beamM.scale.set(1, 26, 1);
-      beamM.position.y = 1.4;
-      const gem = shadowed(new THREE.Mesh(ex.gem, accent), true, false);
-      gem.scale.setScalar(1.1);
-      const rings = [0, 1, 2].map(() => {
-        const m = new THREE.Mesh(ex.torus, glowShared(e.color, 0.8));
-        m.rotation.x = Math.PI / 2;
-        g.add(m);
+    const fns: Array<(t: number, dt: number) => void> = [];
+    const kit: Kit = {
+      g,
+      ph: i * 1.7,
+      color: e.color,
+      side: e.side,
+      S: (b, l, color, sc, rot = [0, 0, 0]) => put(b, W(l[0], l[1], l[2]), color, sc, [rot[0], e.yaw + rot[1], rot[2]]),
+      M: (geo, mat, l = [0, 0, 0], sc = 1, rot = [0, 0, 0], parent = g, cast = true) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(l[0], l[1], l[2]);
+        if (typeof sc === 'number') m.scale.setScalar(sc);
+        else m.scale.set(sc[0], sc[1], sc[2]);
+        m.rotation.set(rot[0], rot[1], rot[2]);
+        if (cast) shadowed(m, true, true);
+        parent.add(m);
         return m;
-      });
-      g.add(beamM, gem);
-      toAnimate((t) => {
-        gem.position.y = 4.4 + Math.sin(t * 1.3 + ph) * 0.4;
-        gem.rotation.y = t * 1.2 + ph;
-        rings.forEach((m, k) => {
-          const q = (t * 0.25 + k / 3 + ph) % 1;
-          m.position.y = 1.6 + q * 7;
-          m.scale.setScalar(1.6 - q * 0.6);
-        });
-      });
-      plateY = 9;
-    } else if (e.kind === 'portal') {
-      // A gold ring standing on a plinth, its inner disc pulsing, a gem orbiting.
-      put(B.box, W(0, 0, 0), STONE, [5, 0.7, 1.6], yawed());
-      put(B.box, W(0, 0.7, 0), GOLD, [5.2, 0.2, 1.8], yawed());
-      block(-1.6, 0, 1, 7.5);
-      block(1.6, 0, 1, 7.5);
-      const ring = shadowed(new THREE.Mesh(ex.torus, toon(GOLD, 0.3)));
-      ring.scale.set(3.2, 3.2, 3.2);
-      ring.position.y = 4.2;
-      const discMat = glowMat(e.color, 0.35);
-      discMat.side = THREE.DoubleSide;
-      const disc = new THREE.Mesh(ex.disc, discMat);
-      disc.scale.setScalar(2.95);
-      disc.position.y = 4.2;
-      const orb = new THREE.Mesh(ex.gem, accent);
-      orb.scale.setScalar(0.4);
-      g.add(ring, disc, orb);
-      toAnimate((t) => {
-        discMat.opacity = 0.22 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.6 + ph));
-        orb.position.set(Math.cos(t * 0.9 + ph) * 3.9, 4.2 + Math.sin(t * 0.9 + ph) * 3.9, 0);
-        orb.rotation.y = t * 2;
-      });
-      plateY = 9.6;
-    } else if (e.kind === 'phone') {
-      // A giant tilted smartphone on a pedestal, its screen glowing.
-      put(B.cyl10, W(0, -0.3, 0), STONE, [1.7, 1.3, 1.7]);
-      put(B.cyl10, W(0, 1, 0), GOLD, [1.9, 0.22, 1.9]);
-      block(0, 0, 1.8, 1.3);
-      const phone = new THREE.Group();
-      const body = shadowed(new THREE.Mesh(ex.plaque, toon('#241e4a', 0.05)));
-      body.scale.set(2.7, 5.2, 0.38);
-      const screen = new THREE.Mesh(ex.plaque, phoneScreenMat);
-      screen.scale.set(2.35, 4.7, 0.02);
-      screen.position.z = 0.2;
-      phone.add(body, screen);
-      phone.rotation.set(-0.28, 0, 0.12);
-      g.add(phone);
-      toAnimate((t) => {
-        phone.position.y = 4.4 + Math.sin(t * 1.1 + ph) * 0.25;
-        phone.rotation.y = Math.sin(t * 0.5 + ph) * 0.35;
-      });
-      plateY = 8.6;
-    } else if (e.kind === 'hat') {
-      // A giant knitted pink beanie with a pom-pom, floating over a gold pedestal.
-      put(B.cyl10, W(0, -0.3, 0), GOLD, [1.8, 1.4, 1.8]);
-      put(B.cyl10, W(0, 1.1, 0), '#fff0c0', [1.95, 0.2, 1.95]);
-      block(0, 0, 1.9, 1.3);
-      const hat = new THREE.Group();
-      // A tall faceted crown (the toon facets read as knit ribs), a folded cuff and a pom-pom.
-      const dome = shadowed(new THREE.Mesh(ex.dome, toon(e.color, 0.12)));
-      dome.scale.set(2.2, 3, 2.2);
-      dome.position.y = 0.55;
-      const cuff = shadowed(new THREE.Mesh(ex.cuff, toon('#e98aa9', 0.1)));
-      cuff.scale.set(2.42, 1.1, 2.42);
-      const pom = shadowed(new THREE.Mesh(ex.ball, toon('#fff0f4', 0.15)));
-      pom.scale.setScalar(0.85);
-      pom.position.y = 3.7;
-      hat.add(dome, cuff, pom);
-      g.add(hat);
-      toAnimate((t) => {
-        hat.position.y = 2.6 + Math.sin(t * 1.3 + ph) * 0.35;
-        hat.rotation.y = t * 0.35;
-        hat.rotation.z = Math.sin(t * 0.9 + ph) * 0.08;
-      });
-      plateY = 8.2;
-    } else if (e.kind === 'dragon') {
-      // An emerald dragon's head on a podium, wearing a gold crown.
-      put(B.box, W(0, 0, 0), STONE, [3, 0.7, 2.6], yawed());
-      put(B.box, W(0, 0.7, 0), GOLD, [2.4, 0.5, 2], yawed());
-      block(0, 0, 1.7, 5);
-      const dragon = new THREE.Group();
-      const emerald = toon('#3fae6a', 0.15);
-      const head = shadowed(new THREE.Mesh(ex.head, emerald));
-      head.scale.set(1.5, 1.35, 1.7);
-      const snout = shadowed(new THREE.Mesh(ex.head, emerald));
-      snout.scale.set(0.95, 0.75, 1.2);
-      snout.position.set(0, -0.35, 1.5);
-      const goldM = toon(GOLD, 0.35);
-      for (const sx of [-1, 1]) {
-        const horn = shadowed(new THREE.Mesh(ex.horn, goldM));
-        horn.scale.set(0.28, 1.6, 0.28);
-        horn.position.set(sx * 0.75, 0.9, -0.5);
-        horn.rotation.set(-0.5, 0, sx * -0.35);
-        const eye = new THREE.Mesh(ex.ball, toon(IVORY, 0.6));
-        eye.scale.setScalar(0.24);
-        eye.position.set(sx * 0.62, 0.25, 1.15);
-        const pupil = new THREE.Mesh(ex.ball, toon(INDIGO));
-        pupil.scale.setScalar(0.12);
-        pupil.position.set(sx * 0.66, 0.25, 1.36);
-        dragon.add(horn, eye, pupil);
-      }
-      // The crown: a ring of gold points.
-      for (let k = 0; k < 7; k++) {
-        const a = (k / 7) * Math.PI * 2;
-        const pt = new THREE.Mesh(ex.horn, goldM);
-        pt.scale.set(0.2, 0.7, 0.2);
-        pt.position.set(Math.cos(a) * 0.7, 1.15, Math.sin(a) * 0.7 - 0.1);
-        dragon.add(pt);
-      }
-      dragon.add(head, snout);
-      dragon.position.y = 2.4;
-      g.add(dragon);
-      toAnimate((t) => {
-        dragon.rotation.y = Math.sin(t * 0.6 + ph) * 0.3;
-        dragon.rotation.x = Math.sin(t * 0.8 + ph) * 0.06;
-      });
-      plateY = 6.8;
-    } else {
-      // crater: a scorched pit with a glowing core, broken stubs and a tilted meteor shard.
-      const rim = shadowed(new THREE.Mesh(ex.brim, toon('#4a1a3a')));
-      rim.scale.set(3.6, 3.6, 2);
-      rim.rotation.x = Math.PI / 2;
-      rim.position.y = 0.15;
-      const coreMat = glowMat(CORAL, 0.6);
-      const core = new THREE.Mesh(ex.disc, coreMat);
-      core.rotation.x = -Math.PI / 2;
-      core.scale.setScalar(3.3);
-      core.position.y = 0.06;
-      const shard = shadowed(new THREE.Mesh(ex.gem, toon('#1c0818', 0.05)));
-      shard.scale.set(1, 2.3, 1);
-      shard.position.y = 2;
-      shard.rotation.set(0.25, 0.4, 0.5);
-      const halo = haloSprite(CORAL, 9, 0.55);
-      halo.position.set(e.x, top + 1.5, -e.d);
-      g.add(rim, core, shard);
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2 + 0.4;
-        put(B.cyl6, W(Math.cos(a) * 4.6, -0.2, Math.sin(a) * 4.6), k % 2 ? '#3a1832' : '#5a2a48', [0.45, 1 + (k % 3) * 0.9, 0.45], [(k % 2 ? 0.3 : -0.2), k, 0]);
-      }
-      block(0, 0, 1.5, 4.5);
-      toAnimate((t) => (coreMat.opacity = 0.42 + 0.22 * Math.sin(t * 2.1 + ph)));
-      plateY = 6.4;
-    }
+      },
+      G: (l = [0, 0, 0], parent = g) => {
+        const gg = new THREE.Group();
+        gg.position.set(l[0], l[1], l[2]);
+        parent.add(gg);
+        return gg;
+      },
+      halo: (color, size, opacity, l, parent = g) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+        sp.scale.setScalar(size);
+        sp.position.set(l[0], l[1], l[2]);
+        parent.add(sp);
+        return sp;
+      },
+      plate: (text, fg, bg, l, width, parent = g, rot = [0, 0, 0]) => {
+        const { mat, aspect } = textMat(text, fg, bg);
+        const m = new THREE.Mesh(ex.plane, mat);
+        m.position.set(l[0], l[1], l[2]);
+        m.rotation.set(rot[0], rot[1], rot[2]);
+        m.scale.set(width, width * aspect, 1);
+        parent.add(m);
+        return m;
+      },
+      block: (lx, lz, r, h, stand = false) => {
+        const w = W(lx, 0, lz);
+        solid(w.x, -w.z, r, top + h, stand);
+      },
+      anim: (fn) => fns.push(fn),
+    };
+    const plateY = buildExhibitSculpture(e.id, kit);
+    if (fns.length) sculptAnims.push({ x: e.x, d: e.d, fns });
     scene.add(g);
     addLabel(`ex-${e.id}`, e.label, new THREE.Vector3(e.x, top + plateY, -e.d), e.d, { x: e.x, dot: e.color });
 
@@ -1624,6 +2612,17 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     proxy.userData.id = e.id;
     proxy.updateMatrixWorld(true);
     proxies.push(proxy);
+  });
+  toAnimate((t, dt) => {
+    const camX = camera.position.x;
+    const camD = -camera.position.z;
+    for (const a of sculptAnims) {
+      if (Math.abs(a.d - camD) > SCULPT_ANIM_R || Math.hypot(a.x - camX, a.d - camD) > SCULPT_ANIM_R) continue;
+      for (const fn of a.fns) fn(t, dt);
+    }
+  });
+  void document.fonts?.load('800 50px Outfit').then(() => {
+    if (fontsAlive) textRedraws.forEach((f) => f());
   });
   if (ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;
   ringMesh.computeBoundingSphere();
@@ -2774,4 +3773,234 @@ function makePhoneScreenTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+// --- Museum sculpture art ----------------------------------------------------------------------------
+
+type TexMaker = (w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => THREE.CanvasTexture;
+
+/** A flat gear (faces ±z, centred): `teeth` square-ish teeth around a hub hole, radius 1. */
+function gearGeometry(teeth: number): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  const n = teeth * 4;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2;
+    const r = k % 4 < 2 ? 1 : 0.8;
+    if (k === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  s.closePath();
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, 0.26, 0, Math.PI * 2, true);
+  s.holes.push(hole);
+  return new THREE.ExtrudeGeometry(s, { depth: 0.25, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -0.125);
+}
+
+/** Three Kurzgesagt-style pop-art ape portraits for the gallery easels. */
+function makeApeArt(v: number, tex: TexMaker): THREE.CanvasTexture {
+  const looks = [
+    { bg: '#f07167', ring: '#f4b942', fur: '#7a4b2a', face: '#e0b48a', extra: 'crown' },
+    { bg: '#6ea8fe', ring: '#4fd1a5', fur: '#3b2f5a', face: '#c9a6e8', extra: 'shades' },
+    { bg: '#f4b942', ring: '#f07167', fur: '#5a3a2a', face: '#f7a8c4', extra: 'phones' },
+  ] as const;
+  const L = looks[v % looks.length];
+  return tex(256, 212, (c) => {
+    c.fillStyle = L.bg;
+    c.fillRect(0, 0, 256, 212);
+    c.fillStyle = L.ring;
+    for (let i = 0; i < 6; i++) {
+      c.beginPath();
+      c.moveTo(128, 106);
+      c.arc(128, 106, 190, (i / 6) * Math.PI * 2, (i / 6) * Math.PI * 2 + Math.PI / 6);
+      c.fill();
+    }
+    const disc = (x: number, y: number, r: number, col: string, sy = 1) => {
+      c.fillStyle = col;
+      c.beginPath();
+      c.ellipse(x, y, r, r * sy, 0, 0, Math.PI * 2);
+      c.fill();
+    };
+    disc(70, 112, 24, L.fur);
+    disc(186, 112, 24, L.fur);
+    disc(70, 112, 12, L.face);
+    disc(186, 112, 12, L.face);
+    disc(128, 112, 66, L.fur, 1.02);
+    disc(128, 126, 48, L.face, 0.86);
+    disc(128, 146, 28, L.face, 0.7);
+    if (L.extra === 'shades') {
+      c.fillStyle = '#15122a';
+      c.fillRect(84, 92, 88, 8);
+      c.beginPath();
+      c.roundRect(86, 92, 38, 24, 8);
+      c.roundRect(132, 92, 38, 24, 8);
+      c.fill();
+    } else {
+      disc(106, 104, 11, '#f4f1ea');
+      disc(150, 104, 11, '#f4f1ea');
+      disc(108, 106, 6, '#15122a');
+      disc(152, 106, 6, '#15122a');
+    }
+    disc(118, 146, 4, '#15122a');
+    disc(138, 146, 4, '#15122a');
+    c.strokeStyle = '#15122a';
+    c.lineWidth = 5;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(128, 156, 16, 0.2 * Math.PI, 0.8 * Math.PI);
+    c.stroke();
+    if (L.extra === 'crown') {
+      c.fillStyle = '#f4b942';
+      c.beginPath();
+      c.moveTo(94, 56);
+      for (let i = 0; i <= 4; i++) c.lineTo(94 + i * 17, i % 2 ? 40 : 18), c.lineTo(94 + i * 17 + 8.5, 56);
+      c.lineTo(162, 56);
+      c.closePath();
+      c.fill();
+    } else if (L.extra === 'phones') {
+      c.strokeStyle = '#15122a';
+      c.lineWidth = 9;
+      c.beginPath();
+      c.arc(128, 104, 74, Math.PI * 1.05, Math.PI * 1.95);
+      c.stroke();
+      disc(58, 112, 16, '#4fd1a5');
+      disc(198, 112, 16, '#4fd1a5');
+    }
+    c.strokeStyle = 'rgba(21, 18, 42, 0.85)';
+    c.lineWidth = 10;
+    c.strokeRect(5, 5, 246, 202);
+  });
+}
+
+/** A struggling bot's screen face: > < eyes on dark glass. */
+function makeBotFaceTexture(tex: TexMaker): THREE.CanvasTexture {
+  return tex(64, 64, (c) => {
+    c.fillStyle = '#1b1e30';
+    c.beginPath();
+    c.roundRect(4, 4, 56, 56, 12);
+    c.fill();
+    c.strokeStyle = '#6ff2e0';
+    c.lineWidth = 5;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(14, 20), c.lineTo(26, 28), c.lineTo(14, 36);
+    c.moveTo(50, 20), c.lineTo(38, 28), c.lineTo(50, 36);
+    c.moveTo(24, 47), c.lineTo(40, 47);
+    c.stroke();
+  });
+}
+
+/** The shopping bag's glowing payment doorway, with a gold check. */
+function makePortalTexture(tex: TexMaker): THREE.CanvasTexture {
+  return tex(128, 172, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 172);
+    g.addColorStop(0, '#5ad1e6');
+    g.addColorStop(1, '#15122a');
+    c.fillStyle = '#c8f4ff';
+    c.beginPath();
+    c.moveTo(6, 172), c.lineTo(6, 64), c.arc(64, 64, 58, Math.PI, 0), c.lineTo(122, 172);
+    c.fill();
+    c.fillStyle = g;
+    c.beginPath();
+    c.moveTo(16, 172), c.lineTo(16, 64), c.arc(64, 64, 48, Math.PI, 0), c.lineTo(112, 172);
+    c.fill();
+    c.strokeStyle = '#f4b942';
+    c.lineWidth = 12;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(40, 92), c.lineTo(58, 110), c.lineTo(90, 72);
+    c.stroke();
+  });
+}
+
+/** A cobalt payment card: gold chip, contactless arcs, a masked number. */
+function makeCardTexture(tex: TexMaker): THREE.CanvasTexture {
+  return tex(320, 204, (c) => {
+    const g = c.createLinearGradient(0, 0, 320, 204);
+    g.addColorStop(0, '#2f5bd3');
+    g.addColorStop(1, '#1d2f86');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 320, 204);
+    c.fillStyle = 'rgba(244, 241, 234, 0.12)';
+    c.beginPath();
+    c.arc(290, 20, 120, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#f4b942';
+    c.beginPath();
+    c.roundRect(30, 62, 52, 40, 8);
+    c.fill();
+    c.strokeStyle = '#b9781c';
+    c.lineWidth = 2;
+    c.strokeRect(42, 70, 28, 24);
+    c.strokeStyle = '#f4f1ea';
+    c.lineWidth = 5;
+    c.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.arc(104, 82, 10 + i * 9, -0.6, 0.6);
+      c.stroke();
+    }
+    c.fillStyle = '#f4f1ea';
+    c.font = '700 28px Outfit, system-ui, sans-serif';
+    c.fillText('••••  ••••  2026', 30, 150);
+    c.fillStyle = '#f4b942';
+    c.beginPath();
+    c.arc(258, 172, 18, 0, Math.PI * 2);
+    c.arc(282, 172, 18, 0, Math.PI * 2);
+    c.fill();
+  });
+}
+
+/** Jupiter's golden-teal cloud bands and a coral storm. */
+function makeJupiterTexture(tex: TexMaker): THREE.CanvasTexture {
+  return tex(256, 128, (c) => {
+    const bands = ['#f4d58a', '#e8b25c', '#7fd8cf', '#f4ecd8', '#d9934a', '#4fb8b0', '#f4d58a', '#e8b25c', '#f4ecd8', '#7fd8cf'];
+    bands.forEach((b, i) => {
+      c.fillStyle = b;
+      c.fillRect(0, (i / bands.length) * 128, 256, 128 / bands.length + 1);
+    });
+    c.fillStyle = '#f07167';
+    c.beginPath();
+    c.ellipse(170, 80, 20, 9, 0, 0, Math.PI * 2);
+    c.fill();
+  });
+}
+
+/** The Sphere's LED skin: amber pixel bands with dark gaps between the pixels. */
+function makeVegasTexture(tex: TexMaker): THREE.CanvasTexture {
+  return tex(128, 64, (c) => {
+    c.fillStyle = '#7a3a12';
+    c.fillRect(0, 0, 128, 64);
+    const cols = ['#ffb347', '#ffd27a', '#ff8a3d', '#ffc062', '#f07167'];
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 64; x++) {
+        const band = Math.floor((y + Math.sin(x * 0.2) * 3 + 32) / 4) % cols.length;
+        c.fillStyle = cols[band];
+        c.globalAlpha = 0.8 + 0.2 * (((x * 7 + y * 13) % 5) / 4);
+        c.fillRect(x * 2, y * 2, 2, 2);
+        c.globalAlpha = 1;
+        c.fillStyle = 'rgba(90, 40, 10, 0.35)';
+        c.fillRect(x * 2 + 1.5, y * 2, 0.5, 2);
+      }
+    }
+  });
+}
+
+/** An amber stock ticker that tiles horizontally. */
+function makeTickerTexture(tex: TexMaker): THREE.CanvasTexture {
+  return tex(1024, 86, (c) => {
+    c.fillStyle = '#15122a';
+    c.fillRect(0, 0, 1024, 86);
+    c.font = '700 44px Outfit, system-ui, sans-serif';
+    c.textBaseline = 'middle';
+    const items = ['SOL ▲ 4.2%', 'BUIDL ▲', 'SOL ETF ▲', 'TVL ▲ 8.1%', 'STAKED ▲'];
+    let x = 24;
+    for (const it of items) {
+      c.fillStyle = '#ffb347';
+      c.fillText(it, x, 45);
+      x += c.measureText(it).width + 34;
+      c.fillStyle = '#4fd1a5';
+      c.fillText('•', x - 24, 45);
+    }
+  });
 }

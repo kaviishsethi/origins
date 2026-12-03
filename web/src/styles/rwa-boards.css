@@ -1,41 +1,47 @@
-/* RWAs vs. Wall Street: the world view's HUD (FirstCitiesWorld.tsx). The five boards themselves read in
-   the shared Observatory Sheet and chart kit (lab.css, "Biome-1B"), so nothing here styles a board. */
+/* RWAs vs. Wall Street: the styles only its chapters use (FirstCitiesWorld.tsx, RwaBiome.tsx). Everything
+   shared by both observatories (stage, rail, chapter cards, chart kit) lives in lab.css. */
 
-/* --- World view: the dock and one quiet Data pill ----------------------------------------- */
-
-.lab-world-hud.rwa-hud {
-  flex-direction: row;
-  justify-content: center;
-  align-items: flex-end;
+/* Chapter 2 (RWA): ▶ Play 168h beside the hourly chart. */
+.chapter-play-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0 10px;
 }
-.rwa-data-pill {
+.chapter-play {
   appearance: none;
-  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 44px;
   padding: 0 18px;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(21, 18, 42, 0.86);
-  color: var(--paper);
-  font: 700 14px/1 var(--font);
+  background: var(--ivory);
+  color: var(--ink);
+  font: 800 14px/1 var(--font);
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.rwa-data-pill:hover {
-  border-color: #f4f1ea;
-  background: rgba(21, 18, 42, 0.96);
+.chapter-play:hover {
+  background: #fff;
 }
-/* Desktop: the dock stays centred; the one quiet Data button sits at the bottom-right corner. */
-.lab-world-city:not(.is-split) .rwa-data-pill {
-  position: absolute;
-  right: 0;
-  bottom: 0;
+.chapter-play[aria-pressed='true'] {
+  background: #ffd27a;
 }
-.rwa-data-pill:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 3px;
+.chapter-play-now {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
-.lab-world-city.is-split .lab-world-hud.rwa-hud {
-  justify-content: space-between;
-  align-items: center;
+
+/* Chapter 3 (RWA): tracked tokens carry a quiet tag; their rows light a citizen on the plaza. */
+.obs-tracked {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(79, 209, 165, 0.16);
+  color: #8fe6c6;
+  font: 600 11px/1.3 var(--font);
+  font-style: normal;
 }
