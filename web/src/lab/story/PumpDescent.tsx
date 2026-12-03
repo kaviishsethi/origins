@@ -281,7 +281,14 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
   const meterDay = useRef<HTMLSpanElement>(null);
   const meterAlive = useRef<HTMLSpanElement>(null);
   const meterMark = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ W: typeof window === 'undefined' ? 1280 : window.innerWidth, S: typeof window === 'undefined' ? 800 : window.innerHeight });
+  // W and S (one screen height, the world's unit) set the layout; VH is the visible height right now.
+  // Phones change height as their toolbars slide, so S stays put until the width changes or the
+  // height jumps by more than a quarter (a rotation): otherwise the world would rescale mid-read.
+  const [size, setSize] = useState(() => {
+    const W = typeof window === 'undefined' ? 1280 : window.innerWidth;
+    const VH = typeof window === 'undefined' ? 800 : window.innerHeight;
+    return { W, S: VH, VH };
+  });
   const [open, setOpen] = useState(false);
   const noteEls = useRef<Array<HTMLDivElement | null>>([]);
   const fees = useMemo(() => feeSeries(lab.data), [lab.data]);
@@ -289,7 +296,12 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
   const swap = lab.data?.dexes.find((d) => d.dexId === 'pumpswap');
 
   useEffect(() => {
-    const onResize = () => setSize({ W: window.innerWidth, S: window.innerHeight });
+    const onResize = () => {
+      const W = window.innerWidth;
+      const VH = (section.current?.closest('.bs') as HTMLElement | null)?.clientHeight || window.innerHeight;
+      setSize((p) => (W !== p.W || Math.abs(VH - p.S) > p.S * 0.25 ? { W, S: VH, VH } : VH === p.VH ? p : { ...p, VH }));
+    };
+    onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -302,7 +314,7 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
       l.mound = heap(n, size.W / 2, FLOOR_Y * size.S, l.r, size.W * 0.62, 11).map((m) => ({ ...m, sx: size.W * (0.12 + rnd() * 0.76) }));
     }
     return l;
-  }, [size, fees]);
+  }, [size.W, size.S, fees]);
 
   // The render loop: reads the scroll position, draws the world, writes the depth meter.
   useEffect(() => {
@@ -313,8 +325,9 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
     const g = cv.getContext('2d')!;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const { W, S } = L;
+    const VH = size.VH;
     cv.width = Math.round(W * dpr);
-    cv.height = Math.round(S * dpr);
+    cv.height = Math.round(VH * dpr);
     const spr = sprites(L.r);
     const sprS = spr[GOLD].width / 2;
     let raf = 0;
@@ -385,12 +398,12 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
           g.beginPath();
           const edge = side === 'left' ? 0 : W;
           g.moveTo(edge, -10);
-          for (let sy = -10; sy <= S + 10; sy += step) {
+          for (let sy = -10; sy <= VH + 10; sy += step) {
             const wy = camY * par + sy;
             const x = wallX(wy, side, L, par === 1) + (side === 'left' ? inset : -inset) * (par < 1 ? 1 : 0);
             g.lineTo(x, sy);
           }
-          g.lineTo(edge, S + 10);
+          g.lineTo(edge, VH + 10);
           g.closePath();
           g.fill();
           if (par === 1) {
@@ -398,7 +411,7 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
             g.strokeStyle = 'rgba(190, 160, 255, 0.22)';
             g.lineWidth = 1.5;
             g.beginPath();
-            for (let sy = -10; sy <= S + 10; sy += step) {
+            for (let sy = -10; sy <= VH + 10; sy += step) {
               const x = wallX(camY + sy, side, L);
               if (sy === -10) g.moveTo(x, sy);
               else g.lineTo(x, sy);
@@ -457,7 +470,7 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
             fade = 1 - clamp01((k - 0.8) / 0.2);
           }
         }
-        if (y < -20 || y > S + 20 || fade <= 0) continue;
+        if (y < -20 || y > VH + 20 || fade <= 0) continue;
         if (d.hero) {
           const look = Math.sin(t * 0.6 + d.phase);
           heroes.push(() => drawHero(g, x, y, W < 720 ? 9 : 13, color, !dead, look));
@@ -490,7 +503,7 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
           const landY = m.y - camY;
           const y = -12 + (landY + 12) * k * k;
           const x = m.sx + (m.x - m.sx) * k;
-          if (y < -20 || y > S + 20) continue;
+          if (y < -20 || y > VH + 20) continue;
           if (k < 1) g.drawImage(spr[GOLD], x - sprS, y - sprS);
           else {
             // Landed grains are solid, so the mound reads as grains, not a glow.
@@ -505,7 +518,7 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
       // The floor of the shaft: a soft dune of sediment under the mound.
       {
         const fy = FLOOR_Y * S - camY;
-        if (fy < S + 40) {
+        if (fy < VH + 40) {
           const dune = (x: number) => fy + 4 + Math.sin(x / 90) * 6 + Math.sin(x / 31) * 2;
           const fill = g.createLinearGradient(0, fy, 0, fy + S * 0.5);
           fill.addColorStop(0, '#1a0c38');
@@ -514,8 +527,8 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
           g.beginPath();
           g.moveTo(0, dune(0));
           for (let x = 20; x <= W; x += 20) g.lineTo(x, dune(x));
-          g.lineTo(W, S + 50);
-          g.lineTo(0, S + 50);
+          g.lineTo(W, VH + 50);
+          g.lineTo(0, VH + 50);
           g.closePath();
           g.fill();
           g.strokeStyle = 'rgba(190, 160, 255, 0.22)';
@@ -557,7 +570,7 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
       cancelAnimationFrame(raf);
       io.disconnect();
     };
-  }, [L, fees, reducedMotion]);
+  }, [L, size.VH, fees, reducedMotion]);
 
   const S = size.S;
   const b = PUMP_LIFESPAN.buckets;
@@ -723,8 +736,8 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
   return (
     <>
       <section ref={section} className="pd" style={{ height: WORLD_H * S }} aria-label="The Pump.fun descent: every token from launch to day 90 and beyond">
-        <div className="pd-stage">
-          <canvas ref={canvas} className="pd-canvas" style={{ width: size.W, height: S }} aria-hidden />
+        {/* The gauge and the numbers button ride above the notes; the stage below holds the canvas. */}
+        <div className="pd-hud" style={{ height: size.VH, marginBottom: -size.VH }}>
           <div className="pd-meter" aria-hidden>
             <div className="pd-meter-rail">
               <div ref={meterMark} className="pd-meter-mark" />
@@ -737,6 +750,9 @@ export function PumpDescent({ onWallet, onOtherStory }: { onWallet: () => void; 
           <button type="button" className="bs-numbers-btn pd-numbers" aria-haspopup="dialog" onClick={() => setOpen(true)}>
             See the numbers
           </button>
+        </div>
+        <div className="pd-stage" style={{ height: size.VH }}>
+          <canvas ref={canvas} className="pd-canvas" style={{ width: size.W, height: size.VH }} aria-hidden />
         </div>
         {/* Chapter anchors for the top bar, spanning each stretch of the descent. */}
         {[

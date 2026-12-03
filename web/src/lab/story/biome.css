@@ -824,9 +824,26 @@
 .pd-stage {
   position: sticky;
   top: 0;
-  height: 100vh;
   overflow: hidden;
   z-index: 0;
+}
+.pd-hud {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.pd-hud > * {
+  pointer-events: auto;
+}
+/* Notes dissolve into the dark before they slide under the header and the gauge. */
+.pd-hud::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 132px;
+  background: linear-gradient(180deg, var(--bs-space-0) 58%, rgba(18, 10, 38, 0));
+  pointer-events: none;
 }
 .pd-canvas {
   display: block;
@@ -1014,6 +1031,17 @@ a.pd-src:hover {
   }
   .pd-meter {
     top: 70px;
+  }
+  /* One column on a phone, so every note crosses the swarm: give each a dark glass card. */
+  .pd-note--left,
+  .pd-note--right {
+    padding: 14px 16px;
+    border: 1px solid var(--bs-line);
+    border-radius: 16px;
+    background: rgba(18, 10, 38, 0.8);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    text-shadow: none;
   }
   .pd-ledge-label--left {
     left: 24px;
