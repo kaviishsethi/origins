@@ -374,6 +374,7 @@ textarea {
 .origins-incubating-egg {
   width: 140px;
   height: 140px;
+  overflow: visible;
   animation: origins-pulse 2.4s ease-in-out infinite;
 }
 .origins-incubating-text {

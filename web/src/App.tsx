@@ -212,14 +212,14 @@ function DiveCloud({ side }: { side: 'a' | 'b' }) {
 function Incubating() {
   return (
     <div className="origins-incubating" role="status" aria-live="polite">
-      <svg className="origins-incubating-egg" viewBox="-80 -90 160 170" aria-hidden>
+      <svg className="origins-incubating-egg" viewBox="-85 -136.8 170 170" aria-hidden>
         <defs>
           <radialGradient id="inc-glow">
             <stop offset="0" stopColor="#f4b942" stopOpacity=".7" />
             <stop offset="1" stopColor="#f07167" stopOpacity="0" />
           </radialGradient>
         </defs>
-        <circle r="70" fill="url(#inc-glow)" />
+        <circle cy="-51.8" r="70" fill="url(#inc-glow)" />
         <ArtSprite name="egg" scale={1.4} />
       </svg>
       <p className="origins-incubating-text">Incubating Solana's world…</p>
