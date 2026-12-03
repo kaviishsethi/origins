@@ -824,7 +824,6 @@
 }
 .fp-proof-author span,
 .fp-proof-footer,
-.fp-proof-engagement,
 .fp-price-proof-meta,
 .fp-price-proof-values span {
   color: #c9c1db;
@@ -845,21 +844,6 @@
   font: 400 14.5px/1.55 var(--font);
   white-space: pre-line;
 }
-.fp-proof-reply {
-  padding: 0 10px 8px;
-  border: 1px solid rgba(244, 241, 234, 0.14);
-  border-radius: 8px;
-  background: #1c1833;
-  font: 400 13px/1.4 var(--font);
-}
-.fp-proof-reply blockquote {
-  margin: 0;
-  white-space: pre-line;
-}
-.fp-proof-engagement {
-  margin: 0 0 4px;
-  font: 500 12px/1.35 var(--font);
-}
 .fp-proof-footer,
 .fp-price-proof-meta {
   display: flex;
@@ -873,7 +857,8 @@
   border-top: 1px solid rgba(244, 241, 234, 0.14);
   margin-top: 8px;
 }
-.fp-proof a {
+.fp-proof a,
+.fp-proof-sources a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -886,7 +871,8 @@
   margin-left: auto;
 }
 .fp-proof a:focus-visible,
-.fp-proof summary:focus-visible {
+.fp-proof-sources a:focus-visible,
+.fp-proof-sources summary:focus-visible {
   outline: 2px solid var(--ivory);
   outline-offset: 2px;
 }
@@ -903,6 +889,173 @@
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.fp-tweet-proof {
+  margin-top: 14px;
+  min-width: 0;
+}
+.fp-tweet {
+  --tweet-muted: #8b98a5;
+  --tweet-link: #4db5ff;
+  --tweet-border: #38444d;
+  padding: 14px 14px 0;
+  border: 1px solid var(--tweet-border);
+  border-radius: 16px;
+  background: #15202b;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  color: #f7f9f9;
+  font: 400 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.fp-tweet-header,
+.fp-tweet-quote-header,
+.fp-tweet-actions,
+.fp-tweet-name {
+  display: flex;
+  align-items: center;
+}
+.fp-tweet-header {
+  gap: 9px;
+}
+.fp-tweet-author {
+  min-width: 0;
+}
+.fp-tweet-name {
+  gap: 3px;
+}
+.fp-tweet-handle {
+  color: var(--tweet-muted);
+  font-size: 14px;
+}
+.fp-tweet-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #305a79;
+  color: #f7f9f9;
+  font-size: 15px;
+  font-weight: 700;
+}
+.fp-tweet-avatar img {
+  display: block;
+  object-fit: cover;
+}
+.fp-tweet-verified {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #1d9bf0;
+}
+.fp-tweet-verified.is-organization {
+  color: #e2b719;
+}
+.fp-tweet-verified.is-government {
+  color: #aab8c2;
+}
+.fp-tweet a {
+  text-decoration: none;
+}
+.fp-tweet a:focus-visible {
+  outline: 2px solid var(--tweet-link);
+  outline-offset: 2px;
+}
+.fp-tweet-logo {
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -11px -10px 0 auto;
+  color: inherit;
+}
+.fp-tweet-replying {
+  margin: 10px 0 0;
+  color: var(--tweet-muted);
+  font-size: 14px;
+}
+.fp-tweet-accent {
+  color: var(--tweet-link);
+}
+.fp-tweet-body {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 15.5px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+}
+.fp-tweet-quote {
+  display: block;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--tweet-border);
+  border-radius: 14px;
+  background: #192734;
+  color: inherit;
+}
+.fp-tweet-quote:hover {
+  border-color: #6f8394;
+}
+.fp-tweet-quote-header {
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  font-size: 13px;
+}
+.fp-tweet-quote-header .fp-tweet-avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+.fp-tweet-quote-header .fp-tweet-verified {
+  width: 14px;
+  height: 14px;
+}
+.fp-tweet-quote-header .fp-tweet-handle {
+  font-size: 12px;
+}
+.fp-tweet-quote .fp-tweet-body {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.fp-tweet-time {
+  display: block;
+  margin: 12px 0 8px;
+  color: var(--tweet-muted);
+  font-size: 13.5px;
+}
+.fp-tweet-actions {
+  flex-wrap: wrap;
+  gap: 0 clamp(8px, 2.8vw, 20px);
+  border-top: 1px solid #2f3b44;
+  color: #9aa8b6;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.fp-tweet-actions > span,
+.fp-tweet-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fp-tweet-open {
+  min-height: 44px;
+  margin-left: auto;
+  color: var(--tweet-link);
+  font-weight: 600;
+}
+.fp-tweet-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fp-tweet-proof > .fp-proof-sources {
+  margin-top: 4px;
+  border-top: 0;
+  color: #c9c1db;
 }
 .fp-price-proof {
   background: #1d1934;

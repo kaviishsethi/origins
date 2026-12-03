@@ -10,19 +10,35 @@ export type MuseumCategory = 'catalyst' | 'builder' | 'lore' | 'milestone';
 
 export type SculptureKind = 'pavilion' | 'totem' | 'monolith' | 'beacon' | 'portal' | 'phone' | 'hat' | 'dragon' | 'crater';
 
-export interface ExhibitProof {
-  kind: 'tweet' | 'onchain' | 'announcement' | 'document';
+/** Post and author snapshots from FxTwitter, captured December 2, 2026. */
+export interface MuseumTweet {
   author: string;
-  handleOrDomain: string;
-  timestamp: string;
+  handle: string;
+  verification: 'individual' | 'organization' | 'government' | null;
+  createdAt: string;
   quote: string;
-  followUpQuote?: { handle: string; date: string; text: string; sourceUrl: string };
-  engagement?: { likes: number; reposts: number };
-  proofTag: string;
   sourceUrl: string;
-  sourceLabel: string;
+  replyingTo?: string;
+  engagement: { replies: number; reposts: number; likes: number };
+}
+
+interface ProofSources {
   relatedSources?: { label: string; url: string }[];
 }
+
+export type ExhibitProof = ProofSources & (
+  | (MuseumTweet & { kind: 'tweet'; followUpQuote?: MuseumTweet })
+  | {
+      kind: 'onchain' | 'announcement' | 'document';
+      author: string;
+      handleOrDomain: string;
+      timestamp: string;
+      quote: string;
+      proofTag: string;
+      sourceUrl: string;
+      sourceLabel: string;
+    }
+);
 
 export interface MuseumExhibit {
   id: string;
@@ -137,18 +153,23 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2021-01-09',
     proof: {
       kind: 'tweet',
-      author: 'Sam Bankman-Fried',
-      handleOrDomain: '@SBF_FTX',
-      timestamp: 'Jan 9, 2021 · 17:51:53 UTC',
+      author: "SBF",
+      handle: "SBF_FTX",
+      verification: "individual",
+      createdAt: '2021-01-09T17:51:53Z',
       quote: "@coinmamba I'll buy as much SOL has you have, right now, at $3.\n\nSell me all you want.\n\nThen go fuck off.",
-      proofTag: 'Live on X',
       sourceUrl: 'https://x.com/SBF_FTX/status/1347964322459262977',
-      sourceLabel: 'View original post on X',
+      replyingTo: "coinmamba",
+      engagement: { replies: 769, reposts: 2327, likes: 13588 },
       followUpQuote: {
-        handle: '@coinmamba',
-        date: 'Nov 11, 2022',
-        text: "@SBF_FTX I'll buy everything you have, right now, at $3.\n\nSell me all you want.\n\nThen go fuck off.",
+        author: "CoinMamba",
+        handle: "coinmamba",
+        verification: "individual",
+        createdAt: '2022-11-11T16:44:24Z',
+        quote: "@SBF_FTX I'll buy everything you have, right now, at $3.\n\nSell me all you want.\n\nThen go fuck off.",
         sourceUrl: 'https://x.com/coinmamba/status/1591109600820211712',
+        replyingTo: "SBF_FTX",
+        engagement: { replies: 956, reposts: 1797, likes: 11853 },
       },
       relatedSources: [
         { label: 'Read the archived coverage', url: 'https://decrypt.co/115237/solana-bear-sbf-dunked-on-last-laugh' },
@@ -230,13 +251,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2021-09-14',
     proof: {
       kind: 'tweet',
-      author: 'Solana Status',
-      handleOrDomain: '@SolanaStatus',
-      timestamp: 'Sep 14, 2021 · 19:11:51 UTC',
-      quote: '1/ Solana Mainnet Beta encountered a large increase in transaction load which peaked at 400,000 TPS. These transactions flooded the transaction processing queue, and lack of prioritization of network-critical messaging caused the network to start forking.',
-      proofTag: 'Live on X',
+      author: "Solana Status",
+      handle: "SolanaStatus",
+      verification: "organization",
+      createdAt: '2021-09-14T19:11:51Z',
+      quote: "1/ Solana Mainnet Beta encountered a large increase in transaction load which peaked at 400,000 TPS. These transactions flooded the transaction processing queue, and lack of prioritization of network-critical messaging caused the network to start forking.",
       sourceUrl: 'https://x.com/SolanaStatus/status/1437856638279487493',
-      sourceLabel: 'View the incident report on X',
+      engagement: { replies: 812, reposts: 1003, likes: 3945 },
     },
     category: 'lore',
     title: 'The 17-Hour Outage',
@@ -382,13 +403,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2022-12-25',
     proof: {
       kind: 'tweet',
-      author: 'DeGods',
-      handleOrDomain: '@DeGodsNFT',
-      timestamp: 'Dec 25, 2022 · 23:30:29 UTC',
-      quote: 'DeGods will officially bridge to Ethereum in Q1 of 2023.\n\nThe bridge is not the destination. \n\nIt is on the path to get there.',
-      proofTag: 'Live on X',
+      author: "DeGods",
+      handle: "degods",
+      verification: "organization",
+      createdAt: '2022-12-25T23:30:29Z',
+      quote: "DeGods will officially bridge to Ethereum in Q1 of 2023.\n\nThe bridge is not the destination. \n\nIt is on the path to get there.",
       sourceUrl: 'https://x.com/degods/status/1607156858019794944',
-      sourceLabel: 'View original post on X',
+      engagement: { replies: 467, reposts: 815, likes: 3545 },
     },
     category: 'lore',
     title: 'DeGods & y00ts Bridge Out at $8',
@@ -440,14 +461,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2022-12-29',
     proof: {
       kind: 'tweet',
-      author: 'Vitalik Buterin',
-      handleOrDomain: '@VitalikButerin',
-      timestamp: 'Dec 29, 2022 · 22:32:08 UTC',
-      quote: 'Some smart people tell me there is an earnest smart developer community in Solana, and now that the awful opportunistic money people have been washed out, the chain has a bright future.\n\nHard for me to tell from outside, but I hope the community gets its fair chance to thrive🦾🦾',
-      proofTag: 'Live on X',
+      author: "vitalik.eth",
+      handle: "VitalikButerin",
+      verification: "individual",
+      createdAt: '2022-12-29T22:32:08Z',
+      quote: "Some smart people tell me there is an earnest smart developer community in Solana, and now that the awful opportunistic money people have been washed out, the chain has a bright future.\n\nHard for me to tell from outside, but I hope the community gets its fair chance to thrive🦾🦾",
       sourceUrl: 'https://x.com/VitalikButerin/status/1608591727316684804',
-      sourceLabel: 'View original post on X',
-      engagement: { likes: 34937, reposts: 7851 },
+      engagement: { replies: 2936, reposts: 7851, likes: 34937 },
     },
     category: 'lore',
     title: 'Vitalik’s Tweet at $8 SOL',
@@ -500,13 +520,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2023-04-21',
     proof: {
       kind: 'tweet',
-      author: 'Mad Lads',
-      handleOrDomain: '@MadLads',
-      timestamp: 'Apr 21, 2023 · 23:28:43 UTC',
-      quote: 'HONEYPOT BITCH',
-      proofTag: 'Live on X',
+      author: "Mad Lads",
+      handle: "MadLads",
+      verification: "organization",
+      createdAt: '2023-04-21T23:28:43Z',
+      quote: "HONEYPOT BITCH\nhttps://solscan.io/account/6Sj47sKP8wpCJ5XfBzFmzKvDk7VdvaXoLDa1KthxD57X",
       sourceUrl: 'https://x.com/MadLads/status/1649555795573440512',
-      sourceLabel: 'View the honeypot post on X',
+      engagement: { replies: 479, reposts: 265, likes: 1279 },
     },
     category: 'builder',
     title: 'Mad Lads’ Bot Honeypot & Backpack',
@@ -528,13 +548,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2023-09-05',
     proof: {
       kind: 'tweet',
-      author: 'Cuy Sheffield · Visa',
-      handleOrDomain: '@cuysheffield',
-      timestamp: 'Sep 5, 2023 · 12:05:57 UTC',
-      quote: '1/ We are excited to announce that Visa has expanded our stablecoin settlement capabilities to merchant acquirers launching pilots with @Worldpay_Global and @Nuvei utilizing the Solana blockchain',
-      proofTag: 'Live on X',
+      author: "Cuy Sheffield",
+      handle: "cuysheffield",
+      verification: "individual",
+      createdAt: '2023-09-05T12:05:57Z',
+      quote: "1/ We are excited to announce that Visa has expanded our stablecoin settlement capabilities to merchant acquirers launching pilots with @Worldpay_Global and @Nuvei utilizing the Solana blockchain\n\nhttps://www.businesswire.com/news/home/20230905549860/en/Visa-Expands-Stablecoin-Settlement-Capabilities-to-Merchant-Acquirers",
       sourceUrl: 'https://x.com/cuysheffield/status/1699031109080945049',
-      sourceLabel: 'View Visa’s pilot announcement on X',
+      engagement: { replies: 295, reposts: 1059, likes: 4820 },
       relatedSources: [
         { label: 'View the Shopify integration', url: 'https://apps.shopify.com/solana-pay' },
         { label: 'Read Visa’s U.S. bank settlement release', url: 'https://corporate.visa.com/en/sites/visa-perspectives/newsroom/visa-launches-stablecoin-settlement-in-the-united-states.html' },
@@ -588,13 +608,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2023-12-07',
     proof: {
       kind: 'tweet',
-      author: 'Jito',
-      handleOrDomain: '@jito',
-      timestamp: 'Dec 7, 2023 · 16:08:44 UTC',
-      quote: 'WE ARE LIVE! 📢',
-      proofTag: 'Live on X',
+      author: "Jito",
+      handle: "jito",
+      verification: "organization",
+      createdAt: '2023-12-07T16:08:44Z',
+      quote: "WE ARE LIVE! 📢\n\nhttps://www.jito.network/airdrop/",
       sourceUrl: 'https://x.com/jito/status/1732794280618668363',
-      sourceLabel: 'View Jito’s airdrop announcement',
+      engagement: { replies: 138, reposts: 209, likes: 1405 },
       relatedSources: [
         { label: 'Read the JTO distributor source', url: 'https://github.com/jito-foundation/distributor' },
       ],
@@ -647,13 +667,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2024-03-10',
     proof: {
       kind: 'tweet',
-      author: 'Ansem',
-      handleOrDomain: '@blknoiz06',
-      timestamp: 'Mar 10, 2024 · 04:18:41 UTC',
-      quote: "iight bros, it's time, we're putting dogwifhat on the vegas sphere 🫨",
-      proofTag: 'Live on X',
+      author: "Ansem 🐂🀄️",
+      handle: "blknoiz06",
+      verification: "individual",
+      createdAt: '2024-03-10T04:18:41Z',
+      quote: "iight bros, it's time, we're putting dogwifhat on the vegas sphere 🫨 https://wif-sphere.vercel.app",
       sourceUrl: 'https://x.com/blknoiz06/status/1766680047547494658',
-      sourceLabel: 'View the fundraising post on X',
+      engagement: { replies: 675, reposts: 799, likes: 4542 },
       relatedSources: [
         { label: 'Open the original fundraiser', url: 'https://wif-sphere.vercel.app/' },
       ],
@@ -769,13 +789,13 @@ export const MUSEUM_EXHIBITS: readonly MuseumExhibit[] = [
     exactDateIso: '2026-11-16',
     proof: {
       kind: 'tweet',
-      author: 'Anza',
-      handleOrDomain: '@anza_xyz',
-      timestamp: 'Nov 16, 2026 · 10:37:49 UTC',
-      quote: 'Solana 1.0 is the protocol version, shared across clients. \n\nAgave keeps its own versioning as is.',
-      proofTag: 'Live on X',
+      author: "Anza",
+      handle: "anza_xyz",
+      verification: "organization",
+      createdAt: '2026-11-16T10:37:49Z',
+      quote: "Solana 1.0 is the protocol version, shared across clients. \n\nAgave keeps its own versioning as is.",
       sourceUrl: 'https://x.com/anza_xyz/status/2122277956794114313',
-      sourceLabel: 'View the Solana 1.0 announcement on X',
+      engagement: { replies: 2, reposts: 9, likes: 52 },
       relatedSources: [
         { label: 'Read Solana’s Alpenglow specification', url: 'https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0326-alpenglow.md' },
         { label: 'Read DTCC’s tokenization release', url: 'https://www.dtcc.com/press-releases/2026/dtcc-tokenization-service-to-connect-with-solana' },

@@ -313,6 +313,10 @@ textarea {
   backdrop-filter: blur(8px);
   pointer-events: none;
 }
+.origins-corner.origins-film-corner {
+  top: 68px;
+  right: 24px;
+}
 .origins-corner-rule {
   display: flex;
   align-items: center;
@@ -750,6 +754,16 @@ textarea {
   pointer-events: none;
   z-index: 4;
 }
+.origins-mobile-top.origins-film-mobile-top {
+  top: 68px;
+  padding: 0 24px;
+}
+@media (max-width: 760px) {
+  .origins-mobile-top.origins-film-mobile-top {
+    top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+    padding-inline: 16px;
+  }
+}
 .origins-progress {
   display: flex;
   gap: 6px;
@@ -768,18 +782,6 @@ textarea {
   align-items: center;
   justify-content: space-between;
   pointer-events: auto;
-}
-.origins-mobile-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(21, 18, 42, 0.5);
-  border-radius: 999px;
-  padding: 8px 12px;
-}
-.origins-mobile-actions {
-  display: flex;
-  gap: 6px;
 }
 /* The same frosted ink pill as the desktop corner HUD: white type stays >=7:1 over Today's snow fog. */
 .origins-mobile-era {
@@ -1166,18 +1168,9 @@ textarea {
   }
 }
 
-/* Top-left: brand · Solana | Your wallet · sound. */
-.origins-topbar {
-  position: absolute;
-  top: 22px;
-  left: 24px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  z-index: 5;
-}
-.origins-topbar .origins-brand {
-  position: static;
+/* Measure the visible brand for the sky obstacle, rather than its full grid track. */
+.origins-topbar .fp-brand {
+  justify-self: start;
 }
 .origins-switch {
   display: inline-flex;
@@ -1683,10 +1676,6 @@ textarea {
 .origins-mobile-bottom .origins-actions {
   flex-wrap: wrap;
   justify-content: center;
-}
-.origins-mobile-actions .origins-sound {
-  width: 36px;
-  height: 36px;
 }
 @media (max-aspect-ratio: 1/1), (max-width: 767px) {
   .origins-rules {
@@ -2954,7 +2943,6 @@ textarea {
   padding: 0 12px 0 10px;
   font-size: 12px;
 }
-.origins-mobile-actions .origins-switch,
 .wallet-mobile-actions .origins-switch {
   pointer-events: auto;
 }
@@ -3004,11 +2992,9 @@ textarea {
   }
 }
 
-/* Short landscape phones (e.g. 844×390) get the desktop layout with a third of its height. The bars
-   ride higher and tighter, the corner HUD becomes one compact pill on the top bar's row, and the story
-   card is capped between the top bar (ends ~52px) and the stepper (starts ~334px), with zero overlap. */
+/* Short landscape phones (e.g. 844×390) get the desktop layout. Compact the chapter readout
+   and cap the story card to leave space for the stepper. */
 @media (max-height: 480px) and (orientation: landscape) {
-  .origins-topbar,
   .wallet-brand {
     top: 10px;
     left: 16px;
@@ -3024,10 +3010,6 @@ textarea {
   .origins-switch .origins-worlds-back {
     padding: 0 12px 0 10px;
     font-size: 12px;
-  }
-  .origins-topbar .origins-icon-btn {
-    width: 34px;
-    height: 34px;
   }
   .wallet-switch .origins-pill {
     min-height: 34px;

@@ -36,7 +36,7 @@ import {
   type ScenePose,
   type TrailEra,
 } from './firstPersonScene.ts';
-import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type ExhibitProof, type MuseumCategory, type MuseumExhibit } from './solanaMuseum.ts';
+import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type ExhibitProof, type MuseumCategory, type MuseumExhibit, type MuseumTweet } from './solanaMuseum.ts';
 
 /** One milestone of the walk (the same stops the 2D film holds on). */
 export interface FirstPersonStop {
@@ -625,15 +625,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   );
 }
 
-function ProofIcon({ kind }: { kind: ExhibitProof['kind'] }) {
-  if (kind === 'tweet') {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-        <path d="M17.3 3H21l-8 9.1L22.4 21H16l-5-6.4L5.4 21H1.7l7.5-8.6L.6 3h6.6l4.7 6.1L17.3 3ZM16.1 19.4h1.8L6.3 4.5H4.4l11.7 14.9Z" />
-      </svg>
-    );
-  }
-
+function ProofIcon({ kind }: { kind: Exclude<ExhibitProof['kind'], 'tweet'> }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       {kind === 'onchain'
@@ -643,8 +635,123 @@ function ProofIcon({ kind }: { kind: ExhibitProof['kind'] }) {
   );
 }
 
+const tweetDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+const tweetTime = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true });
+const tweetCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const exactTweetCount = new Intl.NumberFormat('en-US');
+const tweetActions = [
+  { key: 'replies', label: 'replies', path: 'M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.488 0 8.129 3.636 8.129 8.125 0 2.912-1.561 5.6-4.087 7.045l-8.91 5.13v-4.315C5.071 17.693 1.751 14.237 1.751 10zm8.005-6a6 6 0 0 0 0 12h1.498v2.84l5.913-3.403a6.123 6.123 0 0 0-3.045-11.437H9.756z' },
+  { key: 'reposts', label: 'reposts', path: 'M4.5 3.88l4.432 4.14-1.364 1.46L5.5 7.55V16a2 2 0 0 0 2 2H13v2H7.5a4 4 0 0 1-4-4V7.55L1.432 9.48.068 8.02 4.5 3.88zM16.5 6H11V4h5.5a4 4 0 0 1 4 4v8.45l2.068-1.93 1.364 1.46-4.432 4.14-4.432-4.14 1.364-1.46 2.068 1.93V8a2 2 0 0 0-2-2z' },
+  { key: 'likes', label: 'likes', path: 'M16.697 5.5c-1.581-.158-3.13.537-3.855 1.798L12 8.765l-.842-1.467C10.433 6.037 8.884 5.342 7.303 5.5c-1.55.155-3.013 1.113-3.32 3.185-.324 2.176.876 4.34 2.682 6.252C8.407 16.782 10.563 18.26 12 19.147c1.437-.888 3.593-2.365 5.335-4.21 1.806-1.913 3.006-4.076 2.682-6.252-.307-2.072-1.77-3.03-3.32-3.185zm2.09 10.81c-2.13 2.256-4.756 3.968-6.264 4.876l-.523.315-.523-.315c-1.508-.908-4.134-2.62-6.264-4.876-2.102-2.225-3.59-4.845-3.208-7.918.464-3.122 2.784-4.65 5.1-4.881 1.79-.18 3.652.399 4.895 1.678 1.243-1.279 3.105-1.857 4.895-1.678 2.316.231 4.636 1.759 5.1 4.881.382 3.073-1.106 5.693-3.208 7.918z' },
+] as const;
+
+function TweetAvatar({ tweet, small = false }: { tweet: MuseumTweet; small?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const size = small ? 20 : 42;
+  const initials = tweet.author.split(' ').slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+
+  return (
+    <span className="fp-tweet-avatar" aria-hidden="true">
+      {failed ? initials : (
+        <img src={`/avatars/${tweet.handle}.jpg`} alt="" width={size} height={size} onError={() => setFailed(true)} />
+      )}
+    </span>
+  );
+}
+
+function TweetName({ tweet }: { tweet: MuseumTweet }) {
+  return (
+    <span className="fp-tweet-name">
+      <strong>{tweet.author}</strong>
+      {tweet.verification && (
+        <svg className={`fp-tweet-verified is-${tweet.verification}`} viewBox="0 0 24 24" role="img" aria-label={`Verified ${tweet.verification}`}>
+          <path fill="currentColor" d="M22.25 12l-2.27-2.6.32-3.43-3.37-.77-1.77-2.95L12 3.6 8.84 2.25 7.07 5.2l-3.37.77.32 3.43L1.75 12l2.27 2.6-.32 3.43 3.37.77 1.77 2.95L12 20.4l3.16 1.35 1.77-2.95 3.37-.77-.32-3.43L22.25 12z" />
+          <path fill="#15202b" d="M10.75 15.54l-3.1-3.1 1.41-1.42 1.69 1.68 4.19-4.19 1.41 1.42z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function TweetText({ text }: { text: string }) {
+  // Keep links together so a fragment in a URL does not become a hashtag.
+  return text.split(/(https?:\/\/[^\s]+|(?<![\p{L}\p{N}_])(?:@[a-z0-9_]+|\$[a-z][a-z0-9]*|#[\p{L}\p{N}_]+))/iu).map((part, index) => (
+    index % 2 ? <span key={index} className="fp-tweet-accent">{part}</span> : part
+  ));
+}
+
+function TweetCard({ tweet }: { tweet: Extract<ExhibitProof, { kind: 'tweet' }> }) {
+  const followUp = tweet.followUpQuote;
+  const date = new Date(tweet.createdAt);
+  return (
+    <article className="fp-tweet" aria-label={`X post by ${tweet.author}`}>
+      <header className="fp-tweet-header">
+        <TweetAvatar tweet={tweet} />
+        <div className="fp-tweet-author">
+          <TweetName tweet={tweet} />
+          <span className="fp-tweet-handle">@{tweet.handle}</span>
+        </div>
+        <a className="fp-tweet-logo" href={tweet.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="View original post on X">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor">
+            <path d="M17.3 3H21l-8 9.1L22.4 21H16l-5-6.4L5.4 21H1.7l7.5-8.6L.6 3h6.6l4.7 6.1L17.3 3ZM16.1 19.4h1.8L6.3 4.5H4.4l11.7 14.9Z" />
+          </svg>
+        </a>
+      </header>
+      {tweet.replyingTo && (
+        <p className="fp-tweet-replying">Replying to <span className="fp-tweet-accent">@{tweet.replyingTo}</span></p>
+      )}
+      <p className="fp-tweet-body"><TweetText text={tweet.quote} /></p>
+      {followUp && (
+        <a className="fp-tweet-quote" href={followUp.sourceUrl} target="_blank" rel="noopener noreferrer">
+          <span className="fp-tweet-quote-header">
+            <TweetAvatar tweet={followUp} small />
+            <TweetName tweet={followUp} />
+            <span className="fp-tweet-handle">@{followUp.handle} · <time dateTime={followUp.createdAt}>{tweetDate.format(new Date(followUp.createdAt))}</time></span>
+          </span>
+          <span className="fp-tweet-body"><TweetText text={followUp.quote} /></span>
+        </a>
+      )}
+      <time className="fp-tweet-time" dateTime={tweet.createdAt}>{tweetTime.format(date)} · {tweetDate.format(date)} · UTC</time>
+      <footer className="fp-tweet-actions">
+        {tweetActions.map(({ key, label, path }) => {
+          const count = tweet.engagement[key];
+          const description = `${exactTweetCount.format(count)} ${label}`;
+          return (
+            <span key={key} role="img" aria-label={description} title={description}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d={path} /></svg>
+              {tweetCount.format(count)}
+            </span>
+          );
+        })}
+        <a className="fp-tweet-open" href={tweet.sourceUrl} target="_blank" rel="noopener noreferrer">Open on X <span aria-hidden="true">↗</span></a>
+      </footer>
+    </article>
+  );
+}
+
+function ProofSources({ sources }: { sources: ExhibitProof['relatedSources'] }) {
+  if (!sources?.length) return null;
+  return (
+    <details className="fp-proof-sources">
+      <summary>Related sources</summary>
+      <ul>
+        {sources.map(({ label, url }) => (
+          <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{label} ↗</a></li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function ExhibitArtifact({ proof }: { proof: ExhibitProof }) {
-  const { followUpQuote, engagement, relatedSources } = proof;
+  if (proof.kind === 'tweet') {
+    return (
+      <section className="fp-tweet-proof" aria-label="Exhibit source">
+        <TweetCard tweet={proof} />
+        <ProofSources sources={proof.relatedSources} />
+      </section>
+    );
+  }
   return (
     <section className="fp-proof" aria-label="Exhibit source">
       <header className="fp-proof-header">
@@ -658,31 +765,11 @@ function ExhibitArtifact({ proof }: { proof: ExhibitProof }) {
       {proof.kind === 'onchain'
         ? <p className="fp-proof-quote">{proof.quote}</p>
         : <blockquote className="fp-proof-quote">{proof.quote}</blockquote>}
-      {followUpQuote && (
-        <div className="fp-proof-reply">
-          <a href={followUpQuote.sourceUrl} target="_blank" rel="noopener noreferrer">{followUpQuote.handle} · {followUpQuote.date} ↗</a>
-          <blockquote>{followUpQuote.text}</blockquote>
-        </div>
-      )}
-      {engagement && (
-        <p className="fp-proof-engagement">
-          {engagement.likes.toLocaleString('en-US')} likes · {engagement.reposts.toLocaleString('en-US')} reposts at capture
-        </p>
-      )}
       <footer className="fp-proof-footer">
         <span>{proof.timestamp}</span>
         <a href={proof.sourceUrl} target="_blank" rel="noopener noreferrer">{proof.sourceLabel} ↗</a>
       </footer>
-      {relatedSources && (
-        <details className="fp-proof-sources">
-          <summary>Related sources</summary>
-          <ul>
-            {relatedSources.map(({ label, url }) => (
-              <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{label} ↗</a></li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <ProofSources sources={proof.relatedSources} />
     </section>
   );
 }

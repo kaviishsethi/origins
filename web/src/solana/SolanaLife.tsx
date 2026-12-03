@@ -6,8 +6,8 @@
 // impact, summit) plays it once on arrival. Desktop snaps one screen of scroll per stop; keys and the
 // bottom-left stepper step too. Portrait taps between the same stops.
 //
-// HUD: top-left brand + Solana's life | Extinction Lab | Your wallet switch + sound; top-right the corner label; upper-left
-// the story card for the stop; bottom-left the stepper; bottom-right the three tool pills.
+// HUD: the Walk header across the top, the chapter readout below it, the story card on the left,
+// the stepper at bottom-left and the chapter tools at bottom-right.
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
@@ -1201,12 +1201,13 @@ function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: Solana
   );
   // The meteor never enters behind the HUD chrome along the top edge.
   const [cornerRect, cornerRef] = useOffsetRect();
-  const [badgeRect, badgeRef] = useOffsetRect();
-  const [headActionsRect, headActionsRef] = useOffsetRect();
-  const [eraPillRect, eraPillRef] = useOffsetRect();
+  const [brandRect, brandRef] = useOffsetRect(true);
+  const [worldsRect, worldsRef] = useOffsetRect(true);
+  const [headActionsRect, headActionsRef] = useOffsetRect(true);
+  const [eraPillRect, eraPillRef] = useOffsetRect(true);
   const skyObstacles = useMemo<HudObstacle[]>(
-    () => (desktop ? [cornerRect] : [badgeRect, headActionsRect, eraPillRect]).filter((r): r is NonNullable<typeof r> => r !== null),
-    [desktop, cornerRect, badgeRect, headActionsRect, eraPillRect],
+    () => [brandRect, worldsRect, headActionsRect, desktop ? cornerRect : eraPillRect].filter((r): r is NonNullable<typeof r> => r !== null),
+    [desktop, brandRect, worldsRect, headActionsRect, cornerRect, eraPillRect],
   );
   const obstacles = useMemo<HudObstacle[]>(() => {
     if (!cardRect) return [];
@@ -1337,6 +1338,18 @@ function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: Solana
     />
   );
 
+  const topBar = (
+    <TopBar
+      muted={muted}
+      onToggleSound={toggleSound}
+      onNavigate={onNavigate}
+      viewSwitch={viewSwitch}
+      brandRef={brandRef}
+      worldsRef={worldsRef}
+      actionsRef={headActionsRef}
+    />
+  );
+
   return (
     <div className="origins-app">
       {showIntro && (
@@ -1353,7 +1366,7 @@ function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: Solana
           >
             <WorldScene {...sceneProps} />
             {wipeEl}
-            <TopBar muted={muted} onToggleSound={toggleSound} onNavigate={onNavigate} viewSwitch={viewSwitch?.(false)} />
+            {topBar}
             <CornerHud hudRef={cornerRef} era={era} progress={eraProgress} day={day} date={fmtDate(cam.focusTs)} price={solPrice} />
             <StoryCard
               key={card.key}
@@ -1391,6 +1404,7 @@ function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: Solana
             <WorldScene {...sceneProps} />
             {wipeEl}
           </div>
+          {topBar}
           <MobileHud
             stop={card}
             heroRef={cardRef}
@@ -1400,15 +1414,9 @@ function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: Solana
             day={day}
             date={fmtDate(cam.focusTs)}
             price={solPrice}
-            muted={muted}
-            onToggleSound={toggleSound}
             onSwitchWallet={onSwitchWallet}
-            onNavigate={onNavigate}
-            viewSwitch={viewSwitch?.(true)}
             onPrev={() => userGo(index - 1)}
             onNext={() => userGo(index + 1)}
-            badgeRef={badgeRef}
-            actionsRef={headActionsRef}
             eraRef={eraPillRef}
             actions={actions}
           />
@@ -1624,20 +1632,43 @@ function SoundToggle({ muted, onToggle }: { muted: boolean; onToggle: () => void
   );
 }
 
-function TopBar({ muted, onToggleSound, onNavigate, viewSwitch }: { muted: boolean; onToggleSound: () => void; onNavigate: (mode: AppMode) => void; viewSwitch?: ReactNode }) {
+function TopBar({ muted, onToggleSound, onNavigate, viewSwitch, brandRef, worldsRef, actionsRef }: {
+  muted: boolean;
+  onToggleSound: () => void;
+  onNavigate: (mode: AppMode) => void;
+  viewSwitch: SolanaFilmProps['viewSwitch'];
+  brandRef: (el: HTMLElement | null) => void;
+  worldsRef: (el: HTMLElement | null) => void;
+  actionsRef: (el: HTMLElement | null) => void;
+}) {
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 760px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 760px)');
+    const sync = () => setCompact(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+
   return (
-    <div className="origins-topbar">
-      <div className="origins-brand">
-        <img src={markUrl} alt="" className="origins-brand-mark" />
-        <div className="origins-brand-text">
-          <span className="origins-brand-name">Origins</span>
-          <span className="origins-brand-src"><Attribution variant="compact" /></span>
-        </div>
+    <header className="fp-top origins-topbar">
+      <div ref={brandRef} className="fp-brand">
+        <img src={markUrl} alt={compact ? 'Origins' : ''} className="fp-brand-mark" />
+        {!compact && (
+          <span className="fp-brand-text">
+            <span className="fp-brand-name">Origins</span>
+            <span className="fp-brand-src"><Attribution variant="compact" /></span>
+          </span>
+        )}
       </div>
-      <ModeSwitch mode="solana" onNavigate={onNavigate} />
-      {viewSwitch}
-      <SoundToggle muted={muted} onToggle={onToggleSound} />
-    </div>
+      <div ref={worldsRef} className="fp-top-center">
+        <ModeSwitch mode="solana" onNavigate={onNavigate} compact={compact} />
+      </div>
+      <div ref={actionsRef} className="fp-top-right">
+        {viewSwitch?.(compact)}
+        <SoundToggle muted={muted} onToggle={onToggleSound} />
+      </div>
+    </header>
   );
 }
 
@@ -1658,8 +1689,8 @@ const DOT = ' ·\u00A0';
 const hudMeta = (day: number, date: string, price: number) =>
   [nb(`day ${day.toLocaleString('en-US')}`), nb(date), nb(`SOL ${Number.isFinite(price) ? fmtUsd(price) : '—'}`)].join(DOT);
 
-/** An element's offset box (unaffected by its entrance transform), kept fresh as it resizes. */
-function useOffsetRect(): [(HudObstacle & { parentH: number }) | null, (el: HTMLElement | null) => void] {
+/** The offset box, ignoring entrance transforms. Nested HUD pieces sit inside one positioned wrapper. */
+function useOffsetRect(nested = false): [(HudObstacle & { parentH: number }) | null, (el: HTMLElement | null) => void] {
   const [rect, setRect] = useState<(HudObstacle & { parentH: number }) | null>(null);
   const roRef = useRef<ResizeObserver | null>(null);
   const ref = useCallback((el: HTMLElement | null) => {
@@ -1667,15 +1698,24 @@ function useOffsetRect(): [(HudObstacle & { parentH: number }) | null, (el: HTML
     roRef.current = null;
     if (!el) return;
     const measure = () => {
-      const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, parentH: el.offsetParent?.clientHeight ?? window.innerHeight };
+      const wrapper = nested && el.offsetParent instanceof HTMLElement ? el.offsetParent : null;
+      const parent = wrapper ? wrapper.offsetParent : el.offsetParent;
+      const next = {
+        x: el.offsetLeft + (wrapper?.offsetLeft ?? 0),
+        y: el.offsetTop + (wrapper?.offsetTop ?? 0),
+        w: el.offsetWidth,
+        h: el.offsetHeight,
+        parentH: parent?.clientHeight ?? window.innerHeight,
+      };
       setRect((r) => (r && r.x === next.x && r.y === next.y && r.w === next.w && r.h === next.h && r.parentH === next.parentH ? r : next));
     };
     measure();
     if (typeof ResizeObserver !== 'undefined') {
       roRef.current = new ResizeObserver(measure);
       roRef.current.observe(el);
+      if (el.offsetParent) roRef.current.observe(el.offsetParent);
     }
-  }, []);
+  }, [nested]);
   return [rect, ref];
 }
 
@@ -1695,7 +1735,7 @@ function CornerHud({
   price: number;
 }) {
   return (
-    <div ref={hudRef} className="origins-corner">
+    <div ref={hudRef} className="origins-corner origins-film-corner">
       <div className="origins-corner-rule" aria-hidden>
         <span className="origins-corner-line">
           <span className="origins-corner-circle" style={{ left: `${(clamp(progress, 0, 1) * 100).toFixed(2)}%` }} />
@@ -1878,15 +1918,9 @@ function MobileHud(p: {
   day: number;
   date: string;
   price: number;
-  muted: boolean;
-  onToggleSound: () => void;
   onSwitchWallet: () => void;
-  onNavigate: (mode: AppMode) => void;
-  viewSwitch?: ReactNode;
   onPrev: () => void;
   onNext: () => void;
-  badgeRef: (el: HTMLElement | null) => void;
-  actionsRef: (el: HTMLElement | null) => void;
   eraRef: (el: HTMLElement | null) => void;
   actions: ReactNode;
 }) {
@@ -1898,22 +1932,11 @@ function MobileHud(p: {
         <button className="origins-tap-zone" onClick={(e) => tapThrough(e, p.onNext)} aria-label="Next stop" disabled={p.index >= p.count - 1} />
       </div>
 
-      <div className="origins-mobile-top">
+      <div className="origins-mobile-top origins-film-mobile-top">
         <div className="origins-progress" aria-label={`Stop ${p.index + 1} of ${p.count}: ${m.name}`}>
           {Array.from({ length: p.count }, (_, i) => (
             <span key={i} className={i <= p.index ? 'origins-progress-on' : ''} />
           ))}
-        </div>
-        <div className="origins-mobile-brand">
-          <span ref={p.badgeRef} className="origins-mobile-badge">
-            <img src={markUrl} alt="" className="origins-brand-mark" />
-            <span className="origins-brand-name">Origins</span>
-          </span>
-          <div ref={p.actionsRef} className="origins-mobile-actions">
-            {p.viewSwitch}
-            <SoundToggle muted={p.muted} onToggle={p.onToggleSound} />
-            <ModeSwitch mode="solana" onNavigate={p.onNavigate} compact />
-          </div>
         </div>
         <div ref={p.eraRef} className="origins-mobile-era">
           <span>{p.era ? ERA_CRYPTO_META[p.era.id].shortLabel : '…'}</span>
