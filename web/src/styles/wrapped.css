@@ -210,10 +210,12 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-btn-gold {
   background: linear-gradient(180deg, #ffd889 0%, #f4b942 100%);
   color: var(--wr-ink);
-  box-shadow: 0 0 0 1px rgba(255, 236, 190, 0.55) inset, 0 10px 30px rgba(244, 185, 66, 0.38);
+  border: 1.5px solid #ffdc93;
+  box-shadow: 0 8px 24px rgba(8, 6, 20, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 .wr-btn-gold:hover:not(:disabled) {
-  box-shadow: 0 0 0 1px rgba(255, 236, 190, 0.7) inset, 0 12px 38px rgba(244, 185, 66, 0.55);
+  border-color: #fff1cc;
+  box-shadow: 0 12px 30px rgba(8, 6, 20, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .wr-btn-xl {
   min-height: 54px;
@@ -364,7 +366,8 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 }
 .wr-address input:focus {
   border-color: var(--wr-sky);
-  box-shadow: 0 0 0 3px rgba(110, 168, 254, 0.22);
+  outline: 2px solid var(--wr-sky);
+  outline-offset: 2px;
 }
 .wr-address input[aria-invalid='true'] {
   border-color: var(--wr-coral);
@@ -465,9 +468,13 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   letter-spacing: -0.025em;
 }
 .wr-sealed-head p {
-  margin: 8px 0 0;
+  width: fit-content;
+  margin: 8px auto 0;
+  padding: 2px 12px;
+  border-radius: 12px;
+  background: #15122a;
   font: 500 16px/1.4 var(--font);
-  color: var(--wr-mute);
+  color: rgba(244, 241, 234, 0.94);
 }
 .wr-pack {
   --tear: 0;
@@ -610,7 +617,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   height: 5px;
   border-radius: 3px;
   background: linear-gradient(90deg, rgba(244, 185, 66, 0.95), #f4f1ea 55%, #fffaf0);
-  box-shadow: 0 0 10px rgba(244, 185, 66, 0.9), 0 0 24px rgba(244, 241, 234, 0.45);
 }
 .wr-tear-bloom {
   top: -36px;
@@ -644,10 +650,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   border-radius: 6px 10px 10px 6px;
   background: var(--wr-ivory);
   box-shadow: 0 4px 10px rgba(8, 6, 26, 0.45);
-  background-image: repeating-linear-gradient(90deg, transparent 0 6px, rgba(21, 18, 42, 0.28) 6px 8px);
-  background-size: 18px 12px;
-  background-position: 6px 8px;
-  background-repeat: no-repeat;
+  background-image: linear-gradient(115deg, #ded2b7, #fffaf0 38%, #f4f1ea 60%, #d2c3a2);
   animation: wr-nudge 1.8s ease-in-out infinite;
 }
 .wr-pack.is-dragging .wr-tear-tab,
@@ -813,11 +816,11 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   transform: rotateY(180deg);
   overflow: hidden;
   background: radial-gradient(120% 80% at 50% 40%, color-mix(in srgb, var(--p3) 80%, var(--p1)) 0%, var(--p3) 55%, color-mix(in srgb, var(--p3) 70%, #000) 100%);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 30px color-mix(in srgb, var(--accent) 34%, transparent),
-    0 26px 60px rgba(4, 3, 14, 0.55);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: 0 26px 60px rgba(4, 3, 14, 0.55);
 }
 .wr-card-back.is-holo {
-  box-shadow: inset 0 0 0 2px var(--wr-gold), inset 0 0 40px rgba(244, 185, 66, 0.28), 0 0 44px rgba(244, 185, 66, 0.5), 0 26px 60px rgba(4, 3, 14, 0.55);
+  border-color: var(--wr-gold);
 }
 .wr-card-back svg {
   display: block;
@@ -1075,11 +1078,10 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 }
 .wr-rhythm-col.is-peak .wr-rhythm-bar {
   background: var(--p1);
-  box-shadow: 0 0 2.4cqw color-mix(in srgb, var(--p1) 55%, transparent);
 }
 .wr-rhythm-col.is-partial .wr-rhythm-bar {
-  background: repeating-linear-gradient(135deg, rgba(244, 241, 234, 0.42) 0 0.8cqw, rgba(244, 241, 234, 0.08) 0.8cqw 1.6cqw);
-  box-shadow: inset 0 0 0 1px rgba(244, 241, 234, 0.5);
+  background: rgba(244, 241, 234, 0.12);
+  border: 1px dashed rgba(244, 241, 234, 0.65);
 }
 .wr-rhythm-col.is-hover .wr-rhythm-bar,
 .wr-rhythm-col:focus-visible .wr-rhythm-bar {
@@ -1196,7 +1198,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 }
 .wr-spike.is-pin {
   background: var(--wr-gold);
-  box-shadow: 0 0 1.6cqw rgba(244, 185, 66, 0.8);
 }
 .wr-spike.is-hover {
   background: var(--wr-ivory);
@@ -1233,7 +1234,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   height: 2.8cqw;
   border-radius: 50%;
   background: var(--pin);
-  box-shadow: 0 0 0 0.7cqw var(--p3), 0 0 0 1.5cqw color-mix(in srgb, var(--pin) 30%, transparent), 0 0 3cqw var(--pin);
+  outline: 0.7cqw solid var(--p3);
 }
 .wr-pin-badge {
   position: absolute;
@@ -1578,7 +1579,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   height: 7px;
   border-radius: 50%;
   background: var(--eng);
-  box-shadow: 0 0 6px var(--eng);
 }
 .wr-dual-pills {
   display: flex;
@@ -1803,7 +1803,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 
 /* Kinetic data: each piece lands once the face turns forward (--kd after mount). */
 .wr-card.is-kinetic .wr-hero-value {
-  animation: wr-slam 0.42s cubic-bezier(0.2, 0.9, 0.1, 1.18) var(--kd) both;
+  animation: wr-slam 0.42s cubic-bezier(0.16, 1, 0.3, 1) var(--kd) both;
 }
 .wr-card.is-kinetic .wr-card-title.is-words span {
   animation: wr-word 0.38s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--kd) + var(--w) * 55ms) both;
@@ -2107,7 +2107,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-story-bar.is-on::after {
   transform: scaleX(1);
   background: #fff4dd;
-  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .wr-story-bar:not(:disabled):hover::before {
   background: rgba(244, 241, 234, 0.34);
@@ -2178,7 +2177,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   height: calc(var(--card-w) * 1.2);
   border-radius: 50%;
   border: 3px solid var(--wr-gold);
-  box-shadow: 0 0 24px rgba(244, 185, 66, 0.55), inset 0 0 24px rgba(244, 241, 234, 0.35);
   opacity: 0;
   animation: wr-ring 0.8s cubic-bezier(0.15, 0.7, 0.3, 1) 0.28s forwards;
 }
@@ -2228,9 +2226,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-next {
   flex: 1 1 0;
   min-width: 0;
-}
-.wr-next.is-holo-next {
-  animation: wr-cta-glow 1.8s ease-in-out infinite;
 }
 
 /* Holo finale: card + share rail as one tight unit on desktop. */
@@ -2428,7 +2423,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   box-shadow: 0 14px 28px rgba(4, 3, 14, 0.5);
 }
 .wr-spread-slot.is-holo .wr-card-front {
-  box-shadow: 0 14px 32px rgba(244, 185, 66, 0.3), 0 0 0 1px rgba(244, 185, 66, 0.4), 0 0 26px rgba(244, 185, 66, 0.35);
+  border: 1.5px solid color-mix(in srgb, var(--wr-gold) 65%, transparent);
 }
 .wr-spread-actions {
   display: flex;
@@ -2655,15 +2650,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-  }
-}
-@keyframes wr-cta-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px rgba(255, 236, 190, 0.55) inset, 0 10px 30px rgba(244, 185, 66, 0.38);
-  }
-  50% {
-    box-shadow: 0 0 0 1px rgba(255, 236, 190, 0.8) inset, 0 12px 44px rgba(244, 185, 66, 0.7);
   }
 }
 @keyframes wr-charge {

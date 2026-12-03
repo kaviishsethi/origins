@@ -413,7 +413,7 @@ export function TabDock({ tabs, index, onPick, reading, label, variant = 'dock' 
 
 /** The board's one-line finding, computed from live numbers. */
 export function SheetLead({ children }: { children: ReactNode }) {
-  return <h3 className="obs-lead">{children}</h3>;
+  return <h2 className="obs-lead">{children}</h2>;
 }
 
 export interface KpiItem {
@@ -640,7 +640,7 @@ export function ObservatorySheet({
       style={{ ['--hab' as string]: accent } as CSSProperties}>
       <section ref={ref} className="obs-sheet" tabIndex={-1} inert={open || undefined}>
         <header className="obs-head">
-          <h2 className="obs-title">{title}</h2>
+          <span className="obs-sheet-title">{title}</span>
           <div className="obs-tools">
             <button ref={detailsButton} type="button" className="obs-tool" aria-haspopup="dialog" onClick={() => setOpen(true)}>
               {detailsLabel}

@@ -151,7 +151,7 @@ export function marketCsvRows(lab: ExtinctionLabData, ranked: DexSurvivalReport[
   const summary = (st.chart === 'venue' ? ranked.filter((d) => d.dexId === active) : ranked).map((d) => {
     const win = st.chart === 'compare' ? st.win : '30d';
     const { vol, fees } = dexWindow(d, win);
-    return ['summary', win, d.name, vol, fees, windowFeeRate(d, win), null];
+    return ['summary', st.chart === 'all' ? 'rolling_30d' : win, d.name, vol, fees, windowFeeRate(d, win), null];
   });
   const daily = st.chart === 'venue' || st.chart === 'all'
     ? historyRows(lab, ranked, active, st).flatMap(({ date, points }) =>

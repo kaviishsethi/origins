@@ -2374,7 +2374,7 @@ function RevealStage({
               </button>
               <Count index={index} total={total} />
             </div>
-            <button type="button" className={`wr-btn wr-btn-xl wr-next ${nextIsHolo ? 'wr-btn-gold is-holo-next' : 'wr-btn-primary'}`} onClick={() => onGo(index + 1)}>
+            <button type="button" className={`wr-btn wr-btn-xl wr-next ${nextIsHolo ? 'wr-btn-gold' : 'wr-btn-primary'}`} onClick={() => onGo(index + 1)}>
               {nextIsHolo ? 'Reveal Holo Card' : 'Next Moment'} <ArrowIcon />
             </button>
           </div>

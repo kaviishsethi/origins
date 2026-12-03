@@ -75,6 +75,7 @@ h4 {
 a {
   color: inherit;
   text-decoration: none;
+  text-underline-offset: 0.18em;
 }
 
 button,
@@ -85,15 +86,24 @@ textarea {
   color: inherit;
 }
 
-::selection {
-  background: rgba(124, 198, 58, 0.35);
-  color: #fff;
+input,
+textarea {
+  caret-color: var(--amber);
 }
 
-/* Subtle custom scrollbar — keeps the world's colour front and centre. */
+::selection {
+  background: rgba(244, 185, 66, 0.28);
+  color: var(--ivory);
+}
+
+/* Match the native and WebKit scrollbar treatments. */
+* {
+  scrollbar-color: rgba(242, 240, 250, 0.22) transparent;
+  scrollbar-width: thin;
+}
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -101,7 +111,7 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(242, 240, 250, 0.16);
+  background: rgba(242, 240, 250, 0.22);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
@@ -1274,7 +1284,7 @@ textarea {
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   transform-origin: 0 70%;
-  animation: story-big-in 0.62s cubic-bezier(0.2, 0.9, 0.25, 1.15) 0.22s both;
+  animation: story-big-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
 }
 @keyframes story-big-in {
   from {
@@ -1819,8 +1829,7 @@ textarea {
   left: 0;
   right: 0;
   height: 3px;
-  background: #fff;
-  box-shadow: 0 0 18px 6px rgba(79, 209, 165, 0.7), 0 0 60px 14px rgba(110, 168, 254, 0.45);
+  background: linear-gradient(90deg, var(--teal), var(--ivory), var(--sky));
   animation: intro-scan 0.72s cubic-bezier(0.6, 0, 0.3, 1) forwards;
 }
 @keyframes intro-wipe {
@@ -2753,9 +2762,7 @@ textarea {
   background:
     linear-gradient(#1a1640, #1a1640) padding-box,
     linear-gradient(rgba(244, 241, 234, 0.55), rgba(244, 241, 234, 0.55)) border-box;
-  box-shadow:
-    0 0 120px rgba(184, 168, 255, 0.18),
-    0 30px 70px rgba(21, 18, 42, 0.55);
+  box-shadow: 0 30px 70px rgba(21, 18, 42, 0.55);
   color: #fff;
   text-align: center;
 }
