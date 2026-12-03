@@ -40,9 +40,11 @@ const D_MIN = -8;
 const D_MAX = TRAIL_LEN + 28;
 
 // Movement (units, seconds).
-const RUN = 8.5;
-const SPRINT = 15;
-const AUTO_SPEED = 8.5;
+const RUN = 17.5;
+const SPRINT = 30;
+const AUTO_SPEED = 12;
+const ACCEL = 18;
+const DECEL = 24;
 const GRAVITY = 34;
 const JUMP_V = 12.5;
 const COYOTE_MS = 110;
@@ -1747,51 +1749,74 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
         return 8.6;
       }
 
-      case 'gcr-do-kwon': {
-        // A monumental gold balance tipping hard to one side under stacks of $10M casino chips.
-        S(B.box, [0, 0, 0], STONE, [3, 0.6, 3]);
-        S(B.box, [0, 0.6, 0], GOLD, [2.2, 0.3, 2.2]);
-        S(B.cyl10, [0, 0.9, 0], GOLD, [0.32, 5.6, 0.32]);
-        S(B.blob, [0, 6.75, 0], GOLD, [0.45, 0.45, 0.45]);
-        block(0, 0, 1.6, 7);
-        plate('$10M', GOLD, INDIGO, [0, 0.33, 1.52], 1.8);
-        const goldM = toon(GOLD, 0.3);
-        const beam = G([0, 6.5, 0]);
-        M(ex.box, goldM, [0, 0, 0], [8.6, 0.32, 0.4], undefined, beam);
-        for (const sx of [-1, 1]) M(ex.ball, goldM, [sx * 4.3, 0, 0], 0.3, undefined, beam);
-        const chip = (x: number, y: number, z: number, r = 0.42): Part => [ex.cylC, [x, y, z], [r, 0.14, r]];
-        const stacks = (spots: Array<[number, number, number]>) => {
-          const em: Part[] = [];
-          const au: Part[] = [];
-          for (const [x, z, n] of spots) for (let c = 0; c < n; c++) (c % 2 ? au : em).push(chip(x, 0.2 + c * 0.15, z));
-          return { em: mergeParts(em), au: mergeParts(au) };
-        };
-        const emerald = toon('#2fa86b', 0.15);
-        const chipGold = toon('#f7cf6a', 0.25);
-        const pans = [-1, 1].map((s) => {
-          const pan = G();
-          M(ex.cylC, goldM, [0, 0, 0], [1.5, 0.18, 1.5], undefined, pan);
-          M(ex.torus, goldM, [0, 0.1, 0], [1.5, 1.5, 1.5], [Math.PI / 2, 0, 0], pan, false);
-          const strings = new THREE.BufferGeometry().setFromPoints(
-            [0, 1, 2].flatMap((j) => {
-              const a = (j / 3) * Math.PI * 2 + 0.5;
-              return [new THREE.Vector3(Math.cos(a) * 1.4, 0.1, Math.sin(a) * 1.4), new THREE.Vector3(0, 2.3, 0)];
-            }),
-          );
-          pan.add(new THREE.LineSegments(strings, new THREE.LineBasicMaterial({ color: GOLD })));
-          const st = s > 0 ? stacks([[-0.55, -0.4, 8], [0.5, -0.45, 7], [0, 0.55, 9], [0.75, 0.5, 5]]) : stacks([[0, 0, 3]]);
-          M(st.em, emerald, [0, 0, 0], 1, undefined, pan);
-          M(st.au, chipGold, [0, 0, 0], 1, undefined, pan);
-          return { pan, s };
+      case 'wormhole-bailout': {
+        S(B.box, [0, 0, 0], STONE, [7.4, 0.5, 2.5]);
+        S(B.box, [0, 0.5, 0], GOLD, [6.6, 0.16, 2]);
+        block(0, 0, 2.7, 0.66, true);
+
+        const portal = G([0, 4.1, 0]);
+        const outer = 3.25;
+        const inner = 2.35;
+        const gap = 0.075;
+        const start = -Math.PI / 2 + gap;
+        const end = Math.PI / 2 - gap;
+        const rim = new THREE.Shape();
+        rim.absarc(0, 0, outer, start, end, false);
+        rim.lineTo(0.4, 2.95);
+        rim.lineTo(0.12, 2.67);
+        rim.absarc(0, 0, inner, end, start, true);
+        rim.lineTo(0.36, -2.64);
+        rim.lineTo(0.13, -2.94);
+        rim.closePath();
+        const rimGeo = new THREE.ExtrudeGeometry(rim, {
+          depth: 0.6,
+          bevelSize: 0.06,
+          bevelThickness: 0.07,
+          bevelSegments: 1,
+          curveSegments: 20,
+          steps: 1,
+        }).translate(0, 0, -0.3);
+        const trim = new THREE.TorusGeometry(3.02, 0.055, 6, 30, end - start).rotateZ(start);
+        const rimMat = toon(TEAL, 0.3);
+        const trimMat = toon(GOLD, 0.45);
+        for (const side of [-1, 1]) {
+          const half = G([side * 0.09, side * 0.09, 0], portal);
+          half.scale.x = side;
+          M(rimGeo, rimMat, [0, 0, 0], 1, undefined, half);
+          M(trim, trimMat, [0, 0, 0.37], 1, undefined, half, false);
+          S(B.box, [side * 1.45, 0.66, 0], '#246b68', [1.5, 0.9, 1.2]);
+          block(side * 2.6, 0, 1, 5.8);
+        }
+        M(ex.disc, fade('#154a53', 0.63), [0, 0, -0.35], 2.39, undefined, portal, false);
+        halo(TEAL, 5.8, 0.4, [0, 0, -0.28], portal);
+
+        // The gold bolt bridges the fracture. A glint sweeps across it as the metal lights up.
+        const bolt = new THREE.Shape();
+        bolt.moveTo(-0.9, 3.24);
+        bolt.lineTo(0.06, 3.03);
+        bolt.lineTo(-0.05, 3.35);
+        bolt.lineTo(0.91, 2.85);
+        bolt.lineTo(0.18, 2.92);
+        bolt.lineTo(0.24, 2.6);
+        bolt.closePath();
+        const repairMat = toonOwn(GOLD, 0.65);
+        const boltGeo = new THREE.ExtrudeGeometry(bolt, {
+          depth: 0.17,
+          bevelSize: 0.045,
+          bevelThickness: 0.045,
+          bevelSegments: 1,
+          steps: 1,
         });
-        for (let c = 0; c < 3; c++) S(B.terrace, [-2.3, c * 0.25, 1.7], c % 2 ? '#f7cf6a' : '#2fa86b', [0.85, 0.24, 0.85]);
-        S(B.terrace, [2.2, 0.2, 1.9], '#2fa86b', [0.85, 0.22, 0.85], [0.3, 0, 1.2]);
+        M(boltGeo, repairMat, [0, 0, 0.34], 1, undefined, portal);
+        const glint = halo('#fff2c2', 1.45, 0.6, [-0.65, 3.18, 0.57], portal);
         anim((t) => {
-          const th = 0.3 + Math.sin(t * 0.9 + ph) * 0.04;
-          beam.rotation.z = -th;
-          for (const { pan, s } of pans) pan.position.set(s * 4.3 * Math.cos(th), 6.5 - s * 4.3 * Math.sin(th) - 2.4, 0);
+          const pulse = ((t * 0.65 + ph) % 1 + 1) % 1;
+          const shine = Math.sin(pulse * Math.PI);
+          repairMat.emissiveIntensity = 0.5 + 0.85 * shine;
+          glint.position.set(-0.65 + pulse * 1.24, 3.18 - pulse * 0.29, 0.57);
+          glint.material.opacity = 0.85 * shine;
         });
-        return 9.8;
+        return 8.3;
       }
 
       case 'built-in-the-bear': {
@@ -3056,7 +3081,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
           tvd *= k;
         }
       }
-      const accel = wishLen > 0.05 || auto ? 10 : 8;
+      const accel = wishLen > 0.05 || (auto && !paused) ? ACCEL : DECEL;
       const k = damp(grounded ? accel : accel * 0.35, dt);
       vx += (tvx - vx) * k;
       vd += (tvd - vd) * k;
@@ -3151,7 +3176,8 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     }
     sprintT += ((sprinting && speedH > RUN * 1.1 ? 1 : 0) - sprintT) * damp(5, dt);
     const prevStride = stride;
-    stride += speedH * dt * (1.15 + sprintT * 0.35);
+    // Advance the gait by ground distance and lengthen each stride as the gecko sprints.
+    if (grounded && wasGrounded) stride += step * (0.84 - sprintT * 0.14);
     // Squash and stretch: a damped spring back to 1.
     squashV += (-squash * 170 - squashV * 13) * dt;
     squash += squashV * dt;
@@ -3680,7 +3706,7 @@ function buildGecko(ramp: THREE.Texture, lite: boolean) {
       }
     },
     pose(p: GeckoPose) {
-      const swing = 0.7 * p.run + 0.15 * p.sprint;
+      const swing = 0.78 * p.run + 0.26 * p.sprint;
       const sq = p.squash;
       body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
       body.rotation.z = p.bank;
