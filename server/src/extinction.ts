@@ -26,6 +26,8 @@ import type {
   ExtinctionHistoryPoint,
   ExtinctionLabData,
   GraduationBridge,
+  LaunchDayBand,
+  LaunchDayCutRow,
   SurvivalCohort,
 } from '../../shared/types.ts';
 
@@ -96,7 +98,7 @@ export const WAVE_SAMPLE = { slices: 2, target: 40 } as const;
 const DAY_MS = 86_400_000;
 const LAB_TTL_MS = 6 * 60 * 60_000;
 const POOL_TTL_MS = 6 * 60 * 60_000;
-const LAB_KEY = 'origins:extinction-lab:v4';
+const LAB_KEY = 'origins:extinction-lab:v5';
 const USAGE_TTL_MS = 15 * 60_000;
 const HISTORY_WEEKS = 52;
 const EXAMPLES = 5;
@@ -245,6 +247,46 @@ export function evaluateCohort(pools: MeasuredPool[]): Array<SurvivalCohort & Re
   ];
 }
 
+/** USD-traded bands for the first two days (launch day and the next: the Day 1 window). */
+export const LAUNCH_DAY_BANDS: ReadonlyArray<{ id: LaunchDayBand['id']; label: string; min: number; max: number }> = [
+  { id: 'under-1k', label: 'Under $1k', min: 0, max: 1_000 },
+  { id: '1k-10k', label: '$1k–$10k', min: 1_000, max: 10_000 },
+  { id: '10k-100k', label: '$10k–$100k', min: 10_000, max: 100_000 },
+  { id: '100k-plus', label: '$100k+', min: 100_000, max: Infinity },
+];
+
+/** USD a pool traded on launch day and the day after, from its daily OHLCV. */
+export function launchDayVolume(pool: Pick<MeasuredPool, 'volumeByDay'>): number {
+  return (pool.volumeByDay.get(0) ?? 0) + (pool.volumeByDay.get(1) ?? 0);
+}
+
+/** A cohort split by first-two-days volume, with how many of each band still traded at Day 30. */
+export function launchDayBands(pools: MeasuredPool[]): LaunchDayBand[] {
+  return LAUNCH_DAY_BANDS.map((band) => {
+    const inBand = pools.filter((p) => {
+      const v = launchDayVolume(p);
+      return v >= band.min && v < band.max;
+    });
+    return { id: band.id, label: band.label, pools: inBand.length, day30Alive: inBand.filter((p) => isActiveAtCheckpoint(p, 30)).length };
+  });
+}
+
+/** Every venue's bands pooled, with the Day 30 rate and its Wilson interval; null unless every report has bands. */
+export function launchDayCut(reports: DexSurvivalReport[]): LaunchDayCutRow[] | null {
+  const measured = reports.filter((r) => r.sampleSize > 0);
+  if (measured.length === 0 || measured.some((r) => !r.launchDayBands)) return null;
+  return LAUNCH_DAY_BANDS.map((band) => {
+    let pools = 0;
+    let day30Alive = 0;
+    for (const r of measured) {
+      const b = r.launchDayBands?.find((x) => x.id === band.id);
+      pools += b?.pools ?? 0;
+      day30Alive += b?.day30Alive ?? 0;
+    }
+    return { id: band.id, label: band.label, pools, day30Alive, day30Pct: pools > 0 ? round1((day30Alive / pools) * 100) : 0, ...wilson95(day30Alive, pools) };
+  });
+}
+
 function sampleOf(pool: MeasuredPool): DexPoolSample {
   return {
     address: pool.address,
@@ -282,6 +324,7 @@ export function buildDexReport(meta: DexMeta, pools: MeasuredPool[]): DexSurviva
     establishedAssetPools: pools.filter((p) => isEstablishedAsset(p.baseSymbol)).length,
     aliveExamples: alive.slice(0, EXAMPLES).map(sampleOf),
     fossilExamples: dead.slice(0, EXAMPLES).map(sampleOf),
+    launchDayBands: launchDayBands(pools),
   };
 }
 
@@ -748,6 +791,7 @@ export function assembleLab(
   const measuredExtra = cohortWaves.some((w) => w.id !== 'core-30d');
   const ranked = rankDexes(reports);
   if (ranked.length === 0) throw new Error('The Extinction Lab could not sample any pools right now.');
+  const cut = launchDayCut(reports);
   return {
     generatedAt: new Date(nowMs).toISOString(),
     cohortLaunchedFrom: from,
@@ -777,6 +821,7 @@ export function assembleLab(
     weeklyHistory,
     totalSampledPools: reports.reduce((sum, r) => sum + r.sampleSize, 0),
     cohortWaves,
+    ...(cut ? { launchDayCut: cut } : {}),
   };
 }
 

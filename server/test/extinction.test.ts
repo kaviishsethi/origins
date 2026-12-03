@@ -23,6 +23,9 @@ import {
   isActiveAtCheckpoint,
   isAliveToday,
   isEstablishedAsset,
+  launchDayBands,
+  launchDayCut,
+  launchDayVolume,
   LIQUIDITY_USD,
   marginOfErrorPct,
   mondayOf,
@@ -623,4 +626,31 @@ test('Ice age copy and the dispatch call $262.09 the peak daily close, never the
     assert.ok(text.includes('$262.09 peak daily close'), text);
     assert.doesNotMatch(text, /all-time high/i, text);
   }
+});
+
+test('launch-day bands: first-two-days volume splits the cohort, Day 30 counts per band', () => {
+  const big = pool(SUSTAINED, DEAD, 60_000); // day 0 + day 1 = $120k
+  const mid = pool(SUSTAINED, DEAD, 3_000); // $6k, still trading at day 30
+  const midDead = pool([0, 1], DEAD, 3_000); // $6k, gone by day 30
+  const quiet = pool([0], DEAD, 50); // $50
+  assert.equal(launchDayVolume(big), 120_000);
+  const bands = launchDayBands([big, mid, midDead, quiet]);
+  assert.deepEqual(
+    bands.map((b) => [b.id, b.pools, b.day30Alive]),
+    [
+      ['under-1k', 1, 0],
+      ['1k-10k', 2, 1],
+      ['10k-100k', 0, 0],
+      ['100k-plus', 1, 1],
+    ],
+  );
+  const reports = [buildDexReport(DEXES[0], [big, mid]), buildDexReport(DEXES[1], [midDead, quiet])];
+  const cut = launchDayCut(reports);
+  assert.ok(cut);
+  const row = cut.find((r) => r.id === '1k-10k');
+  assert.equal(row?.pools, 2);
+  assert.equal(row?.day30Pct, 50);
+  assert.ok((row?.ciLowPct ?? 100) < 50 && (row?.ciHighPct ?? 0) > 50);
+  // An older report without bands means the cut is unavailable, never partial.
+  assert.equal(launchDayCut([{ ...reports[0], launchDayBands: undefined }, reports[1]]), null);
 });
