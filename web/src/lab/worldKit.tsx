@@ -442,6 +442,9 @@ export function ObservatorySheet({
   onTab,
   narrow,
   csvHref,
+  csvDownload,
+  boardExport,
+  drawerPng = true,
   onPng,
   method,
   embed,
@@ -458,9 +461,12 @@ export function ObservatorySheet({
   index: number;
   onTab: (i: number) => void;
   narrow: boolean;
-  csvHref: string;
-  /** Saves this world's share card. */
-  onPng: () => Promise<void>;
+  csvHref?: string;
+  csvDownload?: () => void;
+  boardExport?: { csvHref?: string; csvDownload?: () => void; png?: boolean };
+  drawerPng?: boolean;
+  /** Share-card fallback for boards with no chart. */
+  onPng?: () => Promise<void>;
   method: ReactNode;
   embed: string;
   source: string;
@@ -471,6 +477,7 @@ export function ObservatorySheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
+  const [pngError, setPngError] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
   const open = detailsOpen ?? localOpen;
   const setOpen = onDetailsChange ?? setLocalOpen;
@@ -484,10 +491,11 @@ export function ObservatorySheet({
   }, []);
   const downloadPng = () => {
     const chart = ref.current?.querySelector<SVGSVGElement>('.obs-body svg[data-chart]');
-    return chart ? exportSvgPng(chart, `origins-${tab.id}`) : onPng();
+    if (chart) return exportSvgPng(chart, `origins-${tab.id}`);
+    return onPng?.() ?? Promise.reject(new Error('Chart unavailable'));
   };
   return (
-    <div className="obs-wrap" style={{ ['--hab' as string]: accent } as CSSProperties}>
+    <div className="obs-wrap" onClick={(e) => { if (e.currentTarget === e.target) onClose(); }} style={{ ['--hab' as string]: accent } as CSSProperties}>
       <section ref={ref} className="obs-sheet" role="dialog" aria-label={`${title} Data Board`} tabIndex={-1}>
         <header className="obs-head">
           <h2 className="obs-title">{title}</h2>
@@ -521,13 +529,17 @@ export function ObservatorySheet({
         </div>
         <footer className="obs-footer">
           <span className="obs-src">Data: {source}</span>
+          {boardExport && <div className="obs-board-export">
+            {boardExport.png && <button type="button" className="obs-tool" onClick={() => void downloadPng().catch(() => setPngError(true))}>{pngError ? 'Retry PNG' : 'PNG'}</button>}
+            <CsvControl href={boardExport.csvHref} download={boardExport.csvDownload} label="CSV" />
+          </div>}
           <button type="button" className="obs-next" aria-label={`Next → ${tabs[next]?.label}`} onClick={() => onTab(next)}>
             Next →
           </button>
         </footer>
       </section>
       {open && (
-        <BoardDetails title={title} source={source} csvHref={csvHref} onPng={downloadPng} embed={embed} onClose={() => setOpen(false)}>
+        <BoardDetails title={title} source={source} csvHref={csvHref} csvDownload={csvDownload} onPng={drawerPng ? downloadPng : undefined} embed={embed} onClose={() => setOpen(false)}>
           {method}
         </BoardDetails>
       )}
@@ -535,11 +547,17 @@ export function ObservatorySheet({
   );
 }
 
-function BoardDetails({ title, source, csvHref, onPng, embed, onClose, children }: {
+function CsvControl({ href, download, label }: { href?: string; download?: () => void; label: string }) {
+  if (href) return <a className="obs-tool" href={href} download>{label}</a>;
+  return download ? <button type="button" className="obs-tool" onClick={download}>{label}</button> : null;
+}
+
+function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClose, children }: {
   title: string;
   source: string;
-  csvHref: string;
-  onPng: () => Promise<void>;
+  csvHref?: string;
+  csvDownload?: () => void;
+  onPng?: () => Promise<void>;
   embed: string;
   onClose: () => void;
   children: ReactNode;
@@ -574,18 +592,20 @@ function BoardDetails({ title, source, csvHref, onPng, embed, onClose, children 
           <h3>{title}</h3>
           <p className="obs-details-source">Data: {source}</p>
           <div className="obs-actions" role="group" aria-label="Export and share">
-            <button type="button" className="obs-tool" disabled={saving === 'busy'} onClick={async () => {
+            {onPng && <button type="button" className="obs-tool" disabled={saving === 'busy'} onClick={async () => {
               setSaving('busy');
               try {
-                await onPng();
+                const chart = ref.current?.querySelector<SVGSVGElement>('.obs-details-body svg[data-chart]');
+                if (chart) await exportSvgPng(chart, chart.dataset.chart || 'origins-chart');
+                else await onPng();
                 setSaving('done');
               } catch {
                 setSaving('error');
               }
             }}>
               {saving === 'busy' ? 'Saving…' : saving === 'done' ? 'PNG saved' : saving === 'error' ? 'Retry PNG' : 'Download PNG'}
-            </button>
-            <a className="obs-tool" href={csvHref} download>Download CSV</a>
+            </button>}
+            <CsvControl href={csvHref} download={csvDownload} label="Download CSV" />
             <button type="button" className="obs-tool" onClick={() => copy('link', window.location.href)}>
               {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy Link'}
             </button>
@@ -604,36 +624,47 @@ function BoardDetails({ title, source, csvHref, onPng, embed, onClose, children 
 
 /** A slide-over panel on the right (a bottom sheet on phones). Escape closes it and returns focus. */
 export function LabDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      close.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      prev?.focus?.({ preventScroll: true });
-    };
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
   }, []);
+  function keepFocus(e: ReactKeyboardEvent<HTMLDialogElement>) {
+    if (e.key !== 'Tab') return;
+    const controls = [...e.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button:enabled, summary, [tabindex="0"]',
+    )].filter((el) =>
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility === 'visible' &&
+      (el.matches('summary') || !el.closest('details:not([open])')),
+    );
+    const edge = e.shiftKey ? controls[0] : controls.at(-1);
+    if (document.activeElement !== edge) return;
+    e.preventDefault();
+    (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+  }
   return (
-    <div className="lab-drawer-wrap">
-      <button type="button" className="lab-drawer-scrim" aria-label={`Close ${title}`} tabIndex={-1} onClick={onClose} />
-      <div ref={ref} className="lab-drawer" role="dialog" aria-label={title} tabIndex={-1}>
-        <div className="lab-drawer-head">
-          <p className="lab-kicker">{title}</p>
-          <button type="button" className="origins-icon-btn" onClick={onClose} aria-label={`Close ${title}`}>
-            <CloseIcon />
-          </button>
-        </div>
-        <div className="lab-drawer-body">{children}</div>
+    <dialog
+      ref={ref}
+      className="lab-drawer"
+      aria-label={title}
+      onKeyDown={keepFocus}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) onClose();
+      }}
+    >
+      <div className="lab-drawer-head">
+        <p className="lab-kicker">{title}</p>
+        <button type="button" className="origins-icon-btn" onClick={onClose} aria-label={`Close ${title}`}>
+          <CloseIcon />
+        </button>
       </div>
-    </div>
+      <div className="lab-drawer-body">{children}</div>
+    </dialog>
   );
 }
 

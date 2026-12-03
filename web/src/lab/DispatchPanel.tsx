@@ -1,13 +1,16 @@
 // The Weekly Data Brief: a deterministic note assembled server-side from computed CoinGecko facts,
-// led by two mini charts from the same feeds the worlds read (30-day volume vs. fee share across the
-// five venues, and $NVDAx's week of hourly onchain volume by NYSE session), with its X thread to copy.
+// led by the DEX fee-share finding and its ready-to-copy X thread.
 
+import { useState } from 'react';
 import type { ExtinctionLabData, FieldDispatchData, OffHoursAsset, RwaBiomeData } from '../../../shared/types.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import { numberedThread, useCopy } from './share.ts';
 import { Attribution } from '../components/Attribution.tsx';
-import { FONT, INK, METRIC, useChartSize } from './chartKit.tsx';
-import { dexWindow, economicsHeadline, fmtUsdShort, humanDates, rankBy30d } from './labData.ts';
+import { ChartTip, FONT, INK, METRIC, useChartSize } from './chartKit.tsx';
+import { dexWindow, economicsHeadline, fmtUsdAxis, fmtUsdShort, humanDates, rankBy30d } from './labData.ts';
+
+import { TimeChart } from './TimeChart.tsx';
+import { activateOnKey } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -18,7 +21,6 @@ export function DispatchPanel({ dispatch, lab, rwa }: { dispatch: Resource<Field
 
   return (
     <section id="dispatch" className="lab-dispatch" aria-labelledby="lab-dispatch-title">
-      {d && <p className="lab-kicker">{humanDates(d.weekLabel)}</p>}
       {!d ? (
         dispatch.loading ? (
           <p className="lab-muted" role="status">
@@ -35,20 +37,6 @@ export function DispatchPanel({ dispatch, lab, rwa }: { dispatch: Resource<Field
       ) : (
         <DispatchBody d={d} lab={lab?.data ?? null} rwa={rwa?.data ?? null} copied={copied} failed={failed} copy={copy} />
       )}
-      <div className="lab-dispatch-downloads">
-        <a className="origins-pill origins-pill-sm" href="/api/dex-economics.csv" download>
-          DEX economics CSV
-        </a>
-        <a className="origins-pill origins-pill-sm" href="/api/survival.csv" download>
-          Survival CSV
-        </a>
-        <a className="origins-pill origins-pill-sm" href="/api/rwa.csv" download>
-          RWA CSV
-        </a>
-        <a className="origins-pill origins-pill-sm" href="/api/world.json" download>
-          World JSON
-        </a>
-      </div>
     </section>
   );
 }
@@ -75,54 +63,57 @@ function DispatchBody({
       <h2 id="lab-dispatch-title" className="lab-dispatch-headline">
         {lab ? economicsHeadline(lab) : d.headline}
       </h2>
-      {(lab || lead) && (
-        <div className="lab-brief-charts">
-          {lab && <ShareMini lab={lab} />}
-          {lead && <SessionMini a={lead} />}
-        </div>
-      )}
-      <p className="lab-dispatch-summary">{humanDates(d.summaryParagraph)}</p>
-      <ul className="lab-dispatch-bullets">
-        {d.bullets.map((raw) => {
-          const b = humanDates(raw);
-          const [head, ...rest] = b.split(': ');
-          return (
-            <li key={raw}>
-              {rest.length ? (
-                <>
-                  <strong>{head}:</strong> {rest.join(': ')}
-                </>
-              ) : (
-                b
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {lab && <ShareMini lab={lab} asOf={d.generatedAt} />}
+      <button type="button" className="origins-btn origins-btn-primary lab-btn lab-dispatch-copy" onClick={() => copy('thread', thread.join('\n\n'))}>
+        {copied === 'thread' ? 'Copied!' : failed === 'thread' ? 'Copy blocked' : 'Copy X thread'}
+      </button>
+      <details className="lab-dispatch-breakdown">
+        <summary>Full breakdown &amp; exports</summary>
+        {lead && <SessionMini a={lead} />}
+        <p className="lab-dispatch-summary">{humanDates(d.summaryParagraph)}</p>
+        <ul className="lab-dispatch-bullets">
+          {d.bullets.map((raw) => {
+            const b = humanDates(raw);
+            const [head, ...rest] = b.split(': ');
+            return (
+              <li key={raw}>
+                {rest.length ? (
+                  <>
+                    <strong>{head}:</strong> {rest.join(': ')}
+                  </>
+                ) : (
+                  b
+                )}
+              </li>
+            );
+          })}
+        </ul>
 
-      <div className="lab-thread-head">
-        <h3>X thread · {thread.length} posts</h3>
-        <button type="button" className="origins-btn origins-btn-primary lab-btn" onClick={() => copy('thread', thread.join('\n\n'))}>
-          {copied === 'thread' ? 'Copied!' : failed === 'thread' ? 'Copy blocked' : `Copy X thread (${thread.length} posts)`}
-        </button>
-      </div>
-      <ol className="lab-thread">
-        {thread.map((post, i) => (
-          <li key={i}>
-            <p>{post}</p>
-            <span className="lab-thread-count">{post.length} / 280</span>
-          </li>
-        ))}
-      </ol>
-      <p className="lab-footnote">
-        Every sentence is assembled from computed numbers, no model writes it. <Attribution variant="footer" />
-      </p>
+        <div className="lab-dispatch-downloads">
+          <a className="origins-pill origins-pill-sm" href="/api/dex-economics.csv" download>
+            DEX economics CSV
+          </a>
+          <a className="origins-pill origins-pill-sm" href="/api/survival.csv" download>
+            Survival CSV
+          </a>
+          <a className="origins-pill origins-pill-sm" href="/api/rwa.csv" download>
+            RWA CSV
+          </a>
+          <a className="origins-pill origins-pill-sm" href="/api/world.json" download>
+            World JSON
+          </a>
+        </div>
+        <p className="lab-footnote">
+          <Attribution variant="footer" />
+        </p>
+      </details>
     </>
   );
 }
 
 /** Each venue's share of the five venues' 30-day volume (blue) beside its share of their fees (amber). */
-function ShareMini({ lab }: { lab: ExtinctionLabData }) {
+function ShareMini({ lab, asOf }: { lab: ExtinctionLabData; asOf: string }) {
+  const [hot, setHot] = useState<string | null>(null);
   const [ref, w] = useChartSize<HTMLDivElement>();
   const rows = rankBy30d(lab).map((x) => ({ x, ...dexWindow(x, '30d') }));
   const tv = rows.reduce((s, r) => s + (r.vol ?? 0), 0);
@@ -131,20 +122,26 @@ function ShareMini({ lab }: { lab: ExtinctionLabData }) {
   const share = rows.map((r) => ({ name: r.x.name, v: ((r.vol ?? 0) / tv) * 100, f: ((r.fees ?? 0) / tf) * 100 }));
   const top = Math.max(...share.map((s) => Math.max(s.v, s.f)));
   const labW = 74;
-  const H = share.length * 26 + 6;
+  const rowH = 44;
+  const H = share.length * rowH;
+  const active = share.find((s) => s.name === hot);
   const bar = (p: number) => Math.max(1, (p / top) * (w - labW - 40));
   return (
     <figure className="lab-brief-chart">
       <figcaption>
-        30d volume <i style={{ background: METRIC.volume }} /> vs. fee share <i style={{ background: METRIC.fees }} />
+        <span>30 days through {humanDates(asOf.slice(0, 10))} UTC</span>
+        <span><i style={{ background: METRIC.volume }} /> Volume share <i style={{ background: METRIC.fees }} /> Fee share</span>
       </figcaption>
       <div ref={ref}>
         {w > 0 && (
-          <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="img" aria-label={share.map((s) => `${s.name} ${Math.round(s.v)}% of volume, ${Math.round(s.f)}% of fees`).join('; ')}>
+          <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="group" aria-label="Volume and fee share by venue">
             {share.map((s, k) => {
-              const y = 4 + k * 26;
+              const y = k * rowH + 10;
               return (
-                <g key={s.name}>
+                <g key={s.name} role="button" tabIndex={0} aria-label={`${s.name}, ${s.v.toFixed(1)}% of volume, ${s.f.toFixed(1)}% of fees`}
+                  onFocus={() => setHot(s.name)} onBlur={() => setHot(null)} onPointerEnter={() => setHot(s.name)} onPointerLeave={() => setHot(null)}
+                  onClick={() => setHot(s.name)} onKeyDown={activateOnKey(() => setHot(s.name))}>
+                  <rect x={0} y={k * rowH} width={w} height={rowH} rx={4} fill={hot === s.name ? 'rgba(255,255,255,.06)' : 'transparent'} />
                   <text x={0} y={y + 13} fontSize={12} fontWeight={600} fill={INK.text}>
                     {s.name}
                   </text>
@@ -161,6 +158,10 @@ function ShareMini({ lab }: { lab: ExtinctionLabData }) {
             })}
           </svg>
         )}
+        {active && <ChartTip title={active.name} side="r" rows={[
+          { name: 'Volume share', value: `${active.v.toFixed(1)}%` },
+          { name: 'Fee share', value: `${active.f.toFixed(1)}%` },
+        ]} />}
       </div>
     </figure>
   );
@@ -168,32 +169,23 @@ function ShareMini({ lab }: { lab: ExtinctionLabData }) {
 
 /** A week of hourly onchain volume for the lead xStock, amber while the NYSE was open, blue while it was shut. */
 function SessionMini({ a }: { a: OffHoursAsset }) {
-  const [ref, w] = useChartSize<HTMLDivElement>();
   const pts = a.hourlyPoints;
-  const vols = pts.map((p) => p.volumeUsd ?? 0);
-  const max = Math.max(...vols);
-  if (!max) return null;
-  const H = 110;
-  const slot = w / Math.max(1, pts.length);
+  if (!pts.some((p) => (p.volumeUsd ?? 0) > 0)) return null;
   return (
     <figure className="lab-brief-chart">
       <figcaption>
-        ${a.symbol} hourly volume, 7d · <i style={{ background: '#d28e05' }} /> NYSE open <i style={{ background: '#338ced' }} /> closed
+        ${a.symbol} top-pool hourly volume · <i style={{ background: '#d28e05' }} /> NYSE open <i style={{ background: '#338ced' }} /> closed
       </figcaption>
-      <div ref={ref}>
-        {w > 0 && (
-          <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="img" aria-label={`$${a.symbol} traded ${fmtUsdShort(a.totalVolume7dUsd ?? 0)} onchain over 7 days, ${Math.round(a.offHoursVolumeSharePct ?? 0)}% while the NYSE was closed`}>
-            <line x1={0} x2={w} y1={H - 18} y2={H - 18} stroke={INK.base} />
-            {vols.map((v, k) => {
-              const h = (v / max) * (H - 24);
-              return h > 0.2 ? <rect key={k} x={f1(k * slot)} y={f1(H - 18 - h)} width={f1(Math.max(1, slot - 0.5))} height={f1(h)} fill={pts[k].nyseOpen ? '#d28e05' : '#338ced'} /> : null;
-            })}
-            <text x={0} y={H - 4} fontSize={11} fill={INK.axis}>
-              {a.offHoursVolumeSharePct !== undefined ? `${Math.round(a.offHoursVolumeSharePct)}% of ${fmtUsdShort(a.totalVolume7dUsd ?? 0)} traded while the NYSE was closed` : ''}
-            </text>
-          </svg>
-        )}
-      </div>
+      <TimeChart
+        ts={pts.map((p) => p.ts)}
+        series={[
+          { id: 'open', name: 'NYSE open', color: '#d28e05', values: pts.map((p) => p.nyseOpen ? p.volumeUsd ?? null : null) },
+          { id: 'closed', name: 'NYSE closed', color: '#338ced', values: pts.map((p) => !p.nyseOpen ? p.volumeUsd ?? null : null) },
+        ]}
+        kind="bars" height={150} yFmt={fmtUsdAxis} vFmt={(v) => fmtUsdShort(v)}
+        title={(i) => `${new Date(pts[i].ts).toISOString().slice(0, 16).replace('T', ' ')} UTC`}
+        label={`${a.symbol} hourly top-pool volume by NYSE session`}
+      />
     </figure>
   );
 }

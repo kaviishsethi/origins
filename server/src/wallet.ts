@@ -1995,7 +1995,7 @@ export async function getWalletLife(
 ): Promise<WalletLife> {
   if (!isValidSolanaAddress(address)) throw new InvalidWalletAddressError(address);
 
-  const key = `origins:wallet:v13:${address}:${todayIso()}`;
+  const key = `origins:wallet:v14:${address}:${todayIso()}`;
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });

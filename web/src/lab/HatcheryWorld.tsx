@@ -9,12 +9,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DexId, DexSurvivalReport, ExtinctionLabData } from '../../../shared/types.ts';
 import { ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
-import { exportExtinctionLabPng } from '../export/mediaCards.ts';
 import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/atmosphere.ts';
 import { PALETTES } from '../world/palettes.ts';
 import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
-import { Seg, VENUE_COLOR, downloadCsv, useNarrow, useSeriesToggle } from './chartKit.tsx';
-import { MarketOptions, MarketView, SampleView, VenueView, venueLead, type DexView, type MarketState } from './DexBoards.tsx';
+import { Seg, VENUE_COLOR, downloadCsv, useNarrow } from './chartKit.tsx';
+import { MarketView, SampleView, VenueView, marketCsvRows, poolCsvRows, venueLead, type DexView, type MarketState } from './DexBoards.tsx';
 import { ArrowLeftIcon, ArrowRightIcon, LabIcon } from './LabIcon.tsx';
 import { checkpoint, dexWindow, economicsHeadline, fmtUsdShort, isDexId, pct0, rankBy30d } from './labData.ts';
 import { embedSnippet } from './share.ts';
@@ -81,21 +80,39 @@ export function HatcheryWorld({
   });
   const [view, setView] = useState<DexView>(() => {
     const q = labParam('view');
-    return q === 'venue' || q === 'sample' ? q : 'market';
+    return q === 'pools' || q === 'venue' ? 'pools' : q === 'survival' || q === 'sample' ? 'survival' : null;
   });
   const [lens, setLens] = useState<Lens>('fees');
-  const series = useSeriesToggle();
-  const [market, setMarket] = useState<Omit<MarketState, 'series'>>({ chart: 'history', metric: 'volume', share: false, days: 365, win: '30d', sort: { key: 'vol', dir: -1 } });
+  const [market, setMarket] = useState<MarketState>(() => {
+    const c = labParam('chart');
+    const m = labParam('metric');
+    const days = labParam('days');
+    const win = labParam('window');
+    const sort = labParam('sort');
+    return {
+      chart: c === 'all' || c === 'map' || c === 'compare' ? c : 'venue',
+      metric: m === 'fees' || m === 'rate' || m === 'share' || m === 'volume' ? m : c === 'all' ? 'share' : 'volume',
+      days: days === '365' ? 365 : days === '90' ? 90 : 30,
+      win: win === '24h' || win === '7d' ? win : '30d',
+      sort: { key: sort === 'fees' || sort === 'rate' || sort === 'name' ? sort : 'vol', dir: labParam('dir') === 'asc' ? 1 : -1 },
+    };
+  });
   const board = useDataBoard(reducedMotion);
   const index = Math.max(0, ranked.findIndex((d) => d.dexId === dexId));
   const d = ranked[index] ?? null;
   useEffect(() => {
-    if (d) setLabParams({ dex: d.dexId, view });
-  }, [d, view]);
+    if (d) setLabParams({
+      dex: d.dexId, view, chart: market.chart, metric: market.metric, days: String(market.days),
+      window: market.chart === 'compare' ? market.win : null,
+      sort: market.chart === 'compare' ? market.sort.key : null,
+      dir: market.chart === 'compare' ? (market.sort.dir === 1 ? 'asc' : 'desc') : null,
+    });
+  }, [d, view, market]);
 
   /** From the world, walk and open on arrival; inside the sheet a tab swaps the board at once. */
-  const go = (i: number) => {
+  const pick = (i: number, reset: boolean) => {
     const j = Math.max(0, Math.min(ranked.length - 1, i));
+    if (reset) setMarket((m) => ({ ...m, chart: 'venue', metric: 'volume', days: 30 }));
     if (j === index) {
       if (!board.open) board.show();
       return;
@@ -103,10 +120,10 @@ export function HatcheryWorld({
     if (!board.open) board.arm();
     setDexId(ranked[j]?.dexId ?? null);
   };
+  const go = (i: number) => pick(i, true);
   useWorldKeys(keysEnabled && ranked.length > 0, ranked.length, index, go, board.open ? board.close : onMap);
 
   const tabs: SheetTab[] = ranked.map((x) => ({ id: x.dexId, label: x.name, color: VENUE_COLOR[x.dexId] }));
-  const marketState = { ...market, series };
   const setMarketState = (p: Partial<MarketState>) => setMarket((m) => ({ ...m, ...p }));
   const pump = data?.dexes.filter((x) => x.dexId === 'pump-fun' || x.dexId === 'pumpswap') ?? [];
   const pumpFees = pump.reduce((sum, x) => sum + (dexWindow(x, '30d').fees ?? 0), 0);
@@ -118,7 +135,7 @@ export function HatcheryWorld({
 
   return (
     <div className={`lab-world lab-world-hatchery${split ? ' is-split' : ''}${board.open ? ' is-reading' : ''}`}>
-      <HatcheryStage ranked={ranked} index={index} onPick={go} lens={lens} split={split} reducedMotion={reducedMotion} onArrive={board.arrive} />
+      <HatcheryStage reading={board.open} ranked={ranked} index={index} onPick={go} lens={lens} split={split} reducedMotion={reducedMotion} onArrive={board.arrive} />
 
       <header className="lab-world-head">
         <div className="lab-world-nav">
@@ -184,52 +201,37 @@ export function HatcheryWorld({
           index={index}
           onTab={go}
           narrow={narrow}
-          csvHref={view === 'sample' ? '/api/survival.csv' : '/api/dex-economics.csv'}
-          onPng={() => exportExtinctionLabPng(data)}
+          csvHref={view === 'survival' ? '/api/survival.csv' : undefined}
+          csvDownload={view === 'pools' ? () => downloadCsv(`origins-${d.dexId}-top-pools`, poolCsvRows(d)) : undefined}
+          boardExport={{
+            csvDownload: () => downloadCsv(`origins-dex-${market.chart === 'venue' ? d.dexId : market.chart}`, marketCsvRows(data, ranked, d.dexId, market)),
+            png: market.chart === 'map'
+              ? ranked.some((venue) => { const { vol, fees } = dexWindow(venue, '30d'); return (vol ?? 0) > 0 && fees !== null; })
+              : market.chart !== 'compare' && (data.dailyVenueSeries?.length ?? 0) > 1,
+          }}
+          drawerPng={view === 'survival' ? ranked.some((venue) => venue.sampleSize > 0) : Boolean(d.usage24h?.topPools?.length)}
           embed={embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} · DEX Economics · Origins`)}
-          detailsOpen={view !== 'market'}
-          onDetailsChange={(open) => setView(open ? 'venue' : 'market')}
+          detailsOpen={view !== null}
+          onDetailsChange={(open) => setView(open ? 'pools' : null)}
           detailsLabel={narrow ? 'Learn more' : 'Learn more (Pools & Survival) →'}
           source="DeFiLlama · CoinGecko"
           method={
             <>
-              <Seg label="Dex analysis" value={view} onChange={setView} options={[[ 'venue', 'Top 5 Pools' ], [ 'sample', 'Launch Survival' ]]} />
-              {view === 'venue' && (
-                <>
-                  <h3>Venue economics</h3>
-                  <p>{venueLead(d, data)}</p>
-                  <VenueView d={d} lab={data} />
-                </>
-              )}
-              {view === 'sample' && <SampleView d={d} lab={data} ranked={ranked} onPick={go} />}
+              <Seg label="DEX analysis" value={view ?? 'pools'} onChange={setView} options={[[ 'pools', 'Top 5 Pools' ], [ 'survival', 'Launch Survival' ]]} />
+              {view === 'pools' && <VenueView d={d} />}
+              {view === 'survival' && <SampleView d={d} lab={data} ranked={ranked} onPick={(i) => pick(i, false)} />}
               <h3>Methodology</h3>
-              <DexMethod lab={data} d={d} />
-              <MarketOptions st={marketState} set={setMarketState} />
+              <p>DeFiLlama reports protocol-wide daily volume and fees on complete UTC days. Fee share divides each venue’s fees by the five venues’ daily total. CoinGecko ranks each venue’s top pools by rolling 24-hour volume.</p>
+              <p className="obs-method-all">{data.method}</p>
             </>
           }
           onClose={board.close}
         >
-          <SheetLead>{lead}</SheetLead>
-          <MarketView lab={data} ranked={ranked} active={d.dexId} onPick={go} st={marketState} set={setMarketState} />
+          <SheetLead>{market.chart === 'venue' ? venueLead(d) : market.chart === 'all' ? lead : market.chart === 'map' ? 'Effective fee rates across the five tracked Solana DEXs.' : 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
+          <MarketView lab={data} ranked={ranked} active={d.dexId} onPick={(i) => pick(i, false)} st={market} set={setMarketState} />
         </ObservatorySheet>
       )}
     </div>
-  );
-}
-
-function DexMethod({ lab, d }: { lab: ExtinctionLabData; d: DexSurvivalReport }) {
-  const daily = lab.dailyVenueSeries ?? [];
-  const exportDaily = () => downloadCsv('dex-daily-history', [
-    ['date', ...lab.dexes.flatMap((x) => [`${x.dexId}_volume_usd`, `${x.dexId}_fees_usd`])],
-    ...daily.map((p) => [p.date, ...lab.dexes.flatMap((x) => [p.volumeByDex[x.dexId], p.feesByDex[x.dexId]])]),
-  ]);
-  return (
-    <>
-      <p>DeFiLlama provides protocol-wide volume and fees for all pools per complete UTC day. The stack puts the selected venue on the baseline. Share divides each venue’s metric by the visible venues’ daily total. The 30-day fee rate map plots volume against fees, with dashed rays for constant fees ÷ volume.</p>
-      <p>CoinGecko onchain ranks each venue’s top pools by 24-hour volume. Launch Survival uses a GeckoTerminal-indexed sample. {d.name} day 30 survival: {pct0(checkpoint(d, 'Day 30')?.survivalRatePct ?? NaN)}.</p>
-      <p className="obs-method-all">{lab.method}</p>
-      {daily.length > 0 && <button className="obs-tool" type="button" onClick={exportDaily}>Download Daily History CSV</button>}
-    </>
   );
 }
 
@@ -255,6 +257,7 @@ function lensLabel(d: DexSurvivalReport, lens: Lens): [string, string] {
 }
 
 function HatcheryStage({
+  reading,
   ranked,
   index,
   onPick,
@@ -263,6 +266,7 @@ function HatcheryStage({
   reducedMotion,
   onArrive,
 }: {
+  reading: boolean;
   ranked: DexSurvivalReport[];
   index: number;
   onPick: (i: number) => void;
@@ -346,7 +350,7 @@ function HatcheryStage({
   const still = geo && !follow ? shot(...(geo.stops[index] ?? [0, 0])) : null;
 
   return (
-    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}${follow ? ' is-follow' : ''}`}>
+    <div ref={ref} inert={reading || undefined} aria-hidden={reading || undefined} className={`lab-stage${reducedMotion ? ' is-still' : ''}${follow ? ' is-follow' : ''}`}>
       {geo && (
         <svg className="lab-stage-svg" viewBox={`0 0 ${w} ${h}`} width={w} height={h}>
           <g dangerouslySetInnerHTML={{ __html: ATMOSPHERE_DEFS }} />
@@ -625,7 +629,7 @@ function LensToggle({ lens, onLens }: { lens: Lens; onLens: (l: Lens) => void })
 
 const CHECKPOINTS = ['Day 1', 'Day 7', 'Day 30', 'Today'] as const;
 
-/** Four checkpoint columns on an absolute 0–100% scale, each with its ±95% margin band. */
+/** Four checkpoint estimates on an absolute 0–100% scale, with Wilson bounds when supplied. */
 export function SurvivalBars({ d, tall = false }: { d: DexSurvivalReport; tall?: boolean }) {
   const VW = 260;
   const VH = tall ? 190 : 150;
@@ -650,13 +654,16 @@ export function SurvivalBars({ d, tall = false }: { d: DexSurvivalReport; tall?:
         if (!c) return null;
         const x = left + gap / 2 + i * (colW + gap);
         const r = c.survivalRatePct;
-        const m = c.marginOfErrorPct;
-        const labelY = Math.max(top - 4, Y(Math.min(100, r + m)) - 6);
+        const lo = c.ciLowPct;
+        const hi = c.ciHighPct;
+        const labelY = Math.max(top - 4, Y(hi ?? r) - 6);
         return (
           <g key={k} className={k === 'Today' ? 'is-today' : k === 'Day 30' ? 'is-key' : undefined}>
             <rect x={x} y={Y(r)} width={colW} height={Math.max(1, bottom - Y(r))} rx={6} className="lab-bars-bar" />
-            <rect x={x - 3} y={Y(r + m)} width={colW + 6} height={Math.max(1, Y(r - m) - Y(r + m))} rx={4} className="lab-bars-band" />
-            <line x1={x + colW / 2} x2={x + colW / 2} y1={Y(r + m)} y2={Y(r - m)} className="lab-bars-whisker" />
+            {lo != null && hi != null && <>
+              <rect x={x - 3} y={Y(hi)} width={colW + 6} height={Math.max(1, Y(lo) - Y(hi))} rx={4} className="lab-bars-band" />
+              <line x1={x + colW / 2} x2={x + colW / 2} y1={Y(hi)} y2={Y(lo)} className="lab-bars-whisker" />
+            </>}
             <text x={x + colW / 2} y={labelY} textAnchor="middle" className="lab-bars-value">
               {pct0(r)}
             </text>

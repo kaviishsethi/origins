@@ -18,7 +18,7 @@ import {
   TUNABLE_ERA_KEYS,
 } from '../../shared/eras.ts';
 import type { DailyPoint, DetectedEra, EcosystemCreature, EraThresholds } from '../../shared/types.ts';
-import { PERSONA_THRESHOLDS, scorePersonas } from '../../shared/personas.ts';
+import { PERSONAS, PERSONA_THRESHOLDS, scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
 import { pickBestWorst, tradeStory, withSampleLabel } from '../src/wallet.ts';
 import { SAMPLE_WALLETS } from '../src/samples.ts';
@@ -565,7 +565,8 @@ test('scorePersonas: a weak secondary score never becomes a trait chip', () => {
   assert.equal(result.primary.id, 'fossil-collector');
   const shellback = result.scores.find((s) => s.id === 'shellback')!.score;
   assert.ok(shellback > 0 && shellback < 0.05);
-  assert.deepEqual(result.traits, []);
+  const persona = PERSONAS.find((persona) => persona.id === result.primary.id)!;
+  assert.deepEqual(result.traits, [{ id: result.primary.id, name: result.primary.name, label: persona.trait }]);
 
   // A strong secondary does surface, and the chip labels stay distinct.
   const strong = scorePersonas({ ...neutral, fossilCount: 10, memeTradeShare: 0.6, medianHoldDays: 60 });
@@ -581,7 +582,8 @@ test('scorePersonas: returns all eight scores, ranked, plus up to two traits', (
     assert.ok(result.scores[i - 1].score >= result.scores[i].score);
   }
   assert.ok(result.traits.length <= 2);
-  assert.ok(result.traits.every((trait) => trait.id !== result.primary.id));
+  const persona = PERSONAS.find((persona) => persona.id === result.primary.id)!;
+  assert.deepEqual(result.traits, [{ id: result.primary.id, name: result.primary.name, label: persona.trait }]);
 });
 
 // --- Trade stories (matched price, never a transfer-inflated %) ---

@@ -36,7 +36,7 @@ const CHART_TTL_MS = 60 * 60_000;
 const ONCHAIN_TTL_MS = 30 * 60_000;
 const GOLD_TTL_MS = 6 * 60 * 60_000;
 const ISSUERS_TTL_MS = 24 * 60 * 60_000;
-const RWA_KEY = 'origins:rwa:v6';
+const RWA_KEY = 'origins:rwa:v7';
 const POOL_VOLUME_TTL_MS = 60 * 60_000;
 const SUPPLY_TTL_MS = 60 * 60_000;
 /** CoinGecko onchain `tokens/multi` takes at most 30 addresses per call. */
@@ -261,7 +261,7 @@ export function tradfiScaleItem(b: TradFiBenchmark, tokenizedUsd: number, tradfi
 
 /**
  * Every benchmark whose category has a market cap; gold is valued at `goldPriceUsd` per troy ounce. When
- * `gold` (the latest /rwas/gold daily close) is given, tokenized gold's size and volume come from it instead
+ * `gold` (the latest matched PAXG and XAUT daily close) is given, tokenized gold's size and volume come from it instead
  * of the category, so the scale bar and the gold chart quote one value.
  */
 export function buildTradfiScale(
@@ -437,9 +437,20 @@ export interface GoldSeries {
  * where the price series has the same day. Market cap is the spine: a day without it is not a point.
  */
 export function parseGoldChart(body: RawGoldChart | null | undefined, maxDays = GOLD_DAYS): GoldSeries {
-  const caps = lastByCloseDate(body?.tokenized_market_caps);
-  const prices = lastByCloseDate(body?.tokenized_prices);
-  const volumes = lastByCloseDate(body?.tokenized_total_volumes);
+  return goldSeriesFromCloses(
+    lastByCloseDate(body?.tokenized_market_caps),
+    lastByCloseDate(body?.tokenized_prices),
+    lastByCloseDate(body?.tokenized_total_volumes),
+    maxDays,
+  );
+}
+
+function goldSeriesFromCloses(
+  caps: Map<string, number>,
+  prices: Map<string, number>,
+  volumes: Map<string, number>,
+  maxDays = GOLD_DAYS,
+): GoldSeries {
   const history: GoldHistoryPoint[] = [...caps.entries()].slice(-maxDays).map(([date, cap]) => {
     const price = prices.get(date);
     return {
@@ -564,7 +575,7 @@ const RWA_BASE_METHOD =
   'Turnover: CoinGecko category 24 h volume ÷ category market cap. ' +
   'Adoption: holders from CoinGecko onchain token info; 24 h traders and swaps summed across each mint’s top Solana pools (pool-level, not distinct wallets). ' +
   'Solana RWA protocols: DeFiLlama TVL on Solana for protocols in its RWA category. ' +
-  'Gold: CoinGecko’s tokenized gold RWA series, one daily close per trading day (the 00:00 UTC point is the previous day’s close); its latest close is also the gold scale value. ' +
+  'Gold: CoinGecko PAXG + XAUT market caps on matched daily closes (the 00:00 UTC point is the previous day’s close); its latest close is also the gold scale value. ' +
   'Onchain volume: hourly candles of each xStock’s top Solana pool (by 24 h volume), split by NYSE session at the candle midpoint. ';
 
 export const RWA_METHOD = RWA_BASE_METHOD +
@@ -577,7 +588,7 @@ const REGISTRY_RWA_METHOD = RWA_BASE_METHOD +
 
 export const RWA_CSV_HEADER = ['section', 'asset_id', 'symbol', 'metric', 'value', 'unit', 'source', 'generated_at'] as const;
 
-/** Tokenized gold comes from the /rwas/gold series whenever the payload has it (see buildTradfiScale). */
+/** Tokenized gold comes from the matched PAXG and XAUT series whenever the payload has it (see buildTradfiScale). */
 const scaleSource = (rwa: RwaBiomeData, s: TradFiScaleItem): string =>
   s.id === 'gold' && (rwa.goldHistory365d?.length ?? 0) > 0 ? 'CoinGecko RWA gold (latest daily close)' : `CoinGecko category ${s.coingeckoCategoryId}`;
 
@@ -825,11 +836,40 @@ async function categoryCaps(cfg: CoinGeckoConfig): Promise<RawCategoryRow[]> {
   );
 }
 
+interface GoldTokenChart {
+  market_caps?: Array<[number, number]>;
+  prices?: Array<[number, number]>;
+  total_volumes?: Array<[number, number]>;
+}
+
+/** A combined close needs both dominant tokens on the same trading day. */
+export function combineGoldTokenCharts(paxg: GoldTokenChart, xaut: GoldTokenChart): GoldSeries {
+  const pairs = (left: Array<[number, number]> | undefined, right: Array<[number, number]> | undefined, divisor = 1) => {
+    const byDay = lastByCloseDate(right);
+    const combined = new Map<string, number>();
+    for (const [date, value] of lastByCloseDate(left)) {
+      const other = byDay.get(date);
+      if (other !== undefined) combined.set(date, (value + other) / divisor);
+    }
+    return combined;
+  };
+  return goldSeriesFromCloses(
+    pairs(paxg.market_caps, xaut.market_caps),
+    pairs(paxg.prices, xaut.prices, 2),
+    pairs(paxg.total_volumes, xaut.total_volumes),
+  );
+}
+
 async function goldSeries(cfg: CoinGeckoConfig): Promise<GoldSeries> {
   return rwaCache().getOrFetch(
-    'gold-chart:v2',
+    'gold-chart:v3',
     GOLD_TTL_MS,
-    async () => parseGoldChart(await cgGetUncached<RawGoldChart>(cfg, '/rwas/gold/market_chart', { vs_currency: 'usd', days: GOLD_DAYS })),
+    async () => {
+      const [paxg, xaut] = await Promise.all(['pax-gold', 'tether-gold'].map((coin) =>
+        cgGetUncached<GoldTokenChart>(cfg, `/coins/${coin}/market_chart`, { vs_currency: 'usd', days: GOLD_DAYS }),
+      ));
+      return combineGoldTokenCharts(paxg, xaut);
+    },
     { allowStaleOnError: true },
   );
 }

@@ -12,6 +12,7 @@ import { formatWalletCsv, getWalletLife, InvalidWalletAddressError, isValidSolan
 import { SAMPLE_WALLETS } from './samples.ts';
 import { formatDexEconomicsCsv, formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
 import { getFieldDispatch } from './dispatch.ts';
+import { formatRwaCatalogCsv, querySolanaRwaCatalog } from './tokensXyz.ts';
 import { formatRwaCsv, getRwaData } from './rwa.ts';
 import type { SampleWalletMeta } from '../../shared/types.ts';
 
@@ -59,6 +60,28 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
     }
   });
 
+  app.get(['/api/rwa/catalog', '/api/rwa/catalog.csv'], async (req, res) => {
+    const param = (key: string) => typeof req.query[key] === 'string' ? req.query[key] : undefined;
+    const csv = req.path.endsWith('.csv');
+    try {
+      const result = await querySolanaRwaCatalog({
+        q: param('q'),
+        bucket: param('bucket'),
+        sort: param('sort'),
+        dir: param('dir'),
+        limit: csv ? Infinity : Math.min(100, Math.max(1, Number.parseInt(param('limit') ?? '', 10) || 25)),
+        offset: csv ? 0 : Math.max(0, Number.parseInt(param('offset') ?? '', 10) || 0),
+      }, async () => (await getRwaData(cfg)).solanaCatalog);
+      if (csv) {
+        res.type('text/csv').attachment('solana-rwa-catalog.csv').send(formatRwaCatalogCsv(result.items));
+      } else {
+        res.json(result);
+      }
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
   app.get('/api/rwa.csv', async (_req, res) => {
     try {
       const csv = formatRwaCsv(await getRwaData(cfg));
@@ -83,7 +106,7 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
   // Open data: the lab as CSV and the whole world as JSON, as downloads.
   app.get('/api/survival.csv', async (_req, res) => {
     try {
-      const csv = formatSurvivalCsv(await getExtinctionLab(cfg));
+      const csv = formatSurvivalCsv(await getExtinctionLab(cfg), true);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="origins-solana-extinction-lab.csv"');
       res.send(csv);

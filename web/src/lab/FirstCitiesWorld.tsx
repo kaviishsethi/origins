@@ -23,7 +23,7 @@ import { Moon, SkyLayer, buildTowers, ridgeBand, ridgeFn } from './BiomeBackdrop
 import { useNarrow } from './chartKit.tsx';
 import { ArrowLeftIcon, ArrowRightIcon, SkyIcon } from './LabIcon.tsx';
 import { fmtCount, fmtShare, fmtUsdShort } from './labData.ts';
-import { CLASS_NAME, ClockBoard, ClockDetails, GoldBoard, GoldDetails, LeadersBoard, LeadersDetails, SolanaBoard, SolanaDetails, StackBoard, StackDetails, goldSeries, stackClasses } from './RwaBiome.tsx';
+import { CLASS_NAME, ClockBoard, ClockDetails, GoldBoard, GoldDetails, LeadersBoard, LeadersDetails, SolanaBoard, SolanaDetails, StackBoard, StackDetails, exportGoldCsv, goldSeries, stackClasses, useCatalogQuery } from './RwaBiome.tsx';
 import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import '../styles/rwa-boards.css';
@@ -147,6 +147,7 @@ export function FirstCitiesWorld({
   const day = hour ? hour.nyseOpen : manualDay;
   const clockTs = hour?.ts ?? Date.now();
   const district = DISTRICTS[index];
+  const catalog = useCatalogQuery(board.open && district.id === 'plaza');
   const selectedAsset = assetId || citizens[0]?.coinId || '';
   const ticker = tickerId || data?.offHours[0]?.coinId || '';
   const tabs: SheetTab[] = DISTRICTS.map((d) => ({ id: d.id, label: d.sign, color: d.accent }));
@@ -170,6 +171,7 @@ export function FirstCitiesWorld({
   return (
     <div className={`lab-world lab-world-city${split ? ' is-split' : ''}${board.open ? ' is-reading' : ''}`}>
       <CityStage
+        reading={board.open}
         data={data}
         citizens={citizens}
         index={index}
@@ -239,7 +241,9 @@ export function FirstCitiesWorld({
           index={index}
           onTab={go}
           narrow={narrow}
-          csvHref="/api/rwa.csv"
+          csvHref={district.id === 'plaza' ? catalog.csvHref : district.id === 'mint' ? undefined : '/api/rwa.csv'}
+          csvDownload={district.id === 'mint' && data ? () => exportGoldCsv(data) : undefined}
+          boardExport={district.id === 'plaza' ? { csvHref: catalog.csvHref } : undefined}
           onPng={() => (data ? exportRwaPng(data) : Promise.reject(new Error('No data yet.')))}
           embed={embedSnippet('/embed/rwa', 'RWAs vs. Wall Street · Origins', 680)}
           source={district.id === 'plaza' && !data?.solanaCatalog?.note.includes('Tokens.xyz') ? 'CoinGecko · DeFiLlama' : district.source}
@@ -278,7 +282,7 @@ export function FirstCitiesWorld({
             <>
               {district.id === 'stack' && <StackBoard data={data} selected={scaleId} />}
               {district.id === 'clock' && <ClockBoard data={data} tickerId={ticker} onTicker={setTickerId} onHour={setHour} />}
-              {district.id === 'plaza' && <SolanaBoard data={data} selected={selectedAsset} />}
+              {district.id === 'plaza' && <SolanaBoard data={data} selected={selectedAsset} query={catalog} />}
               {district.id === 'hall' && <LeadersBoard data={data} />}
               {district.id === 'mint' && <GoldBoard data={data} />}
             </>
@@ -292,6 +296,7 @@ export function FirstCitiesWorld({
 // --- The stage --------------------------------------------------------------------------------
 
 interface StageProps {
+  reading: boolean;
   data: RwaBiomeData | null;
   citizens: SolanaRwaAsset[];
   index: number;
@@ -310,7 +315,7 @@ interface StageProps {
 }
 
 function CityStage(p: StageProps) {
-  const { index, split, reducedMotion, day } = p;
+  const { index, split, reducedMotion, day, reading } = p;
   const [ref, { w, h }] = useElementSize<HTMLDivElement>();
   const n = DISTRICTS.length;
   // Handlers are fresh closures every parent render; read them through a ref so the memoized district
@@ -322,8 +327,8 @@ function CityStage(p: StageProps) {
     if (!w || !h) return null;
     // The world fills the screen: no rail to leave room for, only the camera's 5% push-in at the edges.
     const openR = w;
-    const marginL = split ? 90 : Math.max(110, w * 0.09);
-    const marginR = split ? 90 : marginL + w * 0.06 + 30;
+    const marginL = split ? 155 : Math.max(236, w * 0.17);
+    const marginR = split ? 90 : w * 0.15 + 30;
     // Centre-to-centre spacing follows each pair's share of room.
     const steps = WEIGHTS.slice(1).map((wt, i) => (wt + WEIGHTS[i]) / 2);
     const units = steps.reduce((a, b) => a + b, 0);
@@ -379,7 +384,7 @@ function CityStage(p: StageProps) {
   }
 
   return (
-    <div ref={ref} className={`lab-stage${reducedMotion ? ' is-still' : ''}`}>
+    <div ref={ref} inert={reading || undefined} aria-hidden={reading || undefined} className={`lab-stage${reducedMotion ? ' is-still' : ''}`}>
       {geo && (
         <svg className="lab-stage-svg" viewBox={`0 0 ${w} ${h}`} width={w} height={h}>
           <g dangerouslySetInnerHTML={{ __html: ATMOSPHERE_DEFS }} />
@@ -454,7 +459,7 @@ function districtStat(id: DistrictId, data: RwaBiomeData | null): string {
   }
   if (id === 'plaza') {
     const n = data.solanaCatalog?.totalCount;
-    if (n) return `${n} tokens`;
+    if (n) return `${n.toLocaleString('en-US')} tokens`;
     return data.totalSolanaRwaTvlUsd ? `${fmtUsdShort(data.totalSolanaRwaTvlUsd)} TVL` : '';
   }
   if (id === 'hall') {
@@ -569,6 +574,7 @@ function ClockTower({ x, y, k, ceil, day, ts, onSky, compact }: { x: number; y: 
         onKeyDown={activateOnKey(onSky)}
         transform={compact ? `translate(${f1(x + tw / 2 + bw / 2 + 8)} ${f1(fy)})` : `translate(${f1(x)} ${f1(fy + r + 22)})`}
       >
+        <rect x={-bw / 2} y={-22} width={bw} height={44} style={{ fill: 'transparent', stroke: 'none' }} />
         <rect x={-bw / 2} y={-14} width={bw} height={28} rx={14} />
         <SkyIcon day={day} x={-bw / 2 + 12} y={-7} />
         <text x={-bw / 2 + 32} y={4.5}>
@@ -607,7 +613,7 @@ function VaultTowers({
   const maxH = Math.max(90 * k, Math.min(290 * k, y - ceil - 52));
   const maxUsd = Math.max(1, ...list.map((s) => s.tradfiUsd));
   const mw = 42 * k;
-  const gap = Math.max(46, 26 * k);
+  const gap = compact ? Math.max(12, 48 - mw) : Math.max(46, 26 * k);
   const total = list.length * mw + (list.length - 1) * gap;
   return (
     <g>
@@ -630,6 +636,7 @@ function VaultTowers({
             onClick={pick}
             onKeyDown={activateOnKey(pick)}
           >
+            {compact && <rect x={mx + (mw - 44) / 2} y={y - Math.max(44, mh)} width={44} height={Math.max(44, mh)} fill="transparent" />}
             <rect x={mx} y={y - mh} width={mw} height={mh + 4} rx={4 * k} fill="url(#fc-glass)" className="lab-vault-glass" />
             <rect x={mx + mw * 0.12} y={y - mh + 6} width={mw * 0.1} height={Math.max(0, mh - 12)} rx={2} fill="#fff" opacity=".22" />
             <rect x={mx + mw - 11 * k} y={y - bh} width={9 * k} height={bh} rx={1.5} fill="#f4b942" />

@@ -6,8 +6,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { combineGoldTokenCharts } from '../src/rwa.ts';
 import type { DailyPoint, RwaBiomeData, WalletLife, WalletYearInReview, WorldData } from '../../shared/types.ts';
-import { scorePersonas, type WalletPersonaInputs } from '../../shared/personas.ts';
+import { PERSONAS, scorePersonas, type WalletPersonaInputs } from '../../shared/personas.ts';
 import { NEWS_2026_LIST, NEWS_PRIMARY_HOSTS } from '../../web/src/wrapped/news2026.ts';
 import { buildSolanaWrappedDeck, buildWalletWrappedDeck, effectiveCloseDate, type WrappedCard, type WrappedDeck } from '../../web/src/wrapped/wrappedDeck.ts';
 
@@ -201,7 +202,7 @@ const RWA = {
   goldHistory365d: Array.from({ length: 365 }, (_, i) => ({ date: iso(at('2025-12-02') + i * DAY), marketCapUsd: 2.38e9 + (i / 364) * (5.1e9 - 2.38e9) })),
   totalTrackedIssuers: 34,
   totalSolanaRwaTvlUsd: 591.7e6,
-  solanaCatalog: { totalCount: 120 },
+  solanaCatalog: { totalCount: 2701, solanaMarketCapTotalUsd: 5.22e9, note: 'Solana Foundation Asset Registry' },
   offHours: [],
 } as unknown as RwaBiomeData;
 
@@ -279,7 +280,7 @@ test('the Solana pack is nine news + chart cards on the true close dates', () =>
   assert.match(summit.kicker ?? '', /^14 JAN/);
   assert.equal(summit.title, "Day 43: the year's summit.");
   assert.equal(summit.heroValue, '$146.51');
-  assert.equal(summit.heroSub, 'Jan 14 close');
+  assert.equal(summit.heroSub, 'Yearly SOL high');
   assert.equal(summit.newsTag, 'PumpSwap hit $1.2B in a day');
   assert.equal(impact.title, 'Feb 5: worst day, busiest day.', 'the crash close and the DeFiLlama DEX peak land on the same day');
   assert.equal(impact.heroValue, '$8.4B');
@@ -287,20 +288,23 @@ test('the Solana pack is nine news + chart cards on the true close dates', () =>
   assert.ok(impact.stats.some((s) => s.label === 'Worst Week' && s.value === '−33.5%'));
   assert.equal(impact.newsTag, "BTC's −6σ crash day");
   assert.equal(velocity.chart?.kind, 'spikes');
+  assert.equal(velocity.chart?.yMaxLabel, '$10B');
+  assert.match(velocity.chart!.pins[0].label, /\$8\.4B/);
   assert.equal(squeeze.title, 'Aug 19: historic short squeeze.');
   assert.equal(squeeze.heroValue, '+30.1%');
   assert.equal(squeeze.heroSub, "Best week off June's floor");
   assert.equal(squeeze.newsTag, 'Record $2.74B of shorts liquidated');
-  assert.ok(squeeze.stats.some((s) => s.label === 'June Low' && s.value === '$62.18'));
+  assert.ok(!squeeze.stats.some((s) => s.value === '$62.18'));
+  assert.ok(squeeze.chart?.pins.some((pin) => pin.label.includes('$62.18')));
   assert.equal(podium.visualKind, 'podium');
   assert.equal(podium.heroValue, '+251%');
   assert.equal(podium.title, 'Trading cards beat memes.');
-  assert.equal(podium.heroSub, "$CARDS led 2026's top 5");
+  assert.equal(podium.heroSub, "$CARDS led the year's token rankings");
   assert.equal(podium.podium?.length, 5);
   assert.ok(podium.bars?.every((b) => b.pct > 0), 'negative returns still draw a bar');
   assert.equal(wallSt.title, 'Wall Street came onchain.');
-  assert.equal(wallSt.heroValue, '120 RWAs');
-  assert.equal(wallSt.heroSub, '$591.7M Solana RWA TVL');
+  assert.equal(wallSt.heroValue, '2,701 RWAs');
+  assert.equal(wallSt.heroSub, '$5.22B Solana RWA Cap');
   assert.equal(wallSt.newsTag, 'DTCC picked Solana for tokenized securities');
   assert.ok((wallSt.chart?.points.length ?? 0) > 30, 'a 12-month tokenized-gold line, not a 7-day snapshot');
   assert.deepEqual(wallSt.stats.map((s) => `${s.label} ${s.value}`), ['Tokenized Gold $5.1B', 'Issuers 34']);
@@ -310,12 +314,14 @@ test('the Solana pack is nine news + chart cards on the true close dates', () =>
   assert.equal(alpenglow.ringCompare?.multiplier, '85×');
   assert.equal(solanaOne.heroValue, 'Solana 1.0');
   assert.equal(solanaOne.title, 'Mainnet-Beta retired.');
-  assert.ok(solanaOne.bars?.some((b) => b.label.startsWith('Slots 400→200ms')));
+  assert.ok(solanaOne.stats.some((s) => s.label === 'Slot Time' && s.value === '400→200ms · Oct 9'));
+  assert.equal(alpenglow.id, 'alpenglow');
   assert.ok(!cardText(solanaOne).some((t) => /fee/i.test(t)), 'no 24h launchpad-fee snapshot on the Solana 1.0 card');
   assert.equal(finale.rarity, 'holo');
   assert.equal(finale.title, 'Price halved. The machine got faster.');
   assert.equal(finale.heroValue, '−48% / 85×');
   assert.equal(finale.stats.length, 4);
+  assert.equal(finale.stats.find((s) => s.label === 'Alpenglow')?.value, '~150ms target');
   const text = solana.cards.flatMap(cardText).join(' ');
   for (const must of ['Feb 5', 'Alpenglow', '150ms', 'Solana 1.0', 'Firedancer']) assert.ok(text.includes(must), `missing "${must}"`);
 });
@@ -405,29 +411,48 @@ test('every news link points at a primary source', () => {
   assert.ok(!NEWS_2026_LIST.some((n) => /faster than FTX/i.test(n.line)));
 });
 
-/**
- * Formatted metrics on a card: money, percentages, multipliers, durations, sigmas and decimals, sign and
- * tilde dropped ('−48%' and '48%' are the same figure). Bare integers (dates, epochs, counts) are not metrics.
- */
+/** Compare printed figures without directional signs or trailing zeros. */
 function metrics(text: string): string[] {
-  const found = text.match(/\$?\d[\d,]*(?:\.\d+)?(?:[KMBT](?![a-z])|%|×|ms(?![a-z])|s(?![a-z])|σ)?/g) ?? [];
-  return found.filter((m) => /[$%×σ.,]|ms$|s$|[KMBT]$/.test(m));
+  const figures = text.match(/\d{1,2}:\d{2}|\$?\d[\d,]*(?:\.\d+)?(?:[KMBT](?![a-z])|%|×|ms(?![a-z])|s(?![a-z])|σ)?/g) ?? [];
+  return figures.map((figure) => figure.replaceAll(',', '').replace(/(\.\d*?[1-9])0+(?=\D|$)|\.0+(?=\D|$)/, '$1'));
 }
 
-test('no formatted number appears twice on a card (title, hero, sub line, news and stats)', () => {
+test('formatted figures are unique across headings, stats, pins and Y ticks, except for the hatch close', () => {
   const decks: Array<[string, WrappedDeck]> = [...allDecks, ['solana-no-rwa', buildSolanaWrappedDeck(world)]];
   for (const [name, deck] of decks) {
     for (const c of deck.cards) {
-      const slots = [c.title, c.heroValue, c.heroSub, c.newsTag ?? '', ...c.stats.map((s) => s.value)];
-      const seen = new Map<string, number>();
-      slots.forEach((slot, i) => {
-        for (const m of new Set(metrics(slot))) {
-          assert.ok(!seen.has(m), `${name} ${c.serial}: "${m}" in slot ${seen.get(m)} and slot ${i} (${JSON.stringify(slots)})`);
-          seen.set(m, i);
+      const slots: Array<[string, string]> = [
+        ['title', c.title], ['hero', c.heroValue], ['sub line', c.heroSub], ['news', c.newsTag ?? ''],
+        ...c.stats.map((s): [string, string] => [s.label, s.value]),
+        ...(c.chart?.pins.map((pin): [string, string] => ['pin', pin.label]) ?? []),
+        ['lower tick', c.chart?.yMinLabel ?? ''], ['upper tick', c.chart?.yMaxLabel ?? ''],
+      ];
+      const seen = new Map<string, string>();
+      for (const [slot, text] of slots) {
+        for (const m of metrics(text)) {
+          const previous = seen.get(m);
+          const hatch = c.id === 'age' && previous === 'title' && slot === 'pin' && m === metrics(priceIn(c.title) ?? '')[0];
+          assert.ok(!previous || hatch, `${name} ${c.serial}: "${m}" in ${previous} and ${slot}`);
+          seen.set(m, slot);
         }
-      });
+      }
     }
   }
+});
+
+test('Gold history excludes dates without a valid close from each major token', () => {
+  const timestamps = ['2025-12-03', '2025-12-04', '2025-12-05', '2025-12-06'].map(at);
+  const [a, b, c, d] = timestamps;
+  const { history } = combineGoldTokenCharts(
+    { market_caps: [[a, 4e8], [b, 1.6e9], [c, 1.7e9], [d, 1.8e9]] },
+    { market_caps: [[b, 1.8e9], [c, 0], [d, 2.2e9]] },
+  );
+  assert.deepEqual(history, [
+    { date: '2025-12-03', marketCapUsd: 3.4e9 },
+    { date: '2025-12-05', marketCapUsd: 4e9 },
+  ]);
+  const card = buildSolanaWrappedDeck(world, { ...RWA, goldHistory365d: history }).cards.find((c) => c.id === 'wall-street');
+  assert.equal(card?.chart?.pins[0].label, 'Gold +17.6% · 2d');
 });
 
 const PERSONA_BASE: WalletPersonaInputs = {
@@ -452,7 +477,7 @@ test('scorePersonas never names a Fire Starter below half meme trades, and the s
         for (const fossils of [0, 17, 30]) {
           const r = scorePersonas({ ...PERSONA_BASE, memeTradeShare: meme, hatchlingBuyShare: hatchling, medianHoldDays: hold, fossilCount: fossils });
           assert.notEqual(r.primary.id, 'fire-starter', `meme ${meme} hatchling ${hatchling} hold ${hold} fossils ${fossils}`);
-          assert.ok(r.traits.every((t) => t.id !== r.primary.id));
+          assert.ok(r.traits.length >= 1 && r.traits.length <= 2 && r.traits.every((t) => t.label.trim()));
         }
       }
     }
@@ -460,13 +485,34 @@ test('scorePersonas never names a Fire Starter below half meme trades, and the s
   // The Elder: no swaps all year, 42% meme trades on record, still holding. A holder, with the memes as a trait.
   const elder = scorePersonas({ ...PERSONA_BASE, hatchDate: '2022-11-30', memeTradeShare: 0.42, medianHoldDays: 0, busiestMonthTrades: 23 });
   assert.equal(elder.primary.id, 'shellback');
+  assert.equal(elder.scores.find((s) => s.id === 'mayfly')?.score, 0);
+  const liveElder = scorePersonas({ ...PERSONA_BASE, hatchDate: '2022-11-30', memeTradeShare: 0.423, medianHoldDays: 3.5 / 86400, busiestMonthTrades: 23 });
+  assert.equal(liveElder.primary.id, 'shellback');
   assert.deepEqual(elder.traits.map((t) => t.label), ['42% meme trades']);
   // The Meme Hunter: 60%+ meme trades is a Fire Starter.
-  assert.equal(scorePersonas({ ...PERSONA_BASE, memeTradeShare: 0.65, medianHoldDays: 7.6 }).primary.id, 'fire-starter');
+  const meme = scorePersonas({ ...PERSONA_BASE, memeTradeShare: 0.65, medianHoldDays: 7.6 });
+  assert.equal(meme.primary.id, 'fire-starter');
+  assert.deepEqual(meme.traits.map((t) => t.label), ['Meme trader']);
   // The Explorer: 34% memes, 15% launch buys, 17-day holds. Not a Fire Starter; the memes still show as a trait.
   const explorer = scorePersonas({ ...PERSONA_BASE, memeTradeShare: 0.34, hatchlingBuyShare: 0.152, fossilCount: 8, medianHoldDays: 17.4 });
   assert.equal(explorer.primary.id, 'hatchling-hunter');
   assert.ok(explorer.traits.some((t) => t.label === '34% meme trades'));
   // Long holds read as a Shellback when nothing else clears its bar.
   assert.equal(scorePersonas({ ...PERSONA_BASE, memeTradeShare: 0.3, medianHoldDays: 45 }).primary.id, 'shellback');
+});
+
+test('each persona returns one or two non-empty traits', () => {
+  const base = { ...PERSONA_BASE, medianHoldDays: 0, busiestMonthTrades: 0 };
+  const cases: Partial<WalletPersonaInputs>[] = [
+    { hatchDate: '2020-04-01' },
+    { survivedAsteroid: true }, { fossilCount: 50 }, { hatchlingBuyShare: 0.9 },
+    { memeTradeShare: 0.9 }, { top100VolumeShare: 0.9 }, { neverSold: true },
+    { medianHoldDays: 0.1, busiestMonthTrades: 100 },
+  ];
+  const results = cases.map((input) => scorePersonas({ ...base, ...input }));
+  assert.deepEqual(results.map((r) => r.primary.id), PERSONAS.map((p) => p.id));
+  for (const { traits } of results) {
+    assert.ok(traits.length >= 1 && traits.length <= 2);
+    assert.ok(traits.every((trait) => trait.label.trim()));
+  }
 });

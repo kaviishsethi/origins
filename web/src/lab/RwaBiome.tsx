@@ -6,7 +6,7 @@
 //   4 · Top Products: the largest tokenized Treasuries and stocks, and their 24 h turnover.
 //   5 · Tokenized Gold: one year of market cap, and how much of it is new supply vs. gold's price.
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { GoldHistoryPoint, OffHoursAsset, OffHoursPoint, RwaBiomeData, RwaProductLeader, SolanaRwaBucket, SolanaRwaCatalogItem, TradFiScaleItem } from '../../../shared/types.ts';
 import { ExternalLinkIcon } from '../ui/icons.tsx';
 import { createRng } from '../world/atmosphere.ts';
@@ -14,7 +14,7 @@ import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { CLASS_COLOR, ChartHead, ChartTip, FONT, INK, Legend, SERIES, Seg, downloadCsv, niceTicks, useChartSize, useNarrow, useSeriesToggle, type TipRow } from './chartKit.tsx';
 import { dayTs, fmtDay, fmtDelta, fmtPrice, fmtRate, fmtRunway, fmtShare, fmtUsdAxis, fmtUsdShort, fmtVolume } from './labData.ts';
 import { TimeChart, type Series } from './TimeChart.tsx';
-import { DeltaText, KpiStrip, SheetLead, type KpiItem } from './worldKit.tsx';
+import { DeltaText, KpiStrip, SheetLead, activateOnKey, type KpiItem } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -208,9 +208,10 @@ function ScaleDumbbell({ list, selected }: { list: TradFiScaleItem[]; selected: 
 function TurnoverBars({ list }: { list: TradFiScaleItem[] }) {
   const narrow = useNarrow();
   const rows = [...list].filter((s) => s.dailyTurnoverPct !== undefined).sort((a, b) => (b.dailyTurnoverPct ?? 0) - (a.dailyTurnoverPct ?? 0));
-  const box = useBox(narrow ? 280 : undefined);
+  const box = useBox(narrow ? Math.max(280, rows.length * 44 + 34) : undefined);
+  const [hot, setHot] = useState<TradFiScaleItem['id'] | null>(null);
   const { w, H } = box;
-  const ticks = niceTicks(0, Math.max(...rows.map((s) => s.dailyTurnoverPct ?? 0)), 5, true);
+  const ticks = niceTicks(0, Math.max(1, ...rows.map((s) => s.dailyTurnoverPct ?? 0)), 5, true);
   const labW = narrow ? 104 : 170;
   const x0 = labW + 14;
   const x1 = w - (narrow ? 44 : 120);
@@ -219,11 +220,12 @@ function TurnoverBars({ list }: { list: TradFiScaleItem[] }) {
   const rowH = (bot - top) / Math.max(1, rows.length);
   const X = (v: number) => x0 + (v / ticks[ticks.length - 1]) * (x1 - x0);
   const pct = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)}%`;
+  const active = rows.find((s) => s.id === hot);
   return (
     <div className="ck-box">
       <div ref={box.ref} className={box.cls} style={box.style}>
         {w > 0 && (
-          <svg data-chart width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="img" aria-label="Daily turnover by asset class: 24 hour volume divided by onchain value">
+          <svg data-chart width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="group" aria-label="Daily turnover by asset class: 24 hour volume divided by onchain value">
             {ticks.map((t, k) => (
               <g key={t}>
                 <line x1={f1(X(t))} x2={f1(X(t))} y1={top - 6} y2={bot} stroke={k === 0 ? INK.base : INK.grid} />
@@ -237,7 +239,10 @@ function TurnoverBars({ list }: { list: TradFiScaleItem[] }) {
               const v = s.dailyTurnoverPct ?? 0;
               const bh = Math.min(18, rowH * 0.42);
               return (
-                <g key={s.id}>
+                <g key={s.id} tabIndex={0} role="button" aria-pressed={hot === s.id} aria-label={`${CLASS_NAME[s.id]} turnover ${pct(v)}`}
+                  onFocus={() => setHot(s.id)} onBlur={() => setHot(null)} onPointerEnter={() => setHot(s.id)} onPointerLeave={() => setHot(null)}
+                  onClick={() => setHot(s.id)} onKeyDown={activateOnKey(() => setHot(s.id))}>
+                  <rect x={0} y={y - rowH / 2} width={w} height={rowH} rx={4} fill={hot === s.id ? 'rgba(255,255,255,.07)' : 'transparent'} />
                   <title>{`${CLASS_NAME[s.id]}: ${pct(v)} a day (${s.volume24hUsd !== undefined ? fmtUsdShort(s.volume24hUsd) : '—'} traded in 24h on ${fmtUsdShort(s.tokenizedUsd)} onchain)`}</title>
                   <circle cx={5} cy={f1(y)} r={5} fill={CLASS_COLOR[s.id]} />
                   <text x={16} y={f1(y + 4)} fontSize={13} fontWeight={700} fill={INK.text}>
@@ -258,6 +263,11 @@ function TurnoverBars({ list }: { list: TradFiScaleItem[] }) {
           </svg>
         )}
       </div>
+      {active && <ChartTip inline title={CLASS_NAME[active.id]} side="r" rows={[
+        { name: 'Daily turnover', value: pct(active.dailyTurnoverPct ?? 0) },
+        { name: '24h volume', value: fmtVolume(active.volume24hUsd ?? null) },
+        { name: 'Onchain value', value: fmtUsdShort(active.tokenizedUsd) },
+      ]} />}
     </div>
   );
 }
@@ -277,7 +287,7 @@ export function ClockBoard({ data, tickerId, onTicker, onHour }: { data: RwaBiom
   return (
     <>
       <SheetLead>{vol !== undefined && share !== undefined
-        ? `${Math.round(share)}% of ${ticker}’s ${fmtUsdShort(vol)} volume traded while the NYSE was closed.`
+        ? `${share.toFixed(1)}% of ${ticker} top-pool volume traded while the NYSE was closed.`
         : `${ticker} kept pricing while the NYSE was closed.`}</SheetLead>
       <KpiStrip items={[
         { label: 'NYSE Closed', value: `${closed}%` },
@@ -426,7 +436,7 @@ export function DayNightChart({ a, compact = false }: { a: OffHoursAsset; compac
 
 const BUCKET_NAME: Record<SolanaRwaBucket, string> = { stocks: 'Stock', treasuries: 'Treasury', gold: 'Gold', 'credit-funds': 'Credit' };
 type Filter = 'all' | SolanaRwaBucket;
-type CatKey = 'symbol' | 'bucket' | 'marketCapUsd' | 'volume24hUsd';
+type CatKey = 'symbol' | 'bucket' | 'marketCapUsd';
 interface Sort<K extends string> {
   key: K;
   dir: 1 | -1;
@@ -457,88 +467,112 @@ function sortRows<T, K extends string>(rows: T[], sort: Sort<K>, get: (r: T, k: 
   });
 }
 
-export function SolanaBoard({ data, selected }: { data: RwaBiomeData; selected: string }) {
-  const catalog = data.solanaCatalog;
+const PAGE_SIZE = 25;
+const catalogNumber = (n: number) => n.toLocaleString('en-US');
+type CatalogPage = {
+  totalCatalogCount: number;
+  solanaScopedCount: number;
+  solanaMarketCapTotalUsd: number;
+  filteredCount: number;
+  items: SolanaRwaCatalogItem[];
+  offset: number;
+};
+
+export function useCatalogQuery(enabled: boolean) {
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort<CatKey>>({ key: 'marketCapUsd', dir: -1 });
-  const holders = useMemo(() => new Map(data.solanaAssets.map((a) => [a.mint, a])), [data.solanaAssets]);
-  const items = catalog?.items ?? [];
-  const total = (catalog?.totalCount ?? items.length).toLocaleString('en-US');
-  const value = catalog?.solanaMarketCapTotalUsd;
-  const kpis: KpiItem[] = [{ label: 'Solana RWAs', value: total }];
-  if (value !== undefined) kpis.unshift({ label: 'Verified Solana Value', value: fmtUsdShort(value, 2) });
-  const lead = value !== undefined
-    ? `Solana holds ${total} classified RWAs with ${fmtUsdShort(value, 2)} in verified onchain value.`
-    : `Solana’s catalog lists ${total} classified RWAs.`;
+  const [offset, setOffset] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{ key: string; page?: CatalogPage; error?: true } | null>(null);
+  const search = new URLSearchParams({ q: q.trim(), bucket: filter, sort: sort.key, dir: sort.dir === 1 ? 'asc' : 'desc' });
+  const csvHref = `/api/rwa/catalog.csv?${search}`;
+  search.set('limit', String(PAGE_SIZE));
+  search.set('offset', String(offset));
+  const url = `/api/rwa/catalog?${search}`;
+  const key = `${url}#${attempt}`;
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await fetch(url, { signal: controller.signal });
+        if (!result.ok) throw new Error('Catalog unavailable');
+        const page: CatalogPage = await result.json();
+        if (!controller.signal.aborted) {
+          if (!page.items.length && page.filteredCount && page.offset > 0) {
+            setOffset(Math.floor((page.filteredCount - 1) / PAGE_SIZE) * PAGE_SIZE);
+          } else {
+            setResponse({ key, page });
+          }
+        }
+      } catch {
+        if (!controller.signal.aborted) setResponse({ key, error: true });
+      }
+    }, 150);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [enabled, key, url]);
+  const current = response?.key === key ? response : null;
+  return {
+    page: current?.page, totals: response?.page, error: current?.error, csvHref, filter, q, sort, offset, setOffset,
+    setFilter: (filter: Filter) => { setFilter(filter); setOffset(0); },
+    setQ: (q: string) => { setQ(q); setOffset(0); },
+    setSort: (sort: Sort<CatKey>) => { setSort(sort); setOffset(0); },
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
 
-  const needle = q.trim().toLowerCase();
-  const shown = sortRows(
-    items.filter((r) => (filter === 'all' || r.bucket === filter) && (!needle || `${r.symbol} ${r.name} ${r.id}`.toLowerCase().includes(needle))),
-    sort,
-    (r: SolanaRwaCatalogItem, k: CatKey) => (k === 'symbol' ? r.symbol.toLowerCase() : k === 'bucket' ? r.bucket : k === 'volume24hUsd' ? r.volume24hUsd || null : r.marketCapScope === 'solana' ? r.marketCapUsd : null),
-  );
-  const chips: Array<[Filter, string]> = [
-    ['all', 'All'],
-    ['treasuries', 'Treasuries'],
-    ['stocks', 'Stocks'],
-    ['credit-funds', 'Credit'],
-    ['gold', 'Gold'],
-  ];
-  if (!items.length && !catalog?.totalCount) return <p className="obs-muted">No Solana RWAs are indexed yet.</p>;
+export function SolanaBoard({ data, selected, query }: { data: RwaBiomeData; selected: string; query: ReturnType<typeof useCatalogQuery> }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const holders = useMemo(() => new Map(data.solanaAssets.map((a) => [a.mint, a])), [data.solanaAssets]);
+  const { page, totals, error, offset, q, filter, sort, setQ, setFilter, setSort, setOffset } = query;
+  const total = totals?.totalCatalogCount ?? data.solanaCatalog?.totalCount;
+  const value = totals?.solanaMarketCapTotalUsd ?? data.solanaCatalog?.solanaMarketCapTotalUsd;
+  const scoped = totals?.solanaScopedCount ?? data.solanaCatalog?.solanaScopedCount;
+  const count = page?.filteredCount ?? 0;
   return (
     <>
-      <SheetLead>{lead}</SheetLead>
-      <KpiStrip items={kpis} />
+      {total !== undefined && <SheetLead>{catalogNumber(total)} Solana RWAs{value && scoped ? ` (${fmtUsdShort(value, 2)} verified across ${catalogNumber(scoped)} chain-valued mints)` : ''}.</SheetLead>}
       <section className="obs-hero obs-board3">
         <div className="obs-table-controls">
-          <input className="obs-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tokens…" aria-label="Filter Solana RWA tokens" />
-          <Seg label="Filter by type" value={filter} onChange={setFilter} options={chips} />
+          <input className="obs-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tokens…" aria-label="Search Solana RWA tokens" />
+          <Seg label="Filter by type" value={filter} onChange={setFilter} options={[[ 'all', 'All' ], [ 'treasuries', 'Treasuries' ], [ 'stocks', 'Stocks' ], [ 'credit-funds', 'Credit' ], [ 'gold', 'Gold' ]]} />
         </div>
-        <div className="obs-scroll" tabIndex={0} aria-label="Solana RWA tokens">
+        <div className="obs-catalog-page">
+          <span className="obs-note" role="status">{error ? 'Catalog unavailable.' : !page ? 'Loading assets…' : count ? `Showing ${catalogNumber(offset + 1)}–${catalogNumber(offset + page.items.length)} of ${catalogNumber(count)} ${q.trim() ? 'matches' : 'assets'}` : 'No matching assets'}</span>
+          {error ? <button className="obs-tool" type="button" onClick={query.retry}>Retry</button> : <div className="obs-board-export" aria-label="Catalog pagination">
+            <button className="obs-tool" type="button" disabled={!page || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Prev</button>
+            <button className="obs-tool" type="button" disabled={!page || offset + PAGE_SIZE >= count} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button>
+          </div>}
+        </div>
+        <div className="obs-scroll obs-fit" tabIndex={0} aria-label="Solana RWA tokens">
           <table className="obs-table">
-            <thead>
-              <tr>
-                <SortTh k="symbol" label="Token" sort={sort} onSort={setSort} />
-                <SortTh k="bucket" label="Type" sort={sort} onSort={setSort} />
-                <SortTh k="marketCapUsd" label="Solana Value" sort={sort} onSort={setSort} num />
-                <SortTh k="volume24hUsd" label="24h Vol" sort={sort} onSort={setSort} num />
-                <th scope="col" className="obs-link-col">
-                  <span className="obs-sr">GeckoTerminal</span>
-                </th>
-              </tr>
-            </thead>
+            <thead><tr>
+              <SortTh k="symbol" label="Token" sort={sort} onSort={setSort} />
+              <SortTh k="bucket" label="Type" sort={sort} onSort={setSort} />
+              <SortTh k="marketCapUsd" label="Solana Value" sort={sort} onSort={setSort} num />
+            </tr></thead>
             <tbody>
-              {shown.map((r) => {
-                const h = holders.get(r.mint);
-                return (
-                  <tr
-                    key={r.id}
-                    className={h && h.coinId === selected ? 'is-on' : undefined}
-                    title={`${r.name}${h?.holdersCount ? ` · ${h.holdersCount.toLocaleString('en-US')} onchain holders` : ''}${r.marketCapScope === 'solana' && r.globalMarketCapUsd ? ` · all-chain market cap ${fmtUsdShort(r.globalMarketCapUsd)}` : ''}`}
-                  >
-                    <th scope="row">
-                      <span className="obs-token">
-                        <b>{r.symbol}</b>
-                        <span>{r.name}</span>
-                      </span>
-                    </th>
+              {page?.items.map((r) => {
+                const open = expanded === r.mint;
+                return <Fragment key={r.mint}>
+                  <tr className={holders.get(r.mint)?.coinId === selected ? 'is-on' : undefined}>
+                    <th scope="row"><button type="button" className="obs-token obs-row-detail" aria-expanded={open} onClick={() => setExpanded(open ? null : r.mint)}>
+                      <b>{r.symbol}</b><span>{r.name}</span>
+                    </button></th>
                     <td className="obs-dim">{BUCKET_NAME[r.bucket]}</td>
-                    <td className="num" title={r.marketCapScope === 'solana' ? undefined : 'Solana supply unavailable'}>
-                      {r.marketCapScope === 'solana' ? fmtUsdShort(r.marketCapUsd) : '—'}
-                    </td>
-                    <td className="num">{fmtVolume(r.volume24hUsd)}</td>
-                    <td className="obs-link-col">
-                      <a className="obs-link" href={r.geckoTerminalUrl} target="_blank" rel="noopener noreferrer" aria-label={`${r.symbol} on GeckoTerminal (opens in a new tab)`}>
-                        <ExternalLinkIcon />
-                      </a>
-                    </td>
+                    <td className="num">{r.marketCapScope === 'solana' && r.marketCapUsd > 0 ? fmtUsdShort(r.marketCapUsd) : '—'}</td>
                   </tr>
-                );
+                  {open && <tr><td colSpan={3}><div className="obs-detail-fields">
+                    <span>24h Vol {fmtVolume(r.volume24hUsd || null)}</span>
+                    <span>Price {fmtPrice(r.priceUsd || null)}</span>
+                    <span>Mint <code>{r.mint}</code></span>
+                    <a className="obs-tool" href={r.geckoTerminalUrl} target="_blank" rel="noopener noreferrer">GeckoTerminal <ExternalLinkIcon /></a>
+                  </div></td></tr>}
+                </Fragment>;
               })}
             </tbody>
           </table>
-          {!shown.length && <p className="obs-muted obs-empty">No listed tokens match your filters.</p>}
         </div>
       </section>
     </>
@@ -551,8 +585,6 @@ export function SolanaDetails({ data }: { data: RwaBiomeData }) {
   return (
     <>
       {catalog?.note && <p>{catalog.note}</p>}
-      {catalog && <p>The leaderboard covers {catalog.items.length.toLocaleString('en-US')} of {catalog.totalCount.toLocaleString('en-US')} classified tokens. A dash indicates a missing figure.</p>}
-      {catalog?.solanaScopedCount !== undefined && <p>Verified value covers {catalog.solanaScopedCount.toLocaleString('en-US')} tokens with Solana-specific market caps.</p>}
       {protocols.length > 0 && (
         <>
           <h3>Solana protocol TVL</h3>
@@ -638,7 +670,7 @@ export function LeadersDetails({ data }: { data: RwaBiomeData }) {
 /** Zero-based market cap bars, colored by product type. */
 function ProductBars({ rows }: { rows: RwaProductLeader[] }) {
   const narrow = useNarrow();
-  const box = useBox(narrow ? rows.length * 28 + 34 : undefined);
+  const box = useBox(narrow ? rows.length * 44 + 28 : undefined);
   const { w, H } = box;
   const [hot, setHot] = useState<string | null>(null);
   const labW = narrow ? 86 : 196;
@@ -705,46 +737,61 @@ function ProductBars({ rows }: { rows: RwaProductLeader[] }) {
 }
 
 function ProductTable({ rows, sort, onSort }: { rows: RwaProductLeader[]; sort: Sort<ProdKey>; onSort: (s: Sort<ProdKey>) => void }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
   const shown = sortRows(rows, sort, (p: RwaProductLeader, k: ProdKey) => (k === 'turnover' ? turnoverOf(p) : k === 'symbol' ? p.symbol.toLowerCase() : k === 'volume24hUsd' ? p.volume24hUsd || null : (p[k] ?? null)));
   return (
-    <div className="obs-scroll" tabIndex={0} aria-label="Top tokenized products">
-      <table className="obs-table">
-        <thead>
-          <tr>
-            <SortTh k="symbol" label="Product" sort={sort} onSort={onSort} />
-            <SortTh k="bucket" label="Type" sort={sort} onSort={onSort} className="is-wide" />
-            <SortTh k="priceUsd" label="Price" sort={sort} onSort={onSort} num className="is-wide" />
-            <SortTh k="marketCapUsd" label="Market Cap" sort={sort} onSort={onSort} num />
-            <SortTh k="volume24hUsd" label="24h Vol" sort={sort} onSort={onSort} num />
-            <SortTh k="change24hPct" label="24h %" sort={sort} onSort={onSort} num className="is-wide" />
-            <SortTh k="turnover" label="Turnover" sort={sort} onSort={onSort} num />
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((p) => {
-            const t = turnoverOf(p);
-            return (
-              <tr key={p.id}>
-                <th scope="row">
-                  <span className="obs-token">
-                    <b>{p.symbol}</b>
-                    <span>{p.name}</span>
-                  </span>
-                </th>
-                <td className="is-wide obs-dim">{p.bucket === 'treasuries' ? 'Treasury' : 'Stock'}</td>
-                <td className="num is-wide">{fmtPrice(p.priceUsd)}</td>
-                <td className="num">{fmtUsdShort(p.marketCapUsd)}</td>
-                <td className="num">{fmtVolume(p.volume24hUsd)}</td>
-                <td className="num is-wide">
-                  <DeltaText d={fmtDelta(p.change24hPct)} />
-                </td>
-                <td className="num">{t === null ? '—' : `${t < 1 ? t.toFixed(2) : t.toFixed(1)}%`}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="obs-catalog-page">
+        <span className="obs-note" role="status">{shown.length} products</span>
+        <button
+          type="button"
+          className="obs-tool"
+          aria-pressed={sort.key === 'change24hPct'}
+          aria-label={sort.key === 'change24hPct' ? `24h percent change, ${sort.dir === 1 ? 'ascending' : 'descending'}` : 'Sort by 24h percent change'}
+          onClick={() => onSort({ key: 'change24hPct', dir: sort.key === 'change24hPct' && sort.dir === -1 ? 1 : -1 })}
+        >
+          24h % {sort.key === 'change24hPct' ? (sort.dir === 1 ? '↑' : '↓') : '↕'}
+        </button>
+      </div>
+      <div className="obs-scroll obs-fit obs-product-scroll" tabIndex={0} aria-label="Top tokenized products">
+        <table className="obs-table">
+          <thead>
+            <tr>
+              <SortTh k="symbol" label="Product" sort={sort} onSort={onSort} />
+              <SortTh k="marketCapUsd" label="Value" sort={sort} onSort={onSort} num />
+              <SortTh k="volume24hUsd" label="24h Vol" sort={sort} onSort={onSort} num />
+              <SortTh k="turnover" label="Turnover" sort={sort} onSort={onSort} num />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((p) => {
+              const t = turnoverOf(p);
+              const open = expanded === p.id;
+              return (
+                <Fragment key={p.id}>
+                  <tr>
+                  <th scope="row">
+                    <button type="button" className="obs-token obs-row-detail" aria-expanded={open} onClick={() => setExpanded(open ? null : p.id)}>
+                      <b>{p.symbol}</b>
+                    </button>
+                  </th>
+                  <td className="num">{fmtUsdShort(p.marketCapUsd)}</td>
+                  <td className="num">{fmtVolume(p.volume24hUsd)}</td>
+                  <td className="num">{t === null ? '—' : `${t < 1 ? t.toFixed(2) : t.toFixed(1)}%`}</td>
+                </tr>
+                {open && <tr><td colSpan={4}><div className="obs-detail-fields">
+                  <strong>{p.name}</strong>
+                  <span>{p.bucket === 'treasuries' ? 'Treasury' : 'Stock'}</span>
+                  <span>Price {fmtPrice(p.priceUsd)}</span>
+                  <span>24h change <DeltaText d={fmtDelta(p.change24hPct)} /></span>
+                </div></td></tr>}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -769,6 +816,15 @@ function completeFrom(h: GoldHistoryPoint[]): number {
 
 const pctChange = (a: number | undefined, b: number | undefined) => (a && b ? (b / a - 1) * 100 : null);
 
+export function exportGoldCsv(data: RwaBiomeData) {
+  const days = goldSeries(data);
+  const cut = completeFrom(days);
+  downloadCsv('origins-tokenized-gold', [
+    ['date_utc', 'market_cap_usd', 'price_usd_per_oz', 'implied_supply_oz', 'coverage'],
+    ...days.map((p, i) => [p.date, p.marketCapUsd, p.priceUsd, p.impliedSupplyOz, i < cut ? 'excluded_incomplete' : 'complete']),
+  ]);
+}
+
 export function GoldBoard({ data }: { data: RwaBiomeData }) {
   const served = goldSeries(data);
   const h = served.slice(completeFrom(served));
@@ -791,12 +847,12 @@ export function GoldBoard({ data }: { data: RwaBiomeData }) {
     <>
       <SheetLead>Tokenized gold reached {fmtUsdShort(last.marketCapUsd)}. {hasComparison ? `Implied supply ${supply.tone === 'up' ? 'grew' : 'changed'} ${supply.text}.` : `Market cap changed ${cap.text}.`}</SheetLead>
       <section className="obs-hero">
-        {hasComparison && <ChartHead controls={
+        <ChartHead title={`${h.length} complete days`} controls={hasComparison ? (
           <>
             <Seg label="Gold measure" value={view} onChange={setView} options={[[ 'cap', 'Market Cap' ], [ 'supply', 'Supply vs. Price' ]]} />
             {indexed && <span className="ck-legend is-static">{series.map((s) => <span key={s.id}><i style={{ background: s.color }} />{s.name}</span>)}</span>}
           </>
-        } />}
+        ) : undefined} />
         <TimeChart
           key={view}
           ts={ts}

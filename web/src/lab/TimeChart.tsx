@@ -13,8 +13,8 @@ export interface Series {
   color: string;
   values: Array<number | null>;
   /** 95% interval, drawn as a faint band when this series is the chart's `band`. */
-  lo?: number[];
-  hi?: number[];
+  lo?: Array<number | null>;
+  hi?: Array<number | null>;
 }
 
 export interface Geo {
@@ -41,7 +41,8 @@ export interface TimeChartProps {
   /** Categorical x labels instead of a time axis. */
   cats?: string[];
   series: Series[];
-  kind?: 'line' | 'area' | 'bars';
+  kind?: 'line' | 'area' | 'bars' | 'points';
+  chartId?: string;
   step?: boolean;
   zero?: boolean;
   /** Fix the axis top (e.g. 100 for shares). */
@@ -71,7 +72,7 @@ export function TimeChart(p: TimeChartProps) {
   const H = p.height ?? Math.max(p.minHeight ?? 180, hBox);
   const n = p.cats ? p.cats.length : p.ts.length;
   const kind = p.kind ?? 'line';
-  const stacked = kind !== 'line';
+  const stacked = kind === 'area' || kind === 'bars';
   const vFmt = p.vFmt ?? p.yFmt;
 
   const cum: number[][] = [];
@@ -162,7 +163,7 @@ export function TimeChart(p: TimeChartProps) {
         {w > 0 && n > 0 && (
           <svg
             {...scrub.props}
-            data-chart
+            data-chart={p.chartId ?? ''}
             width={w}
             height={H}
             viewBox={`0 0 ${w} ${H}`}
@@ -173,14 +174,29 @@ export function TimeChart(p: TimeChartProps) {
             {p.under?.({ X, Y, l, r, top, bottom, slot })}
             <YGrid ticks={ticks} Y={Y} x0={l} x1={r} right={w - 2} fmt={p.yFmt} />
             {p.series.map((s) =>
-              s.id === p.band && s.lo && s.hi ? <path key={`${s.id}-band`} d={poly(s.hi, s.lo)} fill={s.color} opacity={0.16} /> : null,
+              s.id === p.band && s.lo && s.hi ? <path key={`${s.id}-band`} d={poly(s.hi.map((v) => v ?? 0), s.lo.map((v) => v ?? 0))} fill={s.color} opacity={0.16} /> : null,
             )}
             {kind === 'line' &&
               p.series.map((s) => <path key={s.id} d={path(pts(s.values))} fill="none" stroke={s.color} strokeWidth={p.emphasis === s.id ? 2.5 : 2} strokeLinejoin="round" strokeLinecap="round" opacity={op(s.id)} />)}
-            {kind === 'area' && p.series.map((s, k) => <path key={s.id} d={poly(cum[k], k ? cum[k - 1] : cum[k].map(() => 0))} fill={s.color} opacity={op(s.id) * 0.92} />)}
+            {kind === 'points' && p.series.map((s, k) => (
+              <g key={s.id} fill={s.color} stroke={s.color} opacity={s.id === p.emphasis ? 1 : 0.62}>
+                {s.values.map((value, j) => {
+                  if (value === null) return null;
+                  const spread = Math.min(13, slot / (p.series.length + 1));
+                  const x = X(j) + (k - (p.series.length - 1) / 2) * spread;
+                  const lo = s.lo?.[j];
+                  const hi = s.hi?.[j];
+                  return <g key={j}>
+                    {lo != null && hi != null && <path d={`M${x-3},${Y(hi)}h6 M${x},${Y(hi)}V${Y(lo)} M${x-3},${Y(lo)}h6`} fill="none" strokeWidth={1.5} />}
+                    <circle cx={x} cy={Y(value)} r={s.id === p.emphasis ? 5 : 3.5} stroke={INK.bg} />
+                  </g>;
+                })}
+              </g>
+            ))}
+            {kind === 'area' && p.series.map((s, k) => <path key={s.id} data-series={s.id} d={poly(cum[k], k ? cum[k - 1] : cum[k].map(() => 0))} fill={s.color} />)}
             {kind === 'bars' &&
               p.series.map((s, k) => (
-                <g key={s.id} fill={s.color} opacity={op(s.id)}>
+                <g key={s.id} data-series={s.id} fill={s.color} opacity={op(s.id)}>
                   {cum[k].map((v, j) => {
                     const y0 = Y(k ? cum[k - 1][j] : 0);
                     const y1 = Y(v);
@@ -207,7 +223,7 @@ export function TimeChart(p: TimeChartProps) {
             {i !== null && (
               <g pointerEvents="none">
                 <line x1={f1(X(i))} x2={f1(X(i))} y1={top} y2={p.sub ? subB : bottom} stroke="rgba(255,255,255,0.55)" strokeWidth={1} />
-                {p.series.map((s, k) => {
+                {kind !== 'points' && p.series.map((s, k) => {
                   const v = stacked ? cum[k][i] : s.values[i];
                   if (v === null || !Number.isFinite(v) || (stacked && !(s.values[i] ?? 0))) return null;
                   return (

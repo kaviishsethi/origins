@@ -5,7 +5,7 @@
 //   Layer 1A /lab?biome=launchpads     Token Launchpads & DEXs (HatcheryWorld): five DEX milestones.
 //   Layer 1B /lab?biome=rwa            RWAs vs. Wall Street (FirstCitiesWorld): five milestones.
 //   Deep links inside a world:         ?biome=rwa&board=stack|clock|plaza|hall|mint and
-//                                      ?biome=launchpads&dex=orca|…|pump-fun&view=market|venue|sample
+//                                      ?biome=launchpads&dex=orca&chart=venue&view=pools
 //                                      (each world reads them on entry and rewrites them with replaceState).
 //   /dispatch                          the map with the Weekly Data Brief drawer open.
 //
@@ -47,7 +47,7 @@ const DIVE_MS = 550;
 
 function viewFromUrl(): View {
   const q = new URLSearchParams(window.location.search).get('biome');
-  return isBiomeId(q) ? q : 'map';
+  return q === 'dex' ? 'launchpads' : isBiomeId(q) ? q : 'map';
 }
 
 function urlFor(view: View): string {
@@ -121,9 +121,20 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
     [view, leaving, reducedMotion],
   );
 
-  const openDispatch = useCallback(() => setDispatchOpen(true), []);
+  const dispatchTrigger = useRef<HTMLElement | SVGElement | null>(null);
+  const openDispatch = useCallback(() => {
+    const active = document.activeElement;
+    dispatchTrigger.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
+    setDispatchOpen(true);
+  }, []);
   const closeDispatch = useCallback(() => {
     setDispatchOpen(false);
+    const trigger = dispatchTrigger.current;
+    dispatchTrigger.current = null;
+    window.requestAnimationFrame(() => {
+      const fallback = document.querySelector<HTMLElement>('.lab-map-plaque.is-outpost');
+      (trigger?.isConnected && trigger !== document.body ? trigger : fallback)?.focus({ preventScroll: true });
+    });
     if (window.location.pathname.replace(/\/+$/, '') === '/dispatch') window.history.replaceState(window.history.state, '', urlFor(view));
   }, [view]);
 
@@ -165,7 +176,8 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
         key={view}
         className={`lab-view${leaving ? ` is-leaving is-${leaving.kind}` : ''}${arriving ? ` is-arriving is-${arriving.kind}` : ''}`}
         style={motionStyle(leaving ?? arriving)}
-        aria-hidden={leaving ? true : undefined}
+        inert={dispatchOpen || undefined}
+        aria-hidden={Boolean(leaving) || dispatchOpen || undefined}
       >
         {view === 'map' && <BiomeWorldMap lab={lab} rwa={rwa} dispatch={dispatch} reducedMotion={reducedMotion} onEnter={onEnter} />}
         {view === 'launchpads' && (

@@ -195,7 +195,7 @@ function usePlaques(lab: Resource<ExtinctionLabData>, rwa: Resource<RwaBiomeData
   return useMemo(() => {
     const economics = lab.data ? dexEconomics(lab.data) : null;
     const hatch = economics && economics.totalVolume24hUsd > 0
-      ? `${fmtUsdShort(economics.totalVolume24hUsd)} traded in 24h`
+      ? `${fmtUsdShort(economics.totalVolume24hUsd)} traded · rolling 24h`
       : 'Five Solana venues';
     const count = rwa.data?.solanaCatalog?.totalCount ?? 0;
     const equity = rwa.data?.tradfiScale.find((s) => s.id === 'equities');

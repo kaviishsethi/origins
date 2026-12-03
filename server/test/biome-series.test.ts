@@ -14,6 +14,7 @@ import {
   venueEconomics30d,
   withDailyVenueSeries,
   withUsage,
+  wilson95,
 } from '../src/extinction.ts';
 import type { RawUsagePool } from '../src/extinction.ts';
 import { buildFieldDispatch } from '../src/dispatch.ts';
@@ -426,4 +427,10 @@ test('buildSolanaRwaCatalog: Solana mint supply × price when reported and plaus
   const plain = buildSolanaRwaCatalog(sources, addresses);
   assert.ok(plain.items.every((i) => i.marketCapScope === 'global'));
   assert.equal(plain.solanaMarketCapTotalUsd, undefined);
+});
+
+test('Wilson 95% interval retains uncertainty when no launches survive', () => {
+  const { ciLowPct, ciHighPct } = wilson95(0, 60);
+  assert.equal(ciLowPct, 0);
+  assert.ok(ciHighPct !== null && ciHighPct >= 5.5 && ciHighPct <= 6.5);
 });

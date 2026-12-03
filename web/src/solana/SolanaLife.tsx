@@ -9,7 +9,7 @@
 // HUD: top-left brand + Solana's life | Extinction Lab | Your wallet switch + sound; top-right the corner label; upper-left
 // the story card for the stop; bottom-left the stepper; bottom-right the three tool pills.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
   CRATER_HALF_PX,
   WorldScene,
@@ -56,6 +56,8 @@ import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { ERA_CRYPTO_META, catalystFor, type CatalystId, type ChapterCatalyst } from '../world/cryptoMeta.ts';
 import { PALETTES } from '../world/palettes.ts';
 import { ART } from '../art/registry.ts';
+import type { FirstPersonStop, SolanaFirstPersonProps } from './SolanaFirstPerson.tsx';
+import '../styles/first-person.css';
 
 export interface SolanaLifeProps {
   world: WorldData;
@@ -63,6 +65,11 @@ export interface SolanaLifeProps {
   onNavigate: (mode: AppMode) => void;
   /** Returning from Wallet mode: skip the intro and land straight on the life. */
   skipIntro?: boolean;
+}
+
+interface SolanaFilmProps extends SolanaLifeProps {
+  /** The 3D Walk | 2D Film switch for the top bar (compact on a phone); absent when WebGL is unavailable. */
+  viewSwitch?: (compact: boolean) => ReactNode;
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -881,7 +888,7 @@ function syncStopParam(index: number): void {
   }
 }
 
-export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeProps) {
+function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: SolanaFilmProps) {
   const onSwitchWallet = useCallback(() => onNavigate('wallet'), [onNavigate]);
   const onLab = useCallback(() => onNavigate('lab'), [onNavigate]);
   const { desktop, reducedMotion } = useViewport();
@@ -1308,19 +1315,8 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
   );
 
   // ---- the Data Board for the stop the camera is at ----------------------------------------------
-  const boardMarks = useMemo<ChartMark[]>(() => {
-    const c = stop.catalyst;
-    const out: ChartMark[] = c.eventDate && c.eventLabel ? [{ date: c.eventDate, label: c.eventLabel }] : [];
-    const own = new Date(stop.ts).toISOString().slice(0, 10);
-    const near = c.eventDate ? Math.abs(tsOf(c.eventDate) - tsOf(own)) < 10 * DAY_MS : false;
-    if (stop.mark && !near) out.push({ date: own, label: stop.mark });
-    return out;
-  }, [stop]);
-  const boardPrice = stop.today ? world.livePrice.usd : stop.ts < firstDailyTs ? NaN : (stop.hudPrice ?? priceAt(stop.ts));
-  const exploreLab = useCallback((biome: 'launchpads' | 'rwa') => {
-    window.history.pushState(null, '', `/lab?biome=${biome}`);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, []);
+  const boardMarks = useMemo(() => stopMarks(stop), [stop]);
+  const boardPrice = stopPrice(stop, world, firstDailyTs, priceAt);
   const board = (
     <ChapterDataBoard
       open={boardOpen}
@@ -1357,7 +1353,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
           >
             <WorldScene {...sceneProps} />
             {wipeEl}
-            <TopBar muted={muted} onToggleSound={toggleSound} onNavigate={onNavigate} />
+            <TopBar muted={muted} onToggleSound={toggleSound} onNavigate={onNavigate} viewSwitch={viewSwitch?.(false)} />
             <CornerHud hudRef={cornerRef} era={era} progress={eraProgress} day={day} date={fmtDate(cam.focusTs)} price={solPrice} />
             <StoryCard
               key={card.key}
@@ -1408,6 +1404,7 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
             onToggleSound={toggleSound}
             onSwitchWallet={onSwitchWallet}
             onNavigate={onNavigate}
+            viewSwitch={viewSwitch?.(true)}
             onPrev={() => userGo(index - 1)}
             onNext={() => userGo(index + 1)}
             badgeRef={badgeRef}
@@ -1421,6 +1418,177 @@ export function SolanaLife({ world, onNavigate, skipIntro = false }: SolanaLifeP
       {overlaysUi}
       {board}
     </div>
+  );
+}
+
+// --- The Data Board's inputs for a stop (shared by the film and the walk) ----------------------
+
+/** The board chart's notes: the catalyst's news day, plus the stop's own mark unless it falls within 10 days. */
+function stopMarks(stop: Milestone): ChartMark[] {
+  const c = stop.catalyst;
+  const out: ChartMark[] = c.eventDate && c.eventLabel ? [{ date: c.eventDate, label: c.eventLabel }] : [];
+  const own = new Date(stop.ts).toISOString().slice(0, 10);
+  const near = c.eventDate ? Math.abs(tsOf(c.eventDate) - tsOf(own)) < 10 * DAY_MS : false;
+  if (stop.mark && !near) out.push({ date: own, label: stop.mark });
+  return out;
+}
+function stopPrice(stop: Milestone, world: WorldData, firstDailyTs: number, priceAt: (ts: number) => number): number {
+  return stop.today ? world.livePrice.usd : stop.ts < firstDailyTs ? NaN : (stop.hudPrice ?? priceAt(stop.ts));
+}
+function exploreLab(biome: 'launchpads' | 'rwa'): void {
+  window.history.pushState(null, '', `/lab?biome=${biome}`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+// --- 3D Walk | 2D Film --------------------------------------------------------------------------
+
+type LifeView = '3d' | '2d';
+
+/** Three.js loads only here, the first time someone walks Solana's life. */
+const SolanaFirstPerson = lazy(() =>
+  import('./SolanaFirstPerson.tsx')
+    .then((m) => ({ default: m.SolanaFirstPerson }))
+    // The chunk failed to load (offline, a stale deploy): fall back to the film.
+    .catch(() => ({ default: (p: SolanaFirstPersonProps) => <ChunkFailed onFallback={p.onFallback} /> })),
+);
+function ChunkFailed({ onFallback }: { onFallback: () => void }) {
+  useEffect(() => onFallback(), [onFallback]);
+  return null;
+}
+
+let webglProbe: boolean | null = null;
+/** Whether this browser can start WebGL at all (probed once; the probe context is released). */
+function webglAvailable(): boolean {
+  if (webglProbe !== null) return webglProbe;
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') ?? c.getContext('webgl');
+    webglProbe = !!gl;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    webglProbe = false;
+  }
+  return webglProbe;
+}
+
+function ViewSwitch({ view, onChange, compact }: { view: LifeView; onChange: (v: LifeView) => void; compact: boolean }) {
+  return (
+    <div className="fp-view-switch" role="group" aria-label="View">
+      <button type="button" aria-pressed={view === '3d'} onClick={(e) => { e.stopPropagation(); onChange('3d'); }}>
+        {compact ? '3D' : '3D Walk'}
+      </button>
+      <button type="button" aria-pressed={view === '2d'} onClick={(e) => { e.stopPropagation(); onChange('2d'); }}>
+        {compact ? '2D' : '2D Film'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Solana's life: the first-person 3D walk by default, the 2D chapter film on request (`?view=2d`),
+ * under reduced motion, or whenever WebGL cannot start or is lost.
+ */
+export function SolanaLife(props: SolanaLifeProps) {
+  const { reducedMotion } = useViewport();
+  const [failed, setFailed] = useState(false);
+  const canWalk = !failed && webglAvailable();
+  const [view, setView] = useState<LifeView>(() =>
+    new URLSearchParams(window.location.search).get('view') === '2d' || reducedMotion || !webglAvailable() ? '2d' : '3d',
+  );
+  /** Leaving the walk for the film lands on the film itself, never its intro. */
+  const [leftWalk, setLeftWalk] = useState(false);
+  const choose = useCallback((v: LifeView) => {
+    if (v === '2d') setLeftWalk(true);
+    setView(v);
+  }, []);
+  const onFallback = useCallback(() => {
+    setFailed(true);
+    setLeftWalk(true);
+    setView('2d');
+  }, []);
+  const viewSwitch = canWalk ? (compact: boolean) => <ViewSwitch view={view} onChange={choose} compact={compact} /> : undefined;
+
+  if (view === '3d' && canWalk) {
+    return (
+      <Suspense fallback={<div className="fp-loading" aria-busy="true" aria-label="Loading Solana’s life" />}>
+        <WalkView {...props} controls={(compact) => <WalkControls switcher={viewSwitch?.(compact)} />} onFallback={onFallback} />
+      </Suspense>
+    );
+  }
+  return <SolanaFilm {...props} skipIntro={props.skipIntro || leftWalk} viewSwitch={viewSwitch} />;
+}
+
+function WalkControls({ switcher }: { switcher: ReactNode }) {
+  const [muted, setMuted] = useState(sound.isMuted());
+  useEffect(() => sound.onMuteChange(setMuted), []);
+  return (
+    <>
+      {switcher}
+      <SoundToggle muted={muted} onToggle={() => sound.toggleMute()} />
+    </>
+  );
+}
+
+/** The walk's milestones and Data Board: the film's own stops, worded from the same live data. */
+function WalkView({ world, onNavigate, controls, onFallback }: SolanaLifeProps & { controls: (compact: boolean) => ReactNode; onFallback: () => void }) {
+  const genesisTs = tsOf(world.genesisDate);
+  const latestTs = world.daily.length ? world.daily[world.daily.length - 1].ts : genesisTs + DAY_MS;
+  const firstDailyTs = world.daily[0]?.ts ?? genesisTs;
+  const priceAt = useMemo(() => buildPriceSampler(world.daily), [world.daily]);
+  const milestones = useMemo(
+    () =>
+      buildMilestones(world, world.eras, world.keyMoments, [], {
+        desktop: true,
+        tablet: false,
+        shortLandscape: false,
+        windowDays: ERA_THRESHOLDS.asteroidWindowDays,
+        priceAt,
+        genesisTs,
+        latestTs,
+      }),
+    [world, priceAt, genesisTs, latestTs],
+  );
+  const usageByEra = useMemo(() => {
+    const list: Array<EraUsageMetrics | undefined> = world.eras.every((e) => e.usage)
+      ? world.eras.map((e) => e.usage)
+      : computeEraUsage(world.daily, world.eras, world.creatures, ERA_THRESHOLDS);
+    return new Map(world.eras.map((e, i) => [e, list[i]] as const));
+  }, [world]);
+  const stops = useMemo<FirstPersonStop[]>(() => milestones.map((m) => ({ key: m.key, ts: m.ts, name: m.name, eraId: m.era.id })), [milestones]);
+  const [startStop] = useState(readStopParam);
+  const renderBoard = (i: number, open: boolean, close: () => void, go: (i: number) => void) => {
+    const s = milestones[i];
+    if (!s) return null;
+    return (
+      <ChapterDataBoard
+        open={open}
+        world={world}
+        era={s.era}
+        usage={usageByEra.get(s.era)}
+        catalyst={s.catalyst}
+        when={s.when}
+        index={i}
+        count={milestones.length}
+        price={stopPrice(s, world, firstDailyTs, priceAt)}
+        move={s.move}
+        marks={stopMarks(s)}
+        onClose={close}
+        onPrev={() => go(i - 1)}
+        onNext={() => go(i + 1)}
+        onExplore={exploreLab}
+      />
+    );
+  };
+  return (
+    <SolanaFirstPerson
+      world={world}
+      stops={stops}
+      startStop={startStop}
+      onNavigate={onNavigate}
+      controls={controls}
+      onFallback={onFallback}
+      renderBoard={renderBoard}
+    />
   );
 }
 
@@ -1456,7 +1624,7 @@ function SoundToggle({ muted, onToggle }: { muted: boolean; onToggle: () => void
   );
 }
 
-function TopBar({ muted, onToggleSound, onNavigate }: { muted: boolean; onToggleSound: () => void; onNavigate: (mode: AppMode) => void }) {
+function TopBar({ muted, onToggleSound, onNavigate, viewSwitch }: { muted: boolean; onToggleSound: () => void; onNavigate: (mode: AppMode) => void; viewSwitch?: ReactNode }) {
   return (
     <div className="origins-topbar">
       <div className="origins-brand">
@@ -1467,6 +1635,7 @@ function TopBar({ muted, onToggleSound, onNavigate }: { muted: boolean; onToggle
         </div>
       </div>
       <ModeSwitch mode="solana" onNavigate={onNavigate} />
+      {viewSwitch}
       <SoundToggle muted={muted} onToggle={onToggleSound} />
     </div>
   );
@@ -1713,6 +1882,7 @@ function MobileHud(p: {
   onToggleSound: () => void;
   onSwitchWallet: () => void;
   onNavigate: (mode: AppMode) => void;
+  viewSwitch?: ReactNode;
   onPrev: () => void;
   onNext: () => void;
   badgeRef: (el: HTMLElement | null) => void;
@@ -1740,6 +1910,7 @@ function MobileHud(p: {
             <span className="origins-brand-name">Origins</span>
           </span>
           <div ref={p.actionsRef} className="origins-mobile-actions">
+            {p.viewSwitch}
             <SoundToggle muted={p.muted} onToggle={p.onToggleSound} />
             <ModeSwitch mode="solana" onNavigate={p.onNavigate} compact />
           </div>

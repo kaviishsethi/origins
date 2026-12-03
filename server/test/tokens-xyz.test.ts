@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { SolanaRwaCatalogItem } from '../../shared/types.ts';
 import {
   fetchSolanaRwaRegistry,
+  formatRwaCatalogCsv,
+  querySolanaRwaCatalog,
   mapRegistryBucket,
   mergeRegistryWithCoinGeckoCatalog,
   parseSolanaRwaRegistry,
@@ -74,7 +76,7 @@ test('parseSolanaRwaRegistry reduces the API envelope and normalizes invalid fie
   assert.throws(() => parseSolanaRwaRegistry({ items: [{}] }), /no readable registry rows/);
 });
 
-test('merge joins by mint and calculates exact totals before taking the top 100', () => {
+test('merge joins by mint and retains the full catalog behind the world leaderboard', async () => {
   const registry = [
     registryItem('joined', { rwaValueUsd: 1000 }),
     registryItem(' joined ', { category: 'Equities', rwaValueUsd: 2000, alliumValueUsd: 8000 }),
@@ -120,6 +122,13 @@ test('merge joins by mint and calculates exact totals before taking the top 100'
   assert.deepEqual(cgRetained, cgOnly);
   assert.deepEqual([allium.marketCapUsd, allium.marketCapScope], [800, 'solana']);
   assert.deepEqual([cgCap.marketCapUsd, cgCap.marketCapScope], [22, 'solana']);
+  const last = await querySolanaRwaCatalog({ q: 'bond', bucket: 'treasuries', sort: 'symbol', dir: 'asc', limit: 25, offset: 75 });
+  assert.equal(last.totalCatalogCount, 105);
+  assert.equal(last.filteredCount, 100);
+  assert.equal(last.items.length, 25);
+  assert.equal(last.items.at(-1)?.mint, 'bond-99');
+  const all = await querySolanaRwaCatalog({ limit: Infinity });
+  assert.equal(formatRwaCatalogCsv(all.items).split('\r\n').length, 106);
 });
 
 test('fetchSolanaRwaRegistry returns null without network access for a missing or blank API key', async (t) => {

@@ -24,6 +24,7 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type RefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { ExtinctionLabData, RwaBiomeData, SampleWalletMeta, WorldData } from '../../../shared/types.ts';
@@ -117,8 +118,11 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
 }
 
-function isControlTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('button, a, input, select, textarea, [role=button], [tabindex], .wr-visual.is-chart, .wr-visual.is-rhythm');
+function isControlTarget(target: EventTarget | null, allowChart = false): boolean {
+  return target instanceof Element && (
+    !!target.closest('button, a, input, select, textarea, [role=button], [tabindex], .wr-visual.is-rhythm')
+    || (!allowChart && !!target.closest('.wr-visual.is-chart'))
+  );
 }
 
 /** Background JSON with a null fallback: a slow or missing payload never blocks the pack. */
@@ -139,9 +143,11 @@ function useOptionalJson<T>(path: string): T | null {
   return data;
 }
 
-const shareUrl = (deck: WrappedDeck): string => {
-  const base = `${window.location.origin}/wrapped`;
-  return deck.kind === 'wallet' && deck.address ? `${base}?wallet=${encodeURIComponent(deck.address)}` : base;
+const shareUrl = (deck: WrappedDeck, card?: WrappedCard): string => {
+  const url = new URL('/wrapped', window.location.origin);
+  if (deck.kind === 'wallet' && deck.address) url.searchParams.set('wallet', deck.address);
+  if (card) url.searchParams.set('card', card.id);
+  return url.href;
 };
 
 const easeOutCubic = (p: number) => 1 - (1 - p) ** 3;
@@ -156,18 +162,17 @@ function paletteVars(palette: CardPalette): CSSProperties {
 
 function auroraTables(palette: CardPalette): { r: string; g: string; b: string } {
   const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const [light, middle, dark] = palette.map(rgb);
-  const stop = (channels: number[], peak: number, minSaturation: number) => {
-    const low = Math.min(...channels);
-    const high = Math.max(...channels);
-    const span = high - low;
-    if (!span) return channels.map(() => peak);
-    const chroma = peak * Math.max(minSaturation, span / high);
-    return channels.map((value) => peak - chroma * (high - value) / span);
+  const [highlight, accent, anchor] = palette.map(rgb);
+  // Set perceptual brightness in sRGB and limit the channel spread before interpolation.
+  const stop = (channels: number[], luma: number, maxChroma: number) => {
+    const sourceLuma = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    const span = Math.max(...channels) - Math.min(...channels);
+    const scale = Math.min(1, maxChroma / (span || 1), (1 - luma) / (1 - sourceLuma), luma / sourceLuma);
+    return channels.map((channel) => luma + (channel - sourceLuma) * scale);
   };
-  const deep = stop(dark.map((value, i) => value * 0.3 + light[i] * 0.7), 0.56, 0.52);
-  const mid = stop(light.map((value, i) => value * 0.35 + middle[i] * 0.65), 0.88, 0.73);
-  const bright = stop(light, 1, 0.78);
+  const deep = stop(anchor, 0.17, 0.2);
+  const mid = stop(highlight, 0.46, 0.53);
+  const bright = stop(accent, 0.69, 0.55);
   const row = (i: number) => [deep[i], mid[i], bright[i]].map((c) => c.toFixed(4)).join(' ');
   return { r: row(0), g: row(1), b: row(2) };
 }
@@ -284,6 +289,8 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
   const { desktop, reducedMotion } = useViewport();
   const [packKind, setPackKind] = useState<WrappedPackKind>(address ? 'wallet' : 'solana');
   const [stage, setStage] = useState<Stage>('sealed');
+  const deepLink = useRef(new URLSearchParams(window.location.search).get('card'));
+  const shareInFlightRef = useRef(false);
   const [cardIndex, setCardIndex] = useState(0);
   /** Furthest card reached in this pack: the story bars can jump back to any of them. */
   const [maxSeen, setMaxSeen] = useState(0);
@@ -309,8 +316,11 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
   }, []);
 
   // A picked wallet (paste, sample, connect, shared link or the ledger's Compare) opens its sealed pack.
+  const previousAddress = useRef(address);
   useEffect(() => {
-    if (!address) return;
+    const changed = previousAddress.current !== address;
+    previousAddress.current = address;
+    if (!address || !changed) return;
     setPackKind('wallet');
     resetPack();
   }, [address, resetPack]);
@@ -320,6 +330,16 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
   const deck = packKind === 'solana' ? solanaDeck : walletDeck;
   const picking = packKind === 'wallet' && !address;
   const last = deck ? deck.cards.length - 1 : 0;
+
+  useLayoutEffect(() => {
+    if (!deck || !deepLink.current || deck.kind !== (address ? 'wallet' : 'solana')) return;
+    const index = deck.cards.findIndex((card) => card.id === deepLink.current);
+    deepLink.current = null;
+    if (index < 0) return;
+    setCardIndex(index);
+    setMaxSeen(index);
+    setStage('reveal');
+  }, [address, deck]);
 
   // A reveal without a deck (the wallet was cleared mid-pack) falls back to its sealed stage.
   useEffect(() => {
@@ -449,6 +469,7 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
         {stage === 'reveal' && deck && (
           <RevealStage
             deck={deck}
+            shareInFlightRef={shareInFlightRef}
             world={world}
             index={cardIndex}
             maxSeen={maxSeen}
@@ -468,6 +489,7 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
         {stage === 'spread' && deck && (
           <SpreadStage
             deck={deck}
+            shareInFlightRef={shareInFlightRef}
             world={world}
             reducedMotion={reducedMotion}
             onInspect={(i) => {
@@ -1176,9 +1198,7 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
   const n = chart.points.length;
   const line = chart.kind === 'line';
   const geo = useMemo(() => {
-    const values = chart.points.map((p) => p.value);
-    const lo = line ? Math.min(...values) : 0;
-    const hi = Math.max(...values);
+    const { yMin: lo, yMax: hi } = chart;
     const span = hi - lo || 1;
     // Domain fills 30% → 96% of the plot height: the top band is headroom for the pin badges.
     const yPct = (v: number) => 96 - ((v - lo) / span) * 66;
@@ -1219,14 +1239,23 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
   }, [chart, geo, accent]);
   const pinned = new Set(chart.pins.map((p) => p.index));
 
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const endScrub = () => {
+    touchStart.current = null;
+    setHover(null);
+  };
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!interactive || e.pointerType === 'touch') return;
+    if (!interactive) return;
+    if (e.pointerType === 'touch') {
+      const start = touchStart.current;
+      if (!start || Math.abs(e.clientX - start.x) <= Math.max(12, Math.abs(e.clientY - start.y))) return;
+    }
     const r = e.currentTarget.getBoundingClientRect();
     const t = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
     setHover(line ? Math.round(t * (n - 1)) : Math.min(n - 1, Math.floor(t * n)));
   };
   const hp = hover !== null ? chart.points[hover] : null;
-  const caption = hp ? `${hp.label} · ${hp.valueText}` : chart.shadeNote ?? '';
+  const caption = hp && hover !== null && !pinned.has(hover) ? `${hp.label} · ${hp.valueText}` : chart.shadeNote ?? '';
 
   return (
     <div className={`wr-visual is-chart is-${chart.kind}`}>
@@ -1239,7 +1268,18 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
             {chart.yMinLabel}
           </span>
         </div>
-        <div className="wr-chart-plot" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        <div
+          className="wr-chart-plot"
+          onPointerDown={(event) => {
+            if (interactive && event.isPrimary && event.pointerType === 'touch') {
+              touchStart.current = { x: event.clientX, y: event.clientY };
+            }
+          }}
+          onPointerMove={onMove}
+          onPointerLeave={endScrub}
+          onPointerUp={(event) => { if (event.pointerType === 'touch') endScrub(); }}
+          onPointerCancel={endScrub}
+        >
           <svg className="wr-chart-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden>
             <defs>
               <linearGradient id={`a${uid}`} x1="0" y1="0" x2="0" y2="1">
@@ -1844,7 +1884,14 @@ async function copyShareText(text: string): Promise<boolean> {
   }
 }
 
-function useShareActions(deck: WrappedDeck, world: WorldData, active: boolean) {
+function useShareActions(
+  deck: WrappedDeck,
+  world: WorldData,
+  active: boolean,
+  shareInFlightRef: RefObject<boolean>,
+  card?: WrappedCard,
+  onSharing?: (sharing: boolean) => void,
+) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<ShareNote>(null);
   const noteTimer = useRef(0);
@@ -1875,30 +1922,47 @@ function useShareActions(deck: WrappedDeck, world: WorldData, active: boolean) {
     noteTimer.current = window.setTimeout(() => setNote(null), 2400);
   };
 
-  /** The one primary action: the native share sheet with the 9:16 card, else save the 4:5 PNG and copy the link. */
   const share = async () => {
-    if (busy) return;
+    if (shareInFlightRef.current) return;
+    shareInFlightRef.current = true;
     setBusy(true);
+    setNote(null);
+    onSharing?.(true);
+    const url = shareUrl(deck, card);
+    const text = card
+      ? [card.title, card.title.includes(card.heroValue) ? '' : card.heroValue, card.heroSub].filter(Boolean).join(' ')
+      : deck.shareText;
     try {
-      if (canShareFiles && typeof navigator.share === 'function') {
-        const blob = await (story.current ?? renderCollectorCardBlob(deck, world, '9:16'));
-        const file = new File([blob], collectorCardFileName(deck, '9:16'), { type: 'image/png' });
+      if (typeof navigator.share === 'function' && (card || canShareFiles)) {
         try {
-          await navigator.share({ files: [file], title: deck.packTitle, text: deck.shareText, url: shareUrl(deck) });
+          const files = card ? undefined : [
+            new File([await (story.current ?? renderCollectorCardBlob(deck, world, '9:16'))],
+              collectorCardFileName(deck, '9:16'), { type: 'image/png' }),
+          ];
+          await navigator.share({ ...(files && { files }), title: deck.packTitle, text, url });
           flash({ ok: true, text: 'Shared!' });
+          return;
         } catch (err) {
-          if ((err as DOMException)?.name !== 'AbortError') throw err;
+          if ((err as DOMException)?.name === 'AbortError') return;
         }
-        return;
       }
-      const copying = copyShareText(shareUrl(deck));
-      await downloadCollectorCard(deck, world, '4:5');
-      const copied = await copying;
-      flash({ ok: true, text: copied ? 'Saved PNG & copied link!' : 'Saved PNG!' });
-    } catch (err) {
-      flash({ ok: false, text: err instanceof Error ? err.message : 'Could not share the card.' });
+      const copying = copyShareText(url);
+      const exportDeck = card ? {
+        ...deck,
+        cards: [{
+          ...card,
+          heroSub: [card.title.includes(card.heroValue) ? '' : card.heroValue, card.heroSub].filter(Boolean).join(' · '),
+        }],
+      } : deck;
+      const [saved, copied] = await Promise.allSettled([downloadCollectorCard(exportDeck, world, '4:5'), copying]);
+      const didCopy = copied.status === 'fulfilled' && copied.value;
+      flash(saved.status === 'fulfilled'
+        ? { ok: true, text: didCopy ? 'Saved PNG & copied link!' : 'Saved PNG!' }
+        : didCopy ? { ok: true, text: 'Copied link!' } : { ok: false, text: 'Could not share the card.' });
     } finally {
+      shareInFlightRef.current = false;
       setBusy(false);
+      onSharing?.(false);
     }
   };
 
@@ -1975,38 +2039,17 @@ const BURST = Array.from({ length: 16 }, (_, i) => ({
   shape: i % 2 ? 'star' : 'diamond',
 }));
 
-function MomentShare({ card, deck, onSharing }: { card: WrappedCard; deck: WrappedDeck; onSharing: (sharing: boolean) => void }) {
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const share = async () => {
-    if (busy) return;
-    setBusy(true);
-    onSharing(true);
-    const title = deck.packTitle;
-    const text = [card.title, card.title.includes(card.heroValue) ? '' : card.heroValue, card.heroSub].filter(Boolean).join(' ');
-    const url = shareUrl(deck);
-    try {
-      if (window.matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function') {
-        await navigator.share({ title, text, url });
-      } else {
-        setMessage(await copyShareText(`${text}\n${url}`) ? 'Copied!' : 'Could not copy');
-      }
-    } catch (error) {
-      if ((error as DOMException)?.name !== 'AbortError') setMessage('Could not share');
-    } finally {
-      setBusy(false);
-      onSharing(false);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setMessage(''), 2200);
-    }
-  };
-
+function MomentShare({ card, deck, world, shareInFlightRef, onSharing }: {
+  card: WrappedCard;
+  deck: WrappedDeck;
+  world: WorldData;
+  shareInFlightRef: RefObject<boolean>;
+  onSharing: (sharing: boolean) => void;
+}) {
+  const { note, busy, share } = useShareActions(deck, world, false, shareInFlightRef, card, onSharing);
   return (
     <div className="wr-moment-share">
-      <span role="status">{message}</span>
+      <span role="status">{note?.text}</span>
       <button type="button" className="wr-icon-step" aria-label="Share this moment" onClick={() => void share()} disabled={busy}>
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2" />
@@ -2020,6 +2063,7 @@ type BossPhase = null | 'suspense' | 'flip' | 'done';
 
 function RevealStage({
   deck,
+  shareInFlightRef,
   world,
   index,
   maxSeen,
@@ -2035,6 +2079,7 @@ function RevealStage({
   onLedger,
 }: {
   deck: WrappedDeck;
+  shareInFlightRef: RefObject<boolean>;
   world: WorldData;
   index: number;
   maxSeen: number;
@@ -2052,20 +2097,22 @@ function RevealStage({
   const total = deck.cards.length;
   const card = deck.cards[index];
   const finale = index === total - 1;
-  const share = useShareActions(deck, world, finale);
+  const share = useShareActions(deck, world, finale, shareInFlightRef);
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
   const [chartHover, setChartHover] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
   const [moreOpen, setMoreOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const moreId = useId();
-  const press = useRef<{ id: number; at: number; x: number; y: number } | null>(null);
+  const press = useRef<{ id: number; at: number; x: number; y: number; moved: boolean } | null>(null);
   const ignoreTap = useRef(false);
+  const touchTap = useRef(false);
   const timed = !finale && !reducedMotion;
-  const storyPaused = paused || held || chartHover || sharing || moreOpen || ledgerOpen || hidden;
+  const storyPaused = paused || held || chartHover || keyboardFocus || sharing || moreOpen || ledgerOpen || hidden;
 
   useEffect(() => {
     const syncVisibility = () => setHidden(document.hidden);
@@ -2092,7 +2139,7 @@ function RevealStage({
       const start = press.current;
       if (!start || start.id !== event.pointerId) return;
       press.current = null;
-      ignoreTap.current = event.type === 'pointercancel' || performance.now() - start.at > 280
+      ignoreTap.current = event.type === 'pointercancel' || start.moved || performance.now() - start.at > 280
         || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12;
       setHeld(false);
     };
@@ -2206,11 +2253,26 @@ function RevealStage({
     <section
       className={`wr-reveal${finale ? ' is-finale' : ' is-moment'}${desktop ? ' is-desktop' : ''}`}
       aria-label={`${deck.packTitle}, card ${index + 1} of ${total}`}
+      onFocusCapture={(event) => setKeyboardFocus(event.target.matches(':focus-visible'))}
+      onBlurCapture={(event) => {
+        const section = event.currentTarget;
+        queueMicrotask(() => {
+          const focused = document.activeElement;
+          setKeyboardFocus(!!focused && section.contains(focused) && focused.matches(':focus-visible'));
+        });
+      }}
       onPointerDown={(event) => {
         if (finale || !event.isPrimary || event.button !== 0) return;
         ignoreTap.current = false;
-        press.current = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY };
+        touchTap.current = event.pointerType === 'touch';
+        press.current = { id: event.pointerId, at: performance.now(), x: event.clientX, y: event.clientY, moved: false };
         setHeld(true);
+      }}
+      onPointerMoveCapture={(event) => {
+        const start = press.current;
+        if (start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) {
+          start.moved = true;
+        }
       }}
       onPointerOver={(event) => {
         if (event.pointerType === 'mouse' && event.target instanceof Element) {
@@ -2219,9 +2281,12 @@ function RevealStage({
       }}
       onPointerLeave={() => setChartHover(false)}
       onClick={(event) => {
-        if (finale || ignoreTap.current || isControlTarget(event.target) || window.getSelection()?.toString()) return;
+        if (finale || !event.detail || ignoreTap.current || window.getSelection()?.toString()) return;
         const stage = event.currentTarget.getBoundingClientRect();
-        onGo(index + (event.clientX - stage.left < stage.width * 0.25 ? -1 : 1));
+        const position = (event.clientX - stage.left) / stage.width;
+        const chartEdge = touchTap.current && (position <= 0.25 || position >= 0.75);
+        if (isControlTarget(event.target, chartEdge)) return;
+        onGo(index + (position <= 0.25 ? -1 : 1));
       }}
     >
       <div className="wr-story-header">
@@ -2235,7 +2300,7 @@ function RevealStage({
                 </svg>
               </button>
             )}
-            <MomentShare key={card.id} card={card} deck={deck} onSharing={setSharing} />
+            <MomentShare key={card.id} card={card} deck={deck} world={world} shareInFlightRef={shareInFlightRef} onSharing={setSharing} />
           </>
         )}
       </div>
@@ -2331,26 +2396,37 @@ function RevealStage({
 
 function SpreadStage({
   deck,
+  shareInFlightRef,
   world,
   reducedMotion,
   onInspect,
   onRipAgain,
 }: {
   deck: WrappedDeck;
+  shareInFlightRef: RefObject<boolean>;
   world: WorldData;
   reducedMotion: boolean;
   onInspect: (i: number) => void;
   onRipAgain: () => void;
 }) {
-  const share = useShareActions(deck, world, true);
+  const share = useShareActions(deck, world, true, shareInFlightRef);
   const n = deck.cards.length;
   const cols = n > 8 ? 5 : 4;
+  const [position, setPosition] = useState(0);
   return (
     <section className="wr-spread" style={{ '--cols': cols, '--rows': Math.ceil(n / cols) } as CSSProperties} aria-label={`${deck.packTitle}: all ${n} cards`}>
       <h2 className="wr-spread-title">
         {deck.packTitle} <span className="wr-muted">· {deck.windowLabel}</span>
       </h2>
-      <div className="wr-spread-row">
+      <span className="wr-spread-position wr-tab">{pad2(position + 1)} / {pad2(n)} · Swipe</span>
+      <div className="wr-spread-row" onScroll={(event) => {
+        const row = event.currentTarget;
+        const first = row.children[0];
+        const second = row.children[1];
+        if (!first || !second) return;
+        const stride = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+        setPosition(Math.max(0, Math.min(n - 1, Math.round(row.scrollLeft / stride))));
+      }}>
         {deck.cards.map((c, i) => (
           <button
             key={c.id}

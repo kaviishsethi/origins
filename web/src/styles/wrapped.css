@@ -31,8 +31,9 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 
 .wr-scrim {
   position: absolute;
+  z-index: 1;
   inset: 0;
-  background: rgba(16, 13, 36, 0.18);
+  background: rgba(12, 10, 26, 0.24);
   pointer-events: none;
 }
 
@@ -1130,6 +1131,9 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   flex-direction: column;
   padding: 1.6cqw 3cqw 2cqw 1.6cqw;
 }
+.wr-chart-plot {
+  touch-action: pan-y;
+}
 .wr-chart-body {
   position: relative;
   flex: 1 1 0;
@@ -1521,8 +1525,9 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   min-width: 0;
   padding: 3cqw;
   border-radius: 2.6cqw;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--eng) 18%, transparent), color-mix(in srgb, var(--eng) 4%, transparent));
-  border: 1px solid color-mix(in srgb, var(--eng) 45%, transparent);
+  background: rgba(14, 12, 32, 0.68);
+  border: 1px solid rgba(244, 241, 234, 0.16);
+  backdrop-filter: blur(8px);
 }
 .wr-engine.is-b {
   --eng: var(--p2);
@@ -1538,7 +1543,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 }
 .wr-engine-sub {
   font: 600 max(12px, 2.7cqw) / 1.2 var(--font);
-  color: var(--wr-mute);
+  color: #e2ded7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1549,7 +1554,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   align-items: center;
   gap: 5px;
   font: 700 max(12px, 2.6cqw) / 1 var(--font);
-  color: var(--eng);
+  color: var(--wr-ivory);
 }
 .wr-engine-ready::before {
   content: '';
@@ -1898,16 +1903,9 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   position: relative;
   isolation: isolate;
 }
-.wr-reveal .wr-card:not(.is-holo) :is(.wr-slide-copy, .wr-slide-detail, .wr-card-face > .wr-card-title)::before,
-.wr-rail::before {
-  content: '';
-  z-index: -1;
-  position: absolute;
-  inset: -14px -16px;
-  border-radius: 30% 38% 36% 28% / 28% 34% 38% 27%;
-  background: rgb(15 12 29 / .75);
-  filter: blur(23px);
-  pointer-events: none;
+.wr-reveal .wr-card:not(.is-holo) :is(.wr-card-title, .wr-card-hero, .wr-card-source),
+.wr-rail :is(h2, .wr-rail-line) {
+  text-shadow: 0 2px 18px rgba(8, 6, 20, 0.45);
 }
 .wr-reveal .wr-card:not(.is-holo) .wr-card-title {
   display: block;
@@ -1915,7 +1913,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   margin: 0;
   font-size: clamp(24px, 6.4cqw, 38px);
   line-height: 1.08;
-  text-shadow: 0 2px 5px rgb(13 12 31 / .8);
 }
 .wr-reveal .wr-card:not(.is-holo) .wr-card-hero {
   margin-top: 12px;
@@ -2040,6 +2037,9 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   }
   .wr-reveal .wr-card.layout-chart-first .wr-visual {
     max-height: 76cqw;
+  }
+  .wr-reveal .wr-card.layout-dual-client .wr-visual {
+    max-height: 68cqw;
   }
   .wr-reveal.is-moment .wr-controls {
     bottom: max(14px, env(safe-area-inset-bottom));
@@ -2376,6 +2376,9 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 }
 .wr-spread-title .wr-muted {
   font-weight: 500;
+}
+.wr-spread-position {
+  display: none;
 }
 .wr-spread-row {
   display: flex;
@@ -2945,7 +2948,18 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
     --rail-from: 0px;
   }
   .wr-spread {
+    --slot-w: min(64vw, calc((100dvh - 300px) * 5 / 7));
     gap: 12px;
+  }
+  .wr-spread-position {
+    display: inline-flex;
+    align-self: center;
+    padding: 5px 11px;
+    border: 1px solid var(--wr-hair);
+    border-radius: 999px;
+    color: var(--wr-ivory);
+    background: rgba(14, 12, 32, 0.68);
+    font: 600 12px/1.2 var(--font);
   }
   .wr-spread-row {
     flex-wrap: nowrap;
@@ -2953,7 +2967,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
     width: calc(100% + 32px);
     max-width: none;
     margin: 0 -16px;
-    padding: 12px 16px;
+    padding: 12px max(16px, calc((100vw - var(--slot-w)) / 2));
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
@@ -2963,7 +2977,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
     display: none;
   }
   .wr-spread-slot {
-    width: min(64vw, calc((100dvh - 300px) * 5 / 7));
     scroll-snap-align: center;
   }
   .wr-spread-actions .wr-btn {
@@ -3075,7 +3088,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-reveal .wr-visual.is-rings {
   justify-content: center;
   gap: clamp(10px, 4cqw, 24px);
-  background: radial-gradient(ellipse, rgb(25 16 38 / .93) 22%, rgb(25 16 38 / .72) 64%, transparent 100%);
+  background: none;
   border: 0;
 }
 .wr-reveal .wr-dial {
@@ -3123,7 +3136,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
     transform-origin: 120px 120px;
     animation: wr-orbit 28s linear infinite;
   }
-  .wr-reveal.is-moment .wr-card:not(.is-ghost) .wr-visual:not(.is-rings, .wr-swap-visual, .wr-ladder-visual, .wr-shield-visual)::after {
+  .wr-reveal.is-moment .wr-card:not(.is-ghost) .wr-visual:not(.is-dual, .is-rings, .wr-swap-visual, .wr-ladder-visual, .wr-shield-visual)::after {
     content: '';
     position: absolute;
     inset: 0;

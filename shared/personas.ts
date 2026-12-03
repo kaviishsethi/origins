@@ -22,6 +22,7 @@ export interface Persona {
   creature: string; // draft
   scoresHighWhen: string;
   shareLine: string;
+  trait: string;
 }
 
 /** The wallet facts each persona rule reads (all shares are 0..1). */
@@ -71,14 +72,14 @@ export const PERSONA_THRESHOLDS = {
 } as const;
 
 export const PERSONAS: readonly Persona[] = [
-  { id: 'ancient-one', name: 'Ancient One', creature: 'Coelacanth', scoresHighWhen: 'First transaction before the Age of giants (the first cycle peak); earlier scores higher', shareLine: 'I was here before the giants.' },
-  { id: 'survivor', name: 'Survivor', creature: 'Cockroach', scoresHighWhen: 'Hatched before an Asteroid impact, active or holding after it, and still holds tokens today', shareLine: 'I survived the asteroid.' },
-  { id: 'fossil-collector', name: 'Fossil Collector', creature: 'Archaeologist gecko', scoresHighWhen: 'At least 50% of tokens ever bought are now dead', shareLine: 'I dig.' },
-  { id: 'hatchling-hunter', name: 'Hatchling Hunter', creature: 'Egg-thief raptor', scoresHighWhen: "At least 40% of buys within 24 hours of the token's pool launch", shareLine: 'I find them before they hatch.' },
-  { id: 'fire-starter', name: 'Fire Starter', creature: 'Fire-breather', scoresHighWhen: '60% or more of trades in memecoin categories', shareLine: 'I live in the meme plains.' },
-  { id: 'grazer', name: 'Grazer', creature: 'Herd sauropod', scoresHighWhen: '70% or more of trade volume in top-100 coins', shareLine: 'Slow, steady, still standing.' },
-  { id: 'shellback', name: 'Shellback', creature: 'Tortoise', scoresHighWhen: 'Median hold over 90 days, or holds without ever selling', shareLine: 'Diamond shell.' },
-  { id: 'mayfly', name: 'Mayfly', creature: 'Mayfly', scoresHighWhen: 'Median hold under 24 hours, with 100+ trades in the busiest month', shareLine: 'I live fast.' },
+  { id: 'ancient-one', trait: 'Early arrival', name: 'Ancient One', creature: 'Coelacanth', scoresHighWhen: 'First transaction before the Age of giants (the first cycle peak); earlier scores higher', shareLine: 'I was here before the giants.' },
+  { id: 'survivor', trait: 'Asteroid survivor', name: 'Survivor', creature: 'Cockroach', scoresHighWhen: 'Hatched before an Asteroid impact, active or holding after it, and still holds tokens today', shareLine: 'I survived the asteroid.' },
+  { id: 'fossil-collector', trait: 'Fossil finder', name: 'Fossil Collector', creature: 'Archaeologist gecko', scoresHighWhen: 'At least 50% of tokens ever bought are now dead', shareLine: 'I dig.' },
+  { id: 'hatchling-hunter', trait: 'Launch hunter', name: 'Hatchling Hunter', creature: 'Egg-thief raptor', scoresHighWhen: "At least 40% of buys within 24 hours of the token's pool launch", shareLine: 'I find them before they hatch.' },
+  { id: 'fire-starter', trait: 'Meme trader', name: 'Fire Starter', creature: 'Fire-breather', scoresHighWhen: '60% or more of trades in memecoin categories', shareLine: 'I live in the meme plains.' },
+  { id: 'grazer', trait: 'Steady grazer', name: 'Grazer', creature: 'Herd sauropod', scoresHighWhen: '70% or more of trade volume in top-100 coins', shareLine: 'Slow, steady, still standing.' },
+  { id: 'shellback', trait: 'Patient holder', name: 'Shellback', creature: 'Tortoise', scoresHighWhen: 'Median hold over 90 days, or holds without ever selling', shareLine: 'Diamond shell.' },
+  { id: 'mayfly', trait: 'Fast trader', name: 'Mayfly', creature: 'Mayfly', scoresHighWhen: 'Median hold under 24 hours, with 100+ trades in the busiest month', shareLine: 'I live fast.' },
 ];
 
 // A hatch a full year (or more) before the threshold scores a perfect "ancient one".
@@ -186,7 +187,8 @@ export function scorePersonas(
   const fallback = (): PersonaScore => {
     if (stillHoldsToday && medianHoldDays >= th.fallbackShellbackHoldDays) return byId('shellback');
     if (top100VolumeShare >= th.fallbackGrazerTop100Share) return byId('grazer');
-    const best = ranked.find((r) => !contradicted(r.id));
+    // Fast exits alone are weak evidence of a churner when the wallet still holds assets.
+    const best = ranked.find((r) => !contradicted(r.id) && (r.id !== 'mayfly' || !stillHoldsToday));
     if (best) return best;
     // Nothing scored: a wallet still holding is quietly holding; one that holds nothing kept to the herd.
     return byId(stillHoldsToday ? 'shellback' : 'grazer');
@@ -204,6 +206,11 @@ export function scorePersonas(
     seenLabels.add(label);
     traits.push({ id: r.id, name: r.name, label });
     if (traits.length === 2) break;
+  }
+
+  if (traits.length === 0) {
+    const persona = PERSONAS.find((p) => p.id === primary.id)!;
+    traits.push({ id: persona.id, name: persona.name, label: persona.trait });
   }
 
   return { primary, traits, scores: ranked };

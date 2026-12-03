@@ -6,6 +6,7 @@ const REGISTRY_URL = 'https://api.tokens.xyz/v2/registry?group=RWA&limit=5000';
 const REGISTRY_KEY = 'origins:tokens-xyz:rwa-registry:v1';
 const REGISTRY_TTL_MS = 6 * 60 * 60_000;
 const CATALOG_LIMIT = 100;
+const CATALOG_KEY = 'origins:tokens-xyz:rwa-catalog:v1';
 const CACHE_DIR = fileURLToPath(new URL('../data/tokens-xyz-cache', import.meta.url));
 export const REGISTRY_CATALOG_NOTE =
   'Solana Foundation Asset Registry (Tokens.xyz · RWA.xyz · Allium) enriched with live CoinGecko market data.';
@@ -75,13 +76,14 @@ export function parseSolanaRwaRegistry(body: unknown): Registry {
 }
 
 let registryCache: DiskCache | undefined;
+const cache = () => (registryCache ??= new DiskCache({ dir: CACHE_DIR, maxEntries: 2 }));
+let mergedItems: SolanaRwaCatalogSummary | undefined;
 
 export async function fetchSolanaRwaRegistry(): Promise<Registry | null> {
   const apiKey = process.env.TOKENS_XYZ_API_KEY?.trim();
   if (!apiKey) return null;
 
-  registryCache ??= new DiskCache({ dir: CACHE_DIR, maxEntries: 1 });
-  return registryCache.getOrFetch(REGISTRY_KEY, REGISTRY_TTL_MS, async () => {
+  return cache().getOrFetch(REGISTRY_KEY, REGISTRY_TTL_MS, async () => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12_000);
     try {
@@ -140,7 +142,7 @@ function mergeItem(item: TokensXyzRegistryItem, mint: string, cg?: SolanaRwaCata
   };
 }
 
-export function mergeRegistryWithCoinGeckoCatalog(
+function buildMergedCatalog(
   registryItems: TokensXyzRegistryItem[],
   cgCatalog: SolanaRwaCatalogSummary,
 ): SolanaRwaCatalogSummary {
@@ -177,7 +179,110 @@ export function mergeRegistryWithCoinGeckoCatalog(
     countsByBucket,
     solanaMarketCapTotalUsd,
     solanaScopedCount,
-    items: all.sort((a, b) => b.marketCapUsd - a.marketCapUsd || b.volume24hUsd - a.volume24hUsd).slice(0, CATALOG_LIMIT),
+    items: all.sort((a, b) => b.marketCapUsd - a.marketCapUsd || b.volume24hUsd - a.volume24hUsd),
     note: REGISTRY_CATALOG_NOTE,
   };
+}
+
+export function mergeRegistryWithCoinGeckoCatalog(
+  registryItems: TokensXyzRegistryItem[],
+  cgCatalog: SolanaRwaCatalogSummary,
+): SolanaRwaCatalogSummary {
+  mergedItems = buildMergedCatalog(registryItems, cgCatalog);
+  // Keep one enriched snapshot next to the registry, without expanding the existing world payload.
+  if (registryCache && cgCatalog.items.length && registryItems.length) {
+    try {
+      cache().set(CATALOG_KEY, mergedItems, REGISTRY_TTL_MS);
+    } catch {
+      // A read-only or full cache disk should not prevent serving the merged catalog.
+    }
+  }
+  return { ...mergedItems, items: mergedItems.items.slice(0, CATALOG_LIMIT) };
+}
+
+export interface RwaCatalogQuery {
+  q?: string;
+  bucket?: string;
+  sort?: string;
+  dir?: string;
+  limit?: number;
+  offset?: number;
+}
+
+let loadingCatalog: Promise<SolanaRwaCatalogSummary | undefined> | undefined;
+
+async function loadCatalog(fallback?: () => Promise<SolanaRwaCatalogSummary | undefined>) {
+  const stored = cache().get<SolanaRwaCatalogSummary>(CATALOG_KEY)?.value;
+  if (stored) return stored;
+  const registry = cache().get<Registry>(REGISTRY_KEY)?.value ?? await fetchSolanaRwaRegistry().catch((err) => {
+    if (!fallback) throw err;
+    return null;
+  });
+  // A pre-upgrade world cache has only a short leaderboard. Rejoin it to the complete registry
+  // so CoinGecko-only assets and mint-level enrichment are available before the next world rebuild.
+  const world = await fallback?.().catch((err) => {
+    if (!registry?.items.length) throw err;
+    return undefined;
+  });
+  if (mergedItems) return mergedItems;
+  if (!registry?.items.length) return world;
+  const empty = { items: [], totalCount: 0, countsByBucket: { stocks: 0, treasuries: 0, gold: 0, creditFunds: 0 }, note: REGISTRY_CATALOG_NOTE };
+  return buildMergedCatalog(registry.items, world ?? empty);
+}
+
+export async function querySolanaRwaCatalog(
+  opts: RwaCatalogQuery,
+  fallback?: () => Promise<SolanaRwaCatalogSummary | undefined>,
+) {
+  if (!mergedItems) {
+    loadingCatalog ??= loadCatalog(fallback).finally(() => { loadingCatalog = undefined; });
+    const loaded = await loadingCatalog;
+    mergedItems ??= loaded;
+  }
+  return filterRwaCatalog(mergedItems, opts);
+}
+
+function filterRwaCatalog(catalog: SolanaRwaCatalogSummary | undefined, opts: RwaCatalogQuery) {
+  const needle = opts.q?.trim().toLowerCase();
+  const rows = (catalog?.items ?? []).filter((r) =>
+    (!opts.bucket || opts.bucket === 'all' || r.bucket === opts.bucket) &&
+    (!needle || [r.symbol, r.name, r.id, r.mint].some((v) => v.toLowerCase().includes(needle))),
+  );
+  const field = (r: SolanaRwaCatalogItem) => {
+    if (opts.sort === 'symbol') return r.symbol;
+    if (opts.sort === 'bucket') return r.bucket;
+    return r.marketCapScope === 'solana' && r.marketCapUsd > 0 ? r.marketCapUsd : null;
+  };
+  const dir = opts.dir === 'asc' ? 1 : -1;
+  rows.sort((a, b) => {
+    const x = field(a);
+    const y = field(b);
+    if (x === null) return y === null ? (a.symbol.localeCompare(b.symbol) || a.mint.localeCompare(b.mint)) : 1;
+    if (y === null) return -1;
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * dir
+      || a.symbol.localeCompare(b.symbol) || a.mint.localeCompare(b.mint);
+  });
+  const offset = Math.max(0, opts.offset ?? 0);
+  const limit = Math.max(1, opts.limit ?? 25);
+  return {
+    totalCatalogCount: catalog?.totalCount ?? 0,
+    solanaScopedCount: catalog?.solanaScopedCount ?? 0,
+    solanaMarketCapTotalUsd: catalog?.solanaMarketCapTotalUsd ?? 0,
+    filteredCount: rows.length,
+    items: rows.slice(offset, offset + limit),
+    offset,
+    limit,
+  };
+}
+
+export function formatRwaCatalogCsv(rows: SolanaRwaCatalogItem[]): string {
+  const csvCell = (value: string | number | null | undefined) => {
+    const text = String(value ?? '');
+    const safe = typeof value === 'string' && /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return /[",\r\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+  };
+  return [
+    ['symbol', 'name', 'bucket', 'solana_value_usd', 'volume_24h_usd', 'price_usd', 'mint', 'geckoterminal_url'],
+    ...rows.map((r) => [r.symbol, r.name, r.bucket, r.marketCapScope === 'solana' ? r.marketCapUsd || null : null, r.volume24hUsd || null, r.priceUsd || null, r.mint, r.geckoTerminalUrl]),
+  ].map((row) => row.map(csvCell).join(',')).join('\r\n');
 }

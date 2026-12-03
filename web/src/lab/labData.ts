@@ -207,7 +207,9 @@ export function dexBoardLine(d: DexSurvivalReport, lab: ExtinctionLabData): stri
   return `${d.name} trades ${vol} in 24h and earns ${fee}/day in fees at a ${fmtFeeRate(rate)} take rate.`;
 }
 
-export function checkpoint(d: DexSurvivalReport, ageLabel: string): SurvivalCohort | undefined {
+type SurvivalCheckpoint = SurvivalCohort & { ciLowPct?: number | null; ciHighPct?: number | null };
+
+export function checkpoint(d: DexSurvivalReport, ageLabel: string): SurvivalCheckpoint | undefined {
   return d.checkpoints.find((c) => c.ageLabel === ageLabel);
 }
 

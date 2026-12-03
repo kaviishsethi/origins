@@ -168,6 +168,18 @@ export function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+/** Wilson score interval for a binomial proportion, expressed in percentage points. */
+export function wilson95(successes: number, n: number) {
+  if (n <= 0) return { ciLowPct: null, ciHighPct: null };
+  const p = successes / n;
+  const z = 1.959963984540054;
+  const z2 = z * z;
+  const denominator = 1 + z2 / n;
+  const center = (p + z2 / (2 * n)) / denominator;
+  const half = z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n) / denominator;
+  return { ciLowPct: round1(Math.max(0, center - half) * 100), ciHighPct: round1(Math.min(1, center + half) * 100) };
+}
+
 /** 95% margin of error of a proportion p over n, in percentage points (one decimal). */
 export function marginOfErrorPct(p: number, n: number): number {
   if (n <= 0) return 0;
@@ -199,14 +211,14 @@ export function isAliveToday(pool: MeasuredPool): boolean {
 }
 
 /** Day 1, 7, 30 and Today for ONE cohort: the same pools at every checkpoint. */
-export function evaluateCohort(pools: MeasuredPool[]): SurvivalCohort[] {
+export function evaluateCohort(pools: MeasuredPool[]): Array<SurvivalCohort & ReturnType<typeof wilson95>> {
   const n = pools.length;
   const row = (
     ageLabel: string,
     day: number | null,
     alive: (p: MeasuredPool) => boolean,
     volumeOf: (p: MeasuredPool) => number,
-  ): SurvivalCohort => {
+  ): SurvivalCohort & ReturnType<typeof wilson95> => {
     const survivors = pools.filter(alive);
     const rate = n > 0 ? survivors.length / n : 0;
     return {
@@ -219,6 +231,7 @@ export function evaluateCohort(pools: MeasuredPool[]): SurvivalCohort[] {
       alivePools: survivors.length,
       fossilPools: n - survivors.length,
       survivalRatePct: round1(rate * 100),
+      ...wilson95(survivors.length, n),
       marginOfErrorPct: marginOfErrorPct(rate, n),
       medianLiquidityUsd: round2(median(survivors.map((p) => p.reserveUsd))),
       medianVolume24hUsd: round2(median(pools.map(volumeOf))),
@@ -290,7 +303,10 @@ const pct = (v: number): string => `${Math.round(v)}%`;
 
 /** Two 95% intervals overlap: the ranking between them is not yet statistically settled. */
 export function marginsOverlap(a: DexSurvivalReport, b: DexSurvivalReport): boolean {
-  return Math.abs(a.day30RatePct - b.day30RatePct) <= a.day30MarginPct + b.day30MarginPct;
+  const interval = (r: DexSurvivalReport) => wilson95(r.checkpoints.find((c) => c.day === 30)?.alivePools ?? 0, r.sampleSize);
+  const x = interval(a);
+  const y = interval(b);
+  return (x.ciLowPct ?? 0) <= (y.ciHighPct ?? 100) && (y.ciLowPct ?? 0) <= (x.ciHighPct ?? 100);
 }
 
 const usd = (v: number): string => `$${v.toLocaleString('en-US')}`;
@@ -749,7 +765,7 @@ export function assembleLab(
       `Day 30: active on a day ${CHECKPOINT_RULES[30].from}–${CHECKPOINT_RULES[30].to} and on ${CHECKPOINT_RULES[30].minActiveDays}+ days since launch, ` +
       `so one stray trade weeks later never counts as survival. ` +
       `Alive today needs ${usd(LIQUIDITY_USD)}+ liquidity and ${usd(ACTIVE_VOLUME_USD)}+ volume in the last 24 h. ` +
-      `Margins are 95% confidence (normal approximation).` +
+      `Checkpoint intervals use the Wilson score method at 95% confidence.` +
       (measuredExtra
         ? ` The ${EXTRA_WAVES.map((w) => w.label.replace(' old', '')).join(' and ')} comparison waves (up to ${WAVE_SAMPLE.target} pools per DEX from ` +
           `${WAVE_SAMPLE.slices} launch-hour slices) are measured on alive today only, from megafilter's live liquidity and 24 h volume.`
@@ -791,10 +807,12 @@ export function csvField(value: string | number): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function formatSurvivalCsv(lab: ExtinctionLabData): string {
-  const rows: Array<Array<string | number>> = [[...CSV_HEADER]];
+export function formatSurvivalCsv(lab: ExtinctionLabData, includeWilson = false): string {
+  const header = includeWilson ? [...CSV_HEADER, 'ci_low_95_pct', 'ci_high_95_pct'] : [...CSV_HEADER];
+  const rows: Array<Array<string | number>> = [header];
   for (const dex of lab.dexes) {
     for (const c of dex.checkpoints) {
+      const ci = wilson95(c.alivePools, c.sampledPools);
       rows.push([
         dex.dexId,
         dex.name,
@@ -814,6 +832,7 @@ export function formatSurvivalCsv(lab: ExtinctionLabData): string {
         dex.usage24h?.uniqueTraders24h ?? '',
         dex.usage24h?.volume24hUsd ?? '',
         dex.usage24h?.tvlUsd ?? '',
+        ...(includeWilson ? [ci.ciLowPct ?? '', ci.ciHighPct ?? ''] : []),
       ]);
     }
   }
@@ -821,6 +840,7 @@ export function formatSurvivalCsv(lab: ExtinctionLabData): string {
   for (const wave of lab.cohortWaves ?? []) {
     if (wave.id === 'core-30d') continue;
     for (const d of wave.dexes) {
+      const ci = wilson95(d.aliveToday, d.sampleSize);
       rows.push([
         d.dexId,
         d.dexName,
@@ -839,6 +859,7 @@ export function formatSurvivalCsv(lab: ExtinctionLabData): string {
         '',
         '',
         '',
+        ...(includeWilson ? [ci.ciLowPct ?? '', ci.ciHighPct ?? ''] : []),
       ]);
     }
   }
@@ -1036,7 +1057,11 @@ export async function getExtinctionLab(cfg: CoinGeckoConfig): Promise<Extinction
     const u = usages[i];
     if (u && u.sampledTopPools > 0) usage[d.id] = withProtocolTotals(u, totals?.[d.id]);
   });
-  return withDailyVenueSeries(withUsage(lab, usage), series);
+  const dexes = lab.dexes.map((d) => ({
+    ...d,
+    checkpoints: d.checkpoints.map((c) => ({ ...c, ...wilson95(c.alivePools, c.sampledPools) })),
+  }));
+  return withDailyVenueSeries(withUsage({ ...lab, dexes, method: lab.method.replace('Margins are 95% confidence (normal approximation).', 'Checkpoint intervals use the Wilson score method at 95% confidence.') }, usage), series);
 }
 
 /** The survival lab, cached 6 h; each fresh run upserts this week's point in the history file. */

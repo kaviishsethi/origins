@@ -7,7 +7,7 @@ import type { DexId, TradFiScaleItem } from '../../../shared/types.ts';
 import { downloadBlob } from './share.ts';
 
 /** Venues, in the validated CVD-safe order (stacks, lines, dock chips, terrace caps). */
-export const VENUE_COLOR: Record<DexId, string> = { 'pump-fun': '#e76624', raydium: '#338ced', pumpswap: '#e24d8b', meteora: '#d28e05', orca: '#00a888' };
+export const VENUE_COLOR: Record<DexId, string> = { 'pump-fun': '#ff8156', raydium: '#408ef0', pumpswap: '#d76bb7', meteora: '#f7ca63', orca: '#26b5a2' };
 /** RWA asset classes. */
 export const CLASS_COLOR: Record<TradFiScaleItem['id'], string> = { stablecoins: '#00a888', treasuries: '#338ced', 'private-credit': '#e24d8b', gold: '#d28e05', equities: '#9887ef' };
 /** The one metric pair: volume against fees. */
