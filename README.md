@@ -14,19 +14,19 @@ Built for the Analytics, Data & Media track of
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/solana-life-giants.png" alt="Solana's Life: the gecko reaches the Age of giants, SOL's $258.93 peak on 7 Nov 2021"></td>
-    <td width="50%"><img src="docs/screenshots/biome/pump-01-launch-day.png" alt="Biome Pump.fun descent: the swarm of 18.68 million tokens thins as the launch-day dead settle on a ledge"></td>
+    <td width="50%"><img src="docs/screenshots/biome-world-map.png" alt="Biome Map: the overworld archipelago of walkable data worlds"></td>
   </tr>
   <tr>
     <td align="center"><b>Solana's Life</b> · the 2021 peak as the Age of giants</td>
-    <td align="center"><b>Biome · Pump.fun</b> · 18.68M tokens, the launch-day dead on their ledge</td>
+    <td align="center"><b>Biome Map</b> · pick an island, dive into its world</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/biome/pump-02-day30-check.png" alt="Biome Pump.fun descent at day 28: 92% gone by day 30, beside our own live check of 60 launches with a 95% Wilson interval"></td>
-    <td width="50%"><img src="docs/screenshots/biome/rwa-07-clock-share.png" alt="Biome RWA story: share of each tokenized stock's price movement while the NYSE was closed"></td>
+    <td width="50%"><img src="docs/screenshots/volcanic-hatchery.png" alt="Volcanic Hatchery: launch-cohort survival across five Solana DEXes"></td>
+    <td width="50%"><img src="docs/screenshots/first-cities-rwa.png" alt="First Cities: tokenized stocks trading through the night while the NYSE is closed"></td>
   </tr>
   <tr>
-    <td align="center"><b>Biome · Pump.fun</b> · the study beside our own live check</td>
-    <td align="center"><b>Biome · RWAs</b> · trading while Wall Street sleeps</td>
+    <td align="center"><b>Volcanic Hatchery</b> · launchpad survival across 5 DEXes</td>
+    <td align="center"><b>First Cities</b> · RWAs trading while Wall Street sleeps</td>
   </tr>
 </table>
 
@@ -43,51 +43,30 @@ asteroid, the peak is the summit, and a new crash or high makes a new chapter on
 - **Field Notes** for every chapter (return, drawdown, days, best and worst week), exportable as a PNG card or embed.
 - **Play film:** one click (or `Space`) auto-plays the walk with documentary pacing; any manual step pauses it.
 
-### The Biome (`/lab`, `/lab?biome=dex`)
+### Biome Map and walkable worlds (`/lab`)
 
-Two separate scroll stories with the data moving as you read. They share one styling
-(flat vector, soft gradients, tokens as small organisms) and differ in theme: a deep-blue city for real-world assets,
-a plum night for launches. The theme is scoped to the Biome (`web/src/lab/story/biome.css`, `biomeTheme.ts`), so no
-other page changes. Each home door opens its own story, and each story ends with a link to the other. Every chapter
-has a **See the numbers** button on its graphic that opens a drawer with the tables behind it, and anything the
-pipeline does not measure is an empty state that says so. Data credit sits in the header and footer, not on every chart.
-In the RWA story each chapter's graphic fills the screen behind its text, over a city skyline that pans as you
-scroll; bars grow, lines draw and dot fields morph between steps.
+An overworld archipelago map; pick an island and the camera dives into a walkable world.
 
-**Real-world assets** (`/lab`, also `?biome=rwa`):
+1. **Volcanic Hatchery** (Token Launchpads · 5 Solana DEXes). One launch cohort per venue (Pump.fun, PumpSwap,
+   Raydium, Meteora, Orca): 60 pools each, 300 in all, launched 31–45 days ago and followed through daily OHLCV to
+   Day 1, 7, 30 and Today with 95% margins. A pool is alive today only with $1k+ liquidity **and** $100+ traded in
+   24 h, so locked-liquidity zombies count as dead. Beside survival sits each venue's live 24 h onchain usage (swaps,
+   traders*, volume, buy/sell split), a countable 60-egg survival grid per venue, and a *Survival vs. 24 h Activity*
+   lens. A **Waves** tab sets that core cohort beside two more launch vintages, 14–21 and 60–75 days old (up to 700
+   pools across all three), each scored on the same alive-today rule, and a graduation bridge contrasts Pump.fun's
+   bonding-curve cohort with PumpSwap's graduated one on survival and live 24 h activity. A weekly snapshot builds
+   the survival history.
+   <br>*Traders are pool-level: a wallet trading in two pools counts in both.
+2. **First Cities** (RWAs vs. TradFi · 24/7 onchain).
+   - **Vault Towers:** tokenized gold, stocks and stablecoins against the TradFi markets they mirror.
+   - **Clocktower · While Wall Street Sleeps:** a tokenized stock's 7-day hourly price over NYSE open and closed
+     hours; scrub the sky to see it trade while the exchange is shut.
+   - **Exchange Plaza:** onchain holders and traders of Solana RWA tokens.
+   - **Gold Mint:** tokenized gold's 90-day market cap strata and the RWA issuers CoinGecko tracks.
 
-1. **Scale.** Each tokenized class (stablecoins, private credit, treasuries, gold, stocks) against its traditional
-   market, as discs with areas to scale.
-2. **On Solana.** Registered RWA tokens by kind, value locked in RWA protocols on Solana (DeFiLlama), and the
-   market cap of tokens minted on Solana (Solana supply only).
-3. **Holders.** Holder counts, the share owned by each token's top 10 holders, and 24 h Solana volume.
-4. **Clock.** A week of hourly xStock prices over NYSE open and closed hours, and each stock's share of price movement
-   while the exchange was closed against the share of hours it was closed. The data has no exchange quote for the
-   underlying shares, so there is no token-vs-stock chart; the only comparison is against the token's cross-venue price.
-5. **Gold.** A year of tokenized gold: market cap, then the ounces behind it (market cap ÷ price) against the price.
-
-**Pump.fun** (`/lab?biome=dex`, also `?biome=launchpads`) is one continuous descent, not a set of steps: scrolling
-moves a camera down a shaft where every screen is more time since launch. A swarm of dots holds all 18.68 million
-tokens that launched on Pump.fun from 14 Jan 2024 to 18 Jun 2026 (one dot per 10,000; 20,000 on a phone). At each
-lifespan bucket's ledge (launch day, day 1, days 2–3 … days 61–90) that bucket's dots drop out of the swarm and settle
-on the ledge, so the pile sizes are the counts; the depth gauge reads the day and the share still trading. About 1 in
-100 graduates and leaves through a side tunnel. What reaches the bottom is the 4.6% that traded past day 90, then the
-last year's Pump.fun and PumpSwap fees (DeFiLlama) fall as gold grains, one per $1 million, into a mound on the floor.
-
-- **Lifespans** are CoinGecko Research's study ([The Average Lifespan of Pump.fun Memecoins Is Less Than a
-  Day](https://www.coingecko.com/research/publications/average-lifespan-of-pumpfun-tokens)), copied verbatim into
-  `web/src/lab/story/pumpResearch.ts`. It measures days from creation to a token's last bonding-curve trade, so a
-  graduate counts as an early death and the 90+ share is understated; the page says both.
-- **Our own check, live**: the CoinGecko onchain sample of the last month's Pump.fun and PumpSwap launches, with a
-  stricter rule ($1,000+ traded on a day around day 30) and a 95% Wilson interval, shown beside the study at day 30.
-  The numbers drawer holds the full study table, the live check (day 1, 7, 30) and the fees.
-- The story ends with one button into Wallet Wrapped and a link to the RWA story.
-
-**Plan:** the live check uses CoinGecko's onchain endpoints (megafilter, pool OHLCV), which need the paid Analyst
-(`pro`) key; a demo key covers only the non-onchain endpoints. `/dispatch` opens the RWA story.
-
-**The Weekly Field Dispatch** (`/api/dispatch`) is still served as JSON: a deterministic note (no LLM, every number
-a computed field) and a four-post X thread ending in CoinGecko attribution. The Biome story does not show it.
+**The Weekly Field Dispatch** sums it up: a deterministic note (no LLM, every number a computed field) on the current
+chapter and its rule, top vs. bottom launchpad survival with each venue's alive-today rate, First Cities, the biggest
+organic sector move and the week-over-week shift, plus a four-post X thread ending in CoinGecko attribution.
 
 ### Your Wallet's Life (`/wallet`)
 
@@ -105,10 +84,10 @@ linked to GeckoTerminal, and a side-by-side comparison against the three sample-
 | --- | --- |
 | `GET /api/world` | Solana's life: daily ground, detected chapters, creatures, fossils, survival study |
 | `GET /api/world.json` | The whole world as a JSON download |
-| `GET /api/extinction-lab` | Per-DEX survival at Day 1 / 7 / 30 / Today with Wilson intervals, the first-two-days volume cut, 24 h usage, alive and fossil pools, weekly history |
-| `GET /api/survival.csv` | The Biome's launch survival as an RFC 4180 CSV (one row per DEX and checkpoint) |
-| `GET /api/rwa` | Tokenized assets: TradFi scale, off-hours trading, RWA holders and traders, gold strata, issuers |
-| `GET /api/rwa.csv` | The tokenized-asset feed as CSV |
+| `GET /api/extinction-lab` | Per-DEX survival at Day 1 / 7 / 30 / Today, margins, 24 h usage, alive and fossil pools, weekly history |
+| `GET /api/survival.csv` | The Volcanic Hatchery as an RFC 4180 CSV (one row per DEX and checkpoint) |
+| `GET /api/rwa` | First Cities: TradFi scale, off-hours trading, RWA holders and traders, gold strata, issuers |
+| `GET /api/rwa.csv` | First Cities as CSV |
 | `GET /api/dispatch` | The Weekly Field Dispatch: headline, summary, bullets, sector pulse, X thread |
 | `GET /api/wallet/:address` | A wallet's life (`/stream` for Server-Sent Events progress) |
 | `GET /api/wallet/:address.csv` | A wallet's life as CSV |
@@ -128,12 +107,12 @@ disk cache, so a burst of visitors stays far inside the Analyst plan's rate limi
 | `/coins/solana` | The official all-time high and low |
 | `/simple/price` | The live corner label and the Today edge |
 | `/coins/markets` (Solana-ecosystem categories, the global top 100) | The creatures and their habitats |
-| `/coins/markets?category=xstocks-ecosystem` | Tokenized stocks for the Biome RWA story |
+| `/coins/markets?category=xstocks-ecosystem` | Tokenized stocks for Vault Towers and the Clocktower |
 | `/coins/list?include_platform=true` | Mapping Solana mint addresses to CoinGecko coins |
 | `/coins/{id}/market_chart` | Each creature's first priced day; tokenized stocks' hourly week |
-| `/coins/categories` | The dispatch's sector pulse; tokenized-asset market caps for the Biome's scale comparison |
+| `/coins/categories` | The dispatch's sector pulse; RWA and stablecoin market caps for Vault Towers |
 | `/rwas/gold/market_chart` | Tokenized gold's price and 90-day market cap strata |
-| `/rwas/issuers/list` | The RWA issuers in the `/api/rwa` feed |
+| `/rwas/issuers/list` | The RWA issuers in the Gold Mint |
 | `/onchain/pools/megafilter` (with `dexes=`) | Launch cohorts per venue, sampled by creation time, never by volume; dead pools for the fossil bed |
 | `/onchain/networks/solana/pools/{address}/ohlcv/day` | Whether each cohort pool still traded on day 1, 7 and 30 |
 | `/onchain/networks/solana/dexes/{dex}/pools` | Each venue's live 24 h swaps, traders, volume and buy/sell split |
@@ -154,7 +133,7 @@ disk cache, so a burst of visitors stays far inside the Analyst plan's rate limi
 
 | Part | What it does | Where |
 | --- | --- | --- |
-| **Web app** | Solana's life, the Biome story, Wrapped and your wallet's life, embeds | `web/src/` |
+| **Web app** | Solana's life, the biome map and worlds, the dispatch, your wallet's life, embeds | `web/src/` |
 | **API** | Every CoinGecko call, cached on disk | `server/src/` |
 | **Rules** | Chapter detection, fossils and personas, shared by server and browser | `shared/` |
 | **Art** | The gecko and every creature, plant and prop, as master SVGs ([docs/CHARACTER.md](docs/CHARACTER.md)) | `web/src/art/` |

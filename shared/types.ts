@@ -634,28 +634,6 @@ export interface DexSurvivalReport {
   fossilExamples: DexPoolSample[];
   /** Live 24 h activity across the DEX's top pools (absent when CoinGecko could not be reached). */
   usage24h?: DexUsage24h;
-  /** The cohort split by USD traded in its first two days (absent on labs built before it was counted). */
-  launchDayBands?: LaunchDayBand[];
-}
-
-/**
- * Cohort pools grouped by USD traded on launch day and the day after (the Day 1 window), from the same daily
- * OHLCV the checkpoints use. Starting liquidity is not available: CoinGecko returns only today's reserves.
- */
-export interface LaunchDayBand {
-  id: 'under-1k' | '1k-10k' | '10k-100k' | '100k-plus';
-  /** e.g. '$1k–$10k'. */
-  label: string;
-  pools: number;
-  /** Pools of this band still trading at the Day 30 checkpoint. */
-  day30Alive: number;
-}
-
-/** One launch-day band pooled across every venue, with its Day 30 rate and 95% Wilson interval. */
-export interface LaunchDayCutRow extends LaunchDayBand {
-  day30Pct: number;
-  ciLowPct: number | null;
-  ciHighPct: number | null;
 }
 
 /**
@@ -747,8 +725,6 @@ export interface ExtinctionLabData {
    * DeFiLlama data. The world, board and brief all quote this one string.
    */
   economicsHeadline?: string;
-  /** Day 30 survival by first-two-days traded volume, every venue pooled (absent on older labs). */
-  launchDayCut?: LaunchDayCutRow[];
 }
 
 /** One DEX inside a launch wave, measured only on the alive-today rule. */
