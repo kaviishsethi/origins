@@ -4,7 +4,8 @@
 //   East   · Data Biome      — twin shelves: a launchpad volcano and the RWA glass towers
 // Each world is a clickable island plus a real button (its plaque) with live numbers. Entering one
 // hands App the island's screen position so the camera dives into it; App reuses `universeAnchors`
-// to rise back out onto the same island.
+// to rise back out onto the same island. The Data Biome first opens its two-door threshold
+// (BiomeDoors.tsx), and the chosen door is where the dive starts.
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ExtinctionLabData, RwaBiomeData, WorldData } from '../../../shared/types.ts';
@@ -17,6 +18,7 @@ import { wrappedYearDaily, type WrappedDeck } from '../wrapped/wrappedDeck.ts';
 import { fmtUsdShort } from '../lab/labData.ts';
 import { useApi, useRwaData } from '../lab/useExtinctionLab.ts';
 import { useElementSize } from '../lab/worldKit.tsx';
+import { BiomeDoors, type DoorDive, type DoorId } from './BiomeDoors.tsx';
 import '../styles/universe.css';
 
 export type WorldId = 'solana' | 'wallet' | 'lab';
@@ -75,7 +77,7 @@ export function UniverseHub({
 }: {
   world: WorldData;
   reducedMotion: boolean;
-  onEnter: (id: WorldId, origin: { x: number; y: number }) => void;
+  onEnter: (id: WorldId, origin: { x: number; y: number }, opts?: { search?: string; tint?: string }) => void;
 }) {
   const [ref, { w, h }] = useElementSize<HTMLDivElement>();
   const [hot, setHot] = useState<WorldId | null>(null);
@@ -88,7 +90,16 @@ export function UniverseHub({
   // Live stats load beside the scene and never block it.
   const rwa = useRwaData();
   const lab = useApi<ExtinctionLabData>('/api/extinction-lab');
-  const plaques = usePlaques(world, rwa.data, rwa.loading, lab.data, lab.loading);
+  const doorStats = useDoorStats(rwa.data, rwa.loading, lab.data, lab.loading);
+  const plaques = usePlaques(world, doorStats.plaque);
+  const [doors, setDoors] = useState(false);
+  const labPlaque = useRef<HTMLButtonElement>(null);
+  // Closing the threshold hands focus back to the Biome's plaque once it is visible again.
+  const hadDoors = useRef(false);
+  useEffect(() => {
+    if (hadDoors.current && !doors) labPlaque.current?.focus({ preventScroll: true });
+    hadDoors.current = doors;
+  }, [doors]);
 
   const a = w && h ? universeAnchors(w, h) : null;
 
@@ -103,9 +114,17 @@ export function UniverseHub({
 
   const enter = (id: WorldId) => {
     if (!a) return;
+    if (id === 'lab') {
+      sound.playTap();
+      setHot(null);
+      setDoors(true);
+      return;
+    }
     const [x, y] = a[id];
     onEnter(id, { x, y });
   };
+  const closeDoors = () => setDoors(false);
+  const diveDoor = (origin: { x: number; y: number }, dive: DoorDive) => onEnter('lab', origin, dive);
   const hover = (id: WorldId | null) => () => setHot(id);
 
   const plaqueStyle = (id: WorldId) => {
@@ -121,7 +140,7 @@ export function UniverseHub({
   };
 
   return (
-    <div ref={ref} className={`uni${a?.portrait ? ' is-portrait' : ''}${reducedMotion ? ' is-still' : ''}`} onPointerMove={onMove}>
+    <div ref={ref} className={`uni${a?.portrait ? ' is-portrait' : ''}${reducedMotion ? ' is-still' : ''}${doors ? ' has-doors' : ''}`} onPointerMove={onMove}>
       {a && <UniverseScene w={w} h={h} a={a} world={world} hot={hot} par={par} reducedMotion={reducedMotion} onEnter={enter} onHover={setHot} />}
       <ParticleCanvas mode="stars" intensity={0.42} scrollVelocity={0} reducedMotion={reducedMotion} showGrain />
 
@@ -162,6 +181,7 @@ export function UniverseHub({
             return (
               <button
                 key={id}
+                ref={id === 'lab' ? labPlaque : undefined}
                 type="button"
                 className={`uni-plaque is-${id}${hot === id ? ' is-hot' : ''}`}
                 style={plaqueStyle(id)}
@@ -190,11 +210,41 @@ export function UniverseHub({
       <footer className="uni-foot">
         <Attribution variant="footer" /> · DeFiLlama
       </footer>
+
+      {doors && <BiomeDoors stats={doorStats} reducedMotion={reducedMotion} onDive={diveDoor} onClose={closeDoors} />}
     </div>
   );
 }
 
-function usePlaques(world: WorldData, rwa: RwaBiomeData | null, rwaLoading: boolean, lab: ExtinctionLabData | null, labLoading: boolean): Record<WorldId, Plaque> {
+/** Live figures for the Biome's two worlds, shared by its plaque and its two doors. */
+function useDoorStats(
+  rwa: RwaBiomeData | null,
+  rwaLoading: boolean,
+  lab: ExtinctionLabData | null,
+  labLoading: boolean,
+): Record<DoorId, string[]> & { plaque: string[] } {
+  return useMemo(() => {
+    // Floors, never rounded up: "2,700+ Solana RWAs", "$591M+ TVL".
+    const count = rwa?.solanaCatalog?.totalCount ?? 0;
+    const tvl = rwa?.totalSolanaRwaTvlUsd ?? 0;
+    const dexes = lab?.dexes.length ?? 0;
+    const pools = lab?.totalSampledPools ?? 0;
+    const rwaParts = [
+      count > 0 ? `${count >= 20 ? `${(Math.floor(count / 10) * 10).toLocaleString('en-US')}+` : count} Solana RWAs` : '',
+      tvl > 0 ? `${fmtUsdShort(Math.floor(tvl / 1e6) * 1e6)}+ TVL` : '',
+    ].filter(Boolean);
+    const dexCount = dexes > 0 ? `${dexes} live DEXs` : '';
+    const dexParts = [dexCount, pools > 0 ? `${pools.toLocaleString('en-US')} pools sampled` : ''].filter(Boolean);
+    const plaque = [...rwaParts, dexCount].filter(Boolean);
+    return {
+      plaque: plaque.length ? plaque : [rwaLoading || labLoading ? 'Reading live RWAs and DEXs…' : 'Tokenized RWAs and live Solana DEXs'],
+      rwa: rwaParts.length ? rwaParts : [rwaLoading ? 'Reading live RWAs…' : 'Tokenized assets on Solana'],
+      dex: dexParts.length ? dexParts : [labLoading ? 'Reading live DEXs…' : 'Live Solana DEXs'],
+    };
+  }, [rwa, rwaLoading, lab, labLoading]);
+}
+
+function usePlaques(world: WorldData, biome: string[]): Record<WorldId, Plaque> {
   const life = useMemo(() => {
     const years = (Date.parse(world.latestDate) - Date.parse(world.genesisDate)) / (365.25 * 864e5);
     return [`SOL $${world.livePrice.usd.toFixed(2)}`, Number.isFinite(years) ? `${years.toFixed(1)} years` : '', world.eras.length ? `${world.eras.length} market eras` : '']
@@ -207,20 +257,6 @@ function usePlaques(world: WorldData, rwa: RwaBiomeData | null, rwaLoading: bool
     const dex = year.reduce((s, d) => s + (d.dexVolumeUsd !== undefined && Number.isFinite(d.dexVolumeUsd) ? d.dexVolumeUsd : 0), 0);
     return [`${last.slice(0, 4)} Wrapped`, dex > 0 ? `${fmtUsdShort(dex, 2)} DEX year` : '', `${PACK_SIZE}-card pack`].filter(Boolean);
   }, [world]);
-
-  const biome = useMemo(() => {
-    // Floors, never rounded up: "120+ Solana RWAs", "$591M+ TVL".
-    const count = rwa?.solanaCatalog?.totalCount ?? 0;
-    const tvl = rwa?.totalSolanaRwaTvlUsd ?? 0;
-    const dexes = lab?.dexes.length ?? 0;
-    const parts = [
-      count > 0 ? `${count >= 20 ? `${Math.floor(count / 10) * 10}+` : count} Solana RWAs` : '',
-      tvl > 0 ? `${fmtUsdShort(Math.floor(tvl / 1e6) * 1e6)}+ TVL` : '',
-      dexes > 0 ? `${dexes} live DEXs` : '',
-    ].filter(Boolean);
-    if (parts.length) return parts;
-    return [rwaLoading || labLoading ? 'Reading live RWAs and DEXs…' : 'Tokenized RWAs and live Solana DEXs'];
-  }, [rwa, rwaLoading, lab, labLoading]);
 
   return {
     solana: { title: 'Solana’s Life', stat: life, cta: 'Dive into history →' },

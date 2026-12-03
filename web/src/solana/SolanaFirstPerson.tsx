@@ -5,7 +5,7 @@
 // wheel zooms from a wide vista down to first person (V toggles), G auto-glides. On a phone, a
 // left-thumb analog stick, right-side drag to look and a Jump button.
 //
-// The HUD stays minimal: the top bar (All Worlds, 3D | 2D, 3rd | 1st, sound), a frosted minimap with
+// The HUD stays minimal: the top bar (All Worlds, camera, sound), a frosted minimap with
 // clickable landmarks, one era readout, the milestone trail, Auto-glide and one Learn more button that
 // opens the Chapter Data Board. A short banner names each era as you cross into it.
 //
@@ -54,8 +54,7 @@ export interface SolanaFirstPersonProps {
   /** A shared `?stop=N` link starts the walk at that stop. */
   startStop: number | null;
   onNavigate: (mode: AppMode) => void;
-  /** The top bar's right cluster (3D Walk | 2D Film, sound), compact on a phone. */
-  controls: (compact: boolean) => ReactNode;
+  soundControl: ReactNode;
   /** WebGL failed or was lost: show the 2D film instead. */
   onFallback: () => void;
   renderBoard: (index: number, open: boolean, close: () => void, go: (i: number) => void) => ReactNode;
@@ -456,7 +455,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const meta = ERA_CRYPTO_META[era?.id ?? 'hadean'];
   const progress = (d / TRAIL_LEN) * 100;
   const camSwitch = (
-    <div className="fp-view-switch fp-cam-switch" role="group" aria-label="Camera">
+    <div className="fp-cam-switch" role="group" aria-label="Camera">
       <button type="button" aria-pressed={!firstPerson} onClick={(e) => { pointerBlur(e); sceneRef.current?.setFirstPerson(false); }} {...hudButton}>
         3rd
       </button>
@@ -488,7 +487,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
         </div>
         <div className="fp-top-right">
           {!compact && camSwitch}
-          {p.controls(compact)}
+          {p.soundControl}
         </div>
       </header>
 

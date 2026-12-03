@@ -1,4 +1,4 @@
-/* Origins 3D world (solana/SolanaFirstPerson.tsx) and the 3D Walk | 2D Film switch.
+/* Origins 3D world (solana/SolanaFirstPerson.tsx).
    Minimal frosted HUD over the world: top bar, arrival banner, minimap, one readout, the milestone
    trail, Auto-glide and Learn more; a thumbstick and Jump on touch screens. The Solana Living Museum
    adds the Museum button, the Press E pill, the exhibit placard and the directory drawer.
@@ -46,7 +46,7 @@
   backdrop-filter: blur(var(--glass-blur));
 }
 
-/* Top bar: brand | All Worlds | 3D Walk · 2D Film + sound. */
+/* Top bar: brand | All Worlds | camera + sound. */
 .fp-top {
   position: absolute;
   top: 20px;
@@ -99,8 +99,8 @@
   gap: 10px;
 }
 
-/* 3D Walk | 2D Film: one segmented pill, used by both views. */
-.fp-view-switch {
+/* Third-person and first-person camera control. */
+.fp-cam-switch {
   display: inline-flex;
   padding: 3px;
   gap: 2px;
@@ -110,7 +110,7 @@
   -webkit-backdrop-filter: blur(var(--glass-blur));
   backdrop-filter: blur(var(--glass-blur));
 }
-.fp-view-switch button {
+.fp-cam-switch button {
   appearance: none;
   border: 0;
   min-height: 32px;
@@ -123,14 +123,14 @@
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
-.fp-view-switch button:hover {
+.fp-cam-switch button:hover {
   color: var(--ivory);
 }
-.fp-view-switch button[aria-pressed='true'] {
+.fp-cam-switch button[aria-pressed='true'] {
   background: var(--ivory);
   color: var(--ink);
 }
-.fp-view-switch button:focus-visible {
+.fp-cam-switch button:focus-visible {
   outline: 2px solid var(--ivory);
   outline-offset: 2px;
 }
@@ -1679,7 +1679,7 @@
     gap: 6px;
   }
   /* Every phone touch target is at least 48px. */
-  .fp-view-switch button {
+  .fp-cam-switch button {
     min-height: 48px;
     min-width: 48px;
     padding: 0 10px;
@@ -1844,7 +1844,7 @@
   .fp-pip-tip,
   .fp-auto,
   .fp-learn,
-  .fp-view-switch button,
+  .fp-cam-switch button,
   .fp-map-me,
   .fp-minimap,
   .fp-dir-bar span {

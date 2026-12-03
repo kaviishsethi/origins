@@ -67,11 +67,6 @@ export interface SolanaLifeProps {
   skipIntro?: boolean;
 }
 
-interface SolanaFilmProps extends SolanaLifeProps {
-  /** The 3D Walk | 2D Film switch for the top bar (compact on a phone); absent when WebGL is unavailable. */
-  viewSwitch?: (compact: boolean) => ReactNode;
-}
-
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const tsOf = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
@@ -888,7 +883,7 @@ function syncStopParam(index: number): void {
   }
 }
 
-function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: SolanaFilmProps) {
+function SolanaFilm({ world, onNavigate, skipIntro = false }: SolanaLifeProps) {
   const onSwitchWallet = useCallback(() => onNavigate('wallet'), [onNavigate]);
   const onLab = useCallback(() => onNavigate('lab'), [onNavigate]);
   const { desktop, reducedMotion } = useViewport();
@@ -1343,7 +1338,6 @@ function SolanaFilm({ world, onNavigate, skipIntro = false, viewSwitch }: Solana
       muted={muted}
       onToggleSound={toggleSound}
       onNavigate={onNavigate}
-      viewSwitch={viewSwitch}
       brandRef={brandRef}
       worldsRef={worldsRef}
       actionsRef={headActionsRef}
@@ -1448,9 +1442,7 @@ function exploreLab(biome: 'launchpads' | 'rwa'): void {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
-// --- 3D Walk | 2D Film --------------------------------------------------------------------------
-
-type LifeView = '3d' | '2d';
+// --- Playable walk and film fallback -----------------------------------------------------------
 
 /** Three.js loads only here, the first time someone walks Solana's life. */
 const SolanaFirstPerson = lazy(() =>
@@ -1479,66 +1471,35 @@ function webglAvailable(): boolean {
   return webglProbe;
 }
 
-function ViewSwitch({ view, onChange, compact }: { view: LifeView; onChange: (v: LifeView) => void; compact: boolean }) {
-  return (
-    <div className="fp-view-switch" role="group" aria-label="View">
-      <button type="button" aria-pressed={view === '3d'} onClick={(e) => { e.stopPropagation(); onChange('3d'); }}>
-        {compact ? '3D' : '3D Walk'}
-      </button>
-      <button type="button" aria-pressed={view === '2d'} onClick={(e) => { e.stopPropagation(); onChange('2d'); }}>
-        {compact ? '2D' : '2D Film'}
-      </button>
-    </div>
-  );
-}
-
 /**
- * Solana's life: the first-person 3D walk by default, the 2D chapter film on request (`?view=2d`),
- * under reduced motion, or whenever WebGL cannot start or is lost.
+ * The 3D walk opens by default. The chapter film is available via `?view=2d`
+ * and as a fallback when the walk cannot load or WebGL fails.
  */
 export function SolanaLife(props: SolanaLifeProps) {
-  const { reducedMotion } = useViewport();
-  const [failed, setFailed] = useState(false);
-  const canWalk = !failed && webglAvailable();
-  const [view, setView] = useState<LifeView>(() =>
-    new URLSearchParams(window.location.search).get('view') === '2d' || reducedMotion || !webglAvailable() ? '2d' : '3d',
+  const [showFilmOnEntry] = useState(() =>
+    new URLSearchParams(window.location.search).get('view') === '2d' || !webglAvailable(),
   );
-  /** Leaving the walk for the film lands on the film itself, never its intro. */
-  const [leftWalk, setLeftWalk] = useState(false);
-  const choose = useCallback((v: LifeView) => {
-    if (v === '2d') setLeftWalk(true);
-    setView(v);
-  }, []);
-  const onFallback = useCallback(() => {
-    setFailed(true);
-    setLeftWalk(true);
-    setView('2d');
-  }, []);
-  const viewSwitch = canWalk ? (compact: boolean) => <ViewSwitch view={view} onChange={choose} compact={compact} /> : undefined;
+  const [failed, setFailed] = useState(false);
+  const onFallback = useCallback(() => setFailed(true), []);
 
-  if (view === '3d' && canWalk) {
+  if (!showFilmOnEntry && !failed) {
     return (
       <Suspense fallback={<div className="fp-loading" aria-busy="true" aria-label="Loading Solana’s life" />}>
-        <WalkView {...props} controls={(compact) => <WalkControls switcher={viewSwitch?.(compact)} />} onFallback={onFallback} />
+        <WalkView {...props} onFallback={onFallback} />
       </Suspense>
     );
   }
-  return <SolanaFilm {...props} skipIntro={props.skipIntro || leftWalk} viewSwitch={viewSwitch} />;
+  return <SolanaFilm {...props} skipIntro={props.skipIntro || failed} />;
 }
 
-function WalkControls({ switcher }: { switcher: ReactNode }) {
+function WalkSoundToggle() {
   const [muted, setMuted] = useState(sound.isMuted());
   useEffect(() => sound.onMuteChange(setMuted), []);
-  return (
-    <>
-      {switcher}
-      <SoundToggle muted={muted} onToggle={() => sound.toggleMute()} />
-    </>
-  );
+  return <SoundToggle muted={muted} onToggle={() => sound.toggleMute()} />;
 }
 
 /** The walk's milestones and Data Board: the film's own stops, worded from the same live data. */
-function WalkView({ world, onNavigate, controls, onFallback }: SolanaLifeProps & { controls: (compact: boolean) => ReactNode; onFallback: () => void }) {
+function WalkView({ world, onNavigate, onFallback }: SolanaLifeProps & { onFallback: () => void }) {
   const genesisTs = tsOf(world.genesisDate);
   const latestTs = world.daily.length ? world.daily[world.daily.length - 1].ts : genesisTs + DAY_MS;
   const firstDailyTs = world.daily[0]?.ts ?? genesisTs;
@@ -1593,7 +1554,7 @@ function WalkView({ world, onNavigate, controls, onFallback }: SolanaLifeProps &
       stops={stops}
       startStop={startStop}
       onNavigate={onNavigate}
-      controls={controls}
+      soundControl={<WalkSoundToggle />}
       onFallback={onFallback}
       renderBoard={renderBoard}
     />
@@ -1632,11 +1593,10 @@ function SoundToggle({ muted, onToggle }: { muted: boolean; onToggle: () => void
   );
 }
 
-function TopBar({ muted, onToggleSound, onNavigate, viewSwitch, brandRef, worldsRef, actionsRef }: {
+function TopBar({ muted, onToggleSound, onNavigate, brandRef, worldsRef, actionsRef }: {
   muted: boolean;
   onToggleSound: () => void;
   onNavigate: (mode: AppMode) => void;
-  viewSwitch: SolanaFilmProps['viewSwitch'];
   brandRef: (el: HTMLElement | null) => void;
   worldsRef: (el: HTMLElement | null) => void;
   actionsRef: (el: HTMLElement | null) => void;
@@ -1665,7 +1625,6 @@ function TopBar({ muted, onToggleSound, onNavigate, viewSwitch, brandRef, worlds
         <ModeSwitch mode="solana" onNavigate={onNavigate} compact={compact} />
       </div>
       <div ref={actionsRef} className="fp-top-right">
-        {viewSwitch?.(compact)}
         <SoundToggle muted={muted} onToggle={onToggleSound} />
       </div>
     </header>

@@ -101,10 +101,11 @@ function FullApp() {
   }, []);
 
   const navigate = useCallback(
-    (mode: AppMode, origin?: { x: number; y: number }) => {
+    (mode: AppMode, origin?: { x: number; y: number }, opts?: { search?: string; tint?: string }) => {
       if (moving.current || mode === route.mode) return;
-      const next = PATHS[mode];
-      if (window.location.pathname !== next || window.location.search) window.history.pushState(null, '', next);
+      // `search` picks a view inside the world (`?biome=dex`); `tint` overrides its dive sky.
+      const next = `${PATHS[mode]}${opts?.search ?? ''}`;
+      if (`${window.location.pathname}${window.location.search}` !== next) window.history.pushState(null, '', next);
       const swap = () => {
         window.scrollTo(0, 0);
         setAddress(null);
@@ -125,7 +126,7 @@ function FullApp() {
         motion = { kind: 'rise', x: from[0], y: from[1], tint: UNIVERSE_TINT };
       } else {
         const at = origin ?? (route.mode === 'hub' ? { x: anchors[mode][0], y: anchors[mode][1] } : { x: W / 2, y: H / 2 });
-        motion = { kind: 'dive', x: at.x, y: at.y, tint: WORLD_TINT[mode] };
+        motion = { kind: 'dive', x: at.x, y: at.y, tint: opts?.tint ?? WORLD_TINT[mode] };
       }
       moving.current = true;
       sound.playWhoosh();
