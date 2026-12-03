@@ -14,8 +14,8 @@ export const CLASS_COLOR: Record<TradFiScaleItem['id'], string> = { stablecoins:
 export const METRIC = { volume: '#338ced', fees: '#d28e05' } as const;
 /** Five distinct series hues for anything that is not a venue or a class (xStocks, gold's index lines). */
 export const SERIES = ['#338ced', '#e76624', '#e24d8b', '#d28e05', '#00a888'] as const;
-export const INK = { bg: '#15122a', axis: '#a9a6c0', grid: 'rgba(255,255,255,0.07)', base: 'rgba(255,255,255,0.18)', text: '#f2f0fa', ivory: '#f4f1ea' } as const;
-export const FONT = "Outfit, system-ui, -apple-system, 'Segoe UI', sans-serif";
+export const INK = { bg: '#15122a', axis: '#a9a6c0', grid: 'rgba(255,255,255,0.14)', base: 'rgba(255,255,255,0.18)', text: '#f2f0fa', ivory: '#f4f1ea' } as const;
+export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 const DAY = 86_400_000;
 const f1 = (n: number) => n.toFixed(1);
 
@@ -124,7 +124,7 @@ export function YGrid({ ticks, Y, x0, x1, right, fmt }: { ticks: number[]; Y: (v
       {ticks.map((v, i) => (
         <g key={v}>
           <line x1={x0} x2={x1} y1={f1(Y(v))} y2={f1(Y(v))} stroke={i === 0 ? INK.base : INK.grid} strokeWidth={1} />
-          <text x={right} y={f1(Y(v))} dy="0.32em" textAnchor="end" fontSize={11} fill={INK.axis} style={{ fontVariantNumeric: 'tabular-nums' }}>
+          <text x={right} y={f1(Y(v))} dy="0.32em" textAnchor="end" fontSize={12} fill={INK.axis} style={{ fontVariantNumeric: 'tabular-nums' }}>
             {fmt(v)}
           </text>
         </g>
@@ -141,7 +141,7 @@ export function XLabels({ ticks, y, x0, x1 }: { ticks: Array<{ x: number; label:
         const half = label.length * 3.2;
         const anchor = x - half < x0 ? 'start' : x + half > x1 ? 'end' : 'middle';
         return (
-          <text key={`${x}-${label}`} x={f1(anchor === 'start' ? Math.max(x0, x - 2) : anchor === 'end' ? Math.min(x1, x + 2) : x)} y={y} textAnchor={anchor} fontSize={11} fill={INK.axis}>
+          <text key={`${x}-${label}`} x={f1(anchor === 'start' ? Math.max(x0, x - 2) : anchor === 'end' ? Math.min(x1, x + 2) : x)} y={y} textAnchor={anchor} fontSize={12} fill={INK.axis}>
             {label}
           </text>
         );
@@ -249,9 +249,18 @@ export function ChartTip({ title, rows, side, inline = false }: { title: string;
 /** A segmented control: one choice of a few, ≥ 44 px tall on phones. */
 export function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onChange: (v: T) => void }) {
   return (
-    <div className="ck-seg" role="radiogroup" aria-label={label}>
+    <div className="ck-seg" role="radiogroup" aria-label={label} onKeyDown={(event) => {
+      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+      if (step === undefined && event.key !== 'Home' && event.key !== 'End') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const current = options.findIndex(([v]) => v === value);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (current + (step ?? 0) + options.length) % options.length;
+      onChange(options[next][0]);
+      event.currentTarget.querySelectorAll('button')[next]?.focus();
+    }}>
       {options.map(([v, text]) => (
-        <button key={v} type="button" role="radio" aria-checked={v === value} className={v === value ? 'is-on' : undefined} onClick={() => onChange(v)}>
+        <button key={v} type="button" role="radio" tabIndex={v === value ? 0 : -1} aria-checked={v === value} className={v === value ? 'is-on' : undefined} onClick={() => onChange(v)}>
           {text}
         </button>
       ))}
@@ -260,8 +269,8 @@ export function Seg<T extends string>({ label, value, options, onChange }: { lab
 }
 
 /** Which series are hidden: click toggles one, Alt-click isolates it (again restores all). Never hides every series. */
-export function useSeriesToggle() {
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+export function useSeriesToggle(initial: Iterable<string> = []) {
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(initial));
   const toggle = (id: string, isolate: boolean, all: string[]) => {
     setHidden((h) => {
       if (isolate) {

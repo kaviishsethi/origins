@@ -1,6 +1,6 @@
 // RWAs vs. Wall Street (/lab, the Data Biome's front door): one full-bleed vertical story in four
 // Kurzgesagt bands, each a real chart in a centred editorial column over its own scene.
-//   1 · Twilight city: the RWA Stack log dumbbell (or turnover bars); Deep dive holds the Top Products.
+//   1 · Twilight city: onchain share, market size and turnover by asset class.
 //   2 · Midnight Wall Street: the 168-hour price + volume chart. ▶ Play 168h, or scrubbing an hour,
 //       shifts the band's whole sky through the Wall Street day, turns the clocktower's hands and lights
 //       the skyline's windows with off-hours volume.
@@ -9,13 +9,13 @@
 // ?board=1…4 (or stack|clock|plaza|gold; the old hall/mint ids still resolve) scrolls to a band.
 
 import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import type { RwaBiomeData, TradFiScaleItem } from '../../../shared/types.ts';
+import type { RwaBiomeData } from '../../../shared/types.ts';
 import { createRng } from '../world/atmosphere.ts';
-import { fmtDateStr } from '../world/terrain.ts';
 import { buildTowers } from './BiomeBackdrop.tsx';
 import {
   ClockBoard,
   ClockDetails,
+  clockTimeline,
   GoldBoard,
   GoldDetails,
   ProductsLeaders,
@@ -25,10 +25,18 @@ import {
   StackDetails,
   exportGoldCsv,
   exportHourlyCsv,
+  exportReturnsCsv,
+  exportStackCsv,
+  goldViewTitle,
+  type GoldView,
   goldComplete,
   useCatalogQuery,
   type StackView,
+  type ClockMode,
+  stackViewTitle,
 } from './RwaBiome.tsx';
+import { useSeriesToggle } from './chartKit.tsx';
+import { snapshotUtc } from './labData.ts';
 import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
 import '../styles/rwa-boards.css';
@@ -44,10 +52,10 @@ import {
   hillPath,
   initialChapter,
   setLabParams,
+  labParam,
   useDeepLinkJump,
   useScrolly,
   useWorldKeys,
-  type BandTab,
 } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
@@ -66,7 +74,7 @@ const CHAPTERS: ReadonlyArray<{ id: ChapterId; label: string; name: string; sour
     label: '24/7 vs. NYSE',
     name: '24/7 vs. NYSE',
     source: 'CoinGecko · NYSE',
-    method: 'Each hour is tagged NYSE open or closed at its midpoint (weekends, holidays and early closes count as closed). Off-hours volume is the share of the top Solana pool’s 168 hourly candles traded while the NYSE was closed. Spread compares the Solana price with CoinGecko’s tokenized reference price.',
+    method: 'The chart follows the NYSE core session, 9:30 a.m. to 4:00 p.m. New York time on trading days, with earlier closes on shortened sessions. Hourly volume is classified at each candle’s midpoint. Off-hours volume is the share of the top Solana pool’s 168 hourly candles traded while the NYSE was closed. Spread compares the Solana price with CoinGecko’s tokenized reference price.',
   },
   {
     id: 'plaza',
@@ -84,7 +92,6 @@ const CHAPTERS: ReadonlyArray<{ id: ChapterId; label: string; name: string; sour
   },
 ];
 const IDS = CHAPTERS.map((c) => c.id);
-const TABS: BandTab[] = CHAPTERS.map((c) => ({ id: c.id, label: c.label }));
 
 /** Wall Street time, for the clock face and the sky. */
 function nyTime(ts: number): { h: number; m: number } {
@@ -113,23 +120,27 @@ export function FirstCitiesWorld({
   useWorldKeys(keysEnabled, CHAPTERS.length, active, jump, () => undefined);
 
   // Band 1
-  const [stackView, setStackView] = useState<StackView>('scale');
-  const [scaleId, setScaleId] = useState<TradFiScaleItem['id']>('stablecoins');
-  const [stackHot, setStackHot] = useState<TradFiScaleItem['id'] | null>(null);
+  const [stackView, setStackView] = useState<StackView>(() => {
+    const measure = labParam('measure');
+    return measure === 'market-size' || measure === 'turnover' ? measure : 'scale';
+  });
   // Band 2
-  const [tickerId, setTickerId] = useState('');
+  const [tickerId, setTickerId] = useState(() => labParam('ticker') ?? '');
+  const [clockMode, setClockMode] = useState<ClockMode>(() => labParam('view') === 'compare' ? 'compare' : 'price');
+  const returns = useSeriesToggle(labParam('hidden')?.split(','));
   const [hourIdx, setHourIdx] = useState<number | null>(null);
   // Band 3
   const catalog = useCatalogQuery(Boolean(data));
   // Band 4
+  const [goldView, setGoldView] = useState<GoldView>(() => labParam('measure') === 'supply' ? 'supply' : 'cap');
   const [goldIdx, setGoldIdx] = useState<number | null>(null);
 
-  const asset = data?.offHours.find((x) => x.coinId === tickerId) ?? data?.offHours[0];
-  const hour = asset && hourIdx !== null ? (asset.hourlyPoints[hourIdx] ?? null) : null;
-  const maxVol = useMemo(() => Math.max(1, ...(asset?.hourlyPoints.map((p) => p.volumeUsd ?? 0) ?? [])), [asset]);
+  const asset = data?.offHours.find((x) => x.coinId === tickerId || x.symbol.toLowerCase() === tickerId.toLowerCase()) ?? data?.offHours[0];
+  const timeline = useMemo(() => asset ? clockTimeline(asset) : [], [asset]);
+  const hour = hourIdx === null ? null : timeline[hourIdx];
+  const maxVol = useMemo(() => Math.max(1, ...(asset?.hourlyVolume?.map((p) => p.volumeUsd) ?? [])), [asset]);
   const ny = hour ? nyTime(hour.ts) : null;
-  // Off-hours candles light the skyline in proportion to their volume (square root, so quiet hours still read).
-  const glow = hour ? (hour.nyseOpen ? 0.25 : 0.4 + 0.6 * Math.sqrt((hour.volumeUsd ?? 0) / maxVol)) : 0.85;
+  const glow = hour ? (hour.nyseOpen ? 0.25 : 0.4 + 0.6 * Math.sqrt((hour.candle?.volumeUsd ?? 0) / maxVol)) : 0.85;
   const gold = useMemo(() => (data ? goldComplete(data) : []), [data]);
 
   const embed = embedSnippet('/embed/rwa', 'RWAs vs. Wall Street · Origins', 680);
@@ -161,10 +172,11 @@ export function FirstCitiesWorld({
   const products = data?.topProducts?.length ?? 0;
 
   return (
-    <Story title="RWAs vs. Wall Street" tabs={TABS} active={active} onJump={jump}>
+    <Story title="RWAs vs. Wall Street" chapters={CHAPTERS} active={active} onJump={jump}>
       <Band
         index={0}
         id={stack.id}
+        viewParams={{ measure: stackView }}
         name={stack.name}
         tone="twilight"
         register={register(0)}
@@ -176,43 +188,48 @@ export function FirstCitiesWorld({
             ? {
                 png: {
                   slug: 'rwa-stack',
-                  title: 'The RWA Stack',
-                  scope: stackView === 'scale' ? 'Onchain value against the TradFi benchmark · log scale' : 'Daily turnover · 24h volume ÷ onchain value',
+                  title: stackViewTitle(stackView),
+                  scope: `Snapshot ${snapshotUtc(data.generatedAt)}${stackView === 'market-size' ? ' · Log scale, 10× per step' : ''}`,
+                  legend: stackView === 'market-size' ? [
+                    { label: 'Onchain value', color: '#f4f1ea' },
+                    { label: 'TradFi benchmark', color: '#f4f1ea', hollow: true },
+                  ] : undefined,
                 },
-                csvHref: '/api/rwa.csv',
+                csvDownload: () => exportStackCsv(data, stackView),
               }
             : undefined
         }
         deepLabel={products ? `Top ${products} RWA Products & methodology` : 'Methodology'}
         deep={method(stack, (
           <>
-            <ProductsLeaders data={data!} />
             <StackDetails data={data!} />
+            <ProductsLeaders data={data!} />
           </>
         ))}
       >
-        {data ? <StackBoard data={data} view={stackView} onView={setStackView} selected={scaleId} onSelect={setScaleId} hot={stackHot} onHot={setStackHot} /> : loading}
+        {data ? <StackBoard data={data} view={stackView} onView={setStackView} /> : loading}
       </Band>
 
       <Band
         index={1}
         id={clock.id}
+        viewParams={{ ticker: asset?.symbol ?? tickerId, view: clockMode, hidden: clockMode === 'compare' ? [...returns.hidden].join(',') : undefined }}
         name={clock.name}
         tone="midnight"
         register={register(1)}
-        scene={<MidnightScene hour={ny ? ny.h + ny.m / 60 : null} elapsed={hour && asset ? (hour.ts - asset.hourlyPoints[0].ts) / 3_600_000 : null} glow={glow} />}
+        scene={<MidnightScene hour={ny ? ny.h + ny.m / 60 : null} elapsed={hour && asset ? (hour.ts - timeline[0].ts) / 3_600_000 : null} glow={glow} />}
         source={clock.source}
         embed={embed}
         exports={
-          data && asset
+          data && asset?.hourlyPoints.length
             ? {
-                png: { slug: 'rwa-24-7-nyse', title: '24/7 vs. NYSE', scope: `$${asset.symbol} hourly over 7 days · NYSE open hours shaded` },
-                csvDownload: () => exportHourlyCsv(data),
-                csvLabel: 'Hourly CSV',
+                png: { slug: 'rwa-24-7-nyse', title: clockMode === 'compare' ? 'Tokenized stocks · Hourly returns indexed to 100' : `$${asset.symbol} price and off-hours trading`, scope: `${snapshotUtc(new Date(asset.hourlyPoints[0].ts).toISOString())} – ${snapshotUtc(new Date(asset.hourlyPoints.at(-1)!.ts).toISOString())}` },
+                csvDownload: clockMode === 'compare' ? () => exportReturnsCsv(data.offHours, returns.hidden) : () => exportHourlyCsv(asset),
+                csvLabel: clockMode === 'compare' ? 'Returns CSV' : 'Hourly CSV',
               }
             : undefined
         }
-        deepLabel="Compare all five stocks & methodology"
+        deepLabel="Price sources & methodology"
         deep={method(clock, <ClockDetails data={data!} tickerId={asset?.coinId ?? ''} />)}
       >
         {data ? (
@@ -226,6 +243,9 @@ export function FirstCitiesWorld({
             hourIdx={hourIdx}
             onHourIdx={setHourIdx}
             reducedMotion={reducedMotion}
+            mode={clockMode}
+            onMode={(mode) => { setClockMode(mode); setHourIdx(null); }}
+            returns={returns}
           />
         ) : (
           loading
@@ -235,13 +255,23 @@ export function FirstCitiesWorld({
       <Band
         index={2}
         id={plaza.id}
+        viewParams={{ q: catalog.q.trim(), bucket: catalog.filter, sort: catalog.sort.key, dir: catalog.sort.dir === 1 ? 'asc' : 'desc', offset: String(catalog.offset) }}
         name={plaza.name}
         tone="deep"
         register={register(2)}
         scene={<DeepScene />}
         source={data && !data.solanaCatalog?.note.includes('Tokens.xyz') ? 'CoinGecko · DeFiLlama' : plaza.source}
         embed={embed}
-        exports={{ csvHref: catalog.csvHref, csvLabel: 'Catalog CSV' }}
+        exports={data && catalog.page?.items.length ? {
+          png: {
+            slug: 'solana-rwa-catalog-page',
+            title: 'Solana RWA catalog',
+            scope: `Rows ${catalog.offset + 1}–${catalog.offset + catalog.page.items.length} of ${catalog.page.filteredCount} matches · ${snapshotUtc(data.generatedAt)}`,
+          },
+          pngLabel: 'Page PNG',
+          csvHref: catalog.csvHref,
+          csvLabel: 'Filtered CSV',
+        } : undefined}
         deepLabel="Protocol TVL & methodology"
         deep={method(plaza, <SolanaDetails data={data!} />)}
       >
@@ -251,6 +281,7 @@ export function FirstCitiesWorld({
       <Band
         index={3}
         id={goldCh.id}
+        viewParams={{ measure: goldView }}
         name={goldCh.name}
         tone="gold"
         register={register(3)}
@@ -259,7 +290,7 @@ export function FirstCitiesWorld({
         embed={embed}
         exports={
           data && gold.length > 1
-            ? { png: { slug: 'tokenized-gold', title: 'Tokenized Gold', scope: `${gold.length} complete days · ${fmtDateStr(gold[0].date)} – ${fmtDateStr(gold[gold.length - 1].date)}` }, csvDownload: () => exportGoldCsv(data) }
+            ? { png: { slug: 'tokenized-gold', title: `Tokenized gold · ${goldViewTitle(goldView)}`, scope: `${gold.length} complete days · ${gold[0].date} – ${gold[gold.length - 1].date} UTC` }, csvDownload: () => exportGoldCsv(data) }
             : undefined
         }
         deepLabel="Gold by window & methodology"
@@ -270,7 +301,7 @@ export function FirstCitiesWorld({
           </button>
         }
       >
-        {data ? <GoldBoard data={data} scrub={[goldIdx, setGoldIdx]} /> : loading}
+        {data ? <GoldBoard data={data} view={goldView} onView={setGoldView} scrub={[goldIdx, setGoldIdx]} /> : loading}
       </Band>
     </Story>
   );
@@ -455,11 +486,11 @@ function DeepScene() {
       <div className="band-ray" style={{ left: '40%', width: 90, animationDelay: '-3s' }} />
       <div className="band-ray" style={{ left: '74%', width: 150, animationDelay: '-6s' }} />
       {[
-        { top: '18%', w: 132, dur: 70, delay: 0, fill: '#1d6670', rim: '#3a979a', o: 0.55 },
-        { top: '52%', w: 86, dur: 96, delay: -40, fill: '#175560', rim: '#2f8288', o: 0.42 },
-        { top: '74%', w: 150, dur: 58, delay: -24, fill: '#1f6a72', rim: '#45a3a4', o: 0.5 },
+        { lane: '4vw', bottom: 14, w: 132, dur: 70, delay: 0, fill: '#1d6670', rim: '#3a979a', o: 0.55 },
+        { lane: '44vw', bottom: 48, w: 86, dur: 96, delay: -40, fill: '#175560', rim: '#2f8288', o: 0.42 },
+        { lane: '72vw', bottom: 20, w: 150, dur: 58, delay: -24, fill: '#1f6a72', rim: '#45a3a4', o: 0.5 },
       ].map((t, i) => (
-        <div key={i} className="band-turtle" style={{ top: t.top, width: t.w, opacity: t.o, animationDuration: `${t.dur}s`, animationDelay: `${t.delay}s` }}>
+        <div key={i} className="band-turtle" style={{ ...cssVar('--turtle-lane', t.lane), left: t.lane, bottom: t.bottom, width: t.w, opacity: t.o, animationDuration: `${t.dur}s`, animationDelay: `${t.delay}s` }}>
           <Turtle fill={t.fill} rim={t.rim} />
         </div>
       ))}

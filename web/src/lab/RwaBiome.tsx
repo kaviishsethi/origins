@@ -1,22 +1,21 @@
 // The four RWAs vs. Wall Street boards (/api/rwa), each the content of one full-bleed band
 // (FirstCitiesWorld). Each board: a headline computed from live numbers, one line of context and the
 // real chart with its controls; the band's Deep dive holds the tables and methodology.
-//   1 · The RWA Stack: onchain value against the TradFi market it copies (log dumbbell), or turnover;
-//       the Top Products table lives in the band's Deep dive.
+//   1 · The RWA Stack: onchain share, market size and turnover.
 //   2 · 24/7 vs. NYSE: hourly price over NYSE session bands with a shared-x hourly volume panel, and
 //       ▶ Play 168h, which scrubs the whole week in about twelve seconds.
 //   3 · Solana RWAs: the sortable, searchable, paginated catalog with Solana-scoped value.
 //   4 · Tokenized Gold: the complete-day market cap, and how much of it is new supply vs. gold's price.
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isNyseOpen, nyseSessionRanges } from '../../../shared/nyse.ts';
 import type { GoldHistoryPoint, OffHoursAsset, RwaBiomeData, RwaProductLeader, SolanaRwaBucket, SolanaRwaCatalogItem, TradFiScaleItem } from '../../../shared/types.ts';
 import { ExternalLinkIcon } from '../ui/icons.tsx';
-import { createRng } from '../world/atmosphere.ts';
 import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
-import { CLASS_COLOR, ChartHead, ChartTip, FONT, INK, Legend, SERIES, Seg, downloadCsv, niceTicks, useChartSize, useNarrow, useSeriesToggle, type TipRow } from './chartKit.tsx';
-import { dayTs, fmtDay, fmtDelta, fmtPrice, fmtRate, fmtRunway, fmtShare, fmtUsdAxis, fmtUsdShort, fmtVolume } from './labData.ts';
+import { CLASS_COLOR, ChartHead, FONT, INK, Legend, SERIES, Seg, downloadCsv, useChartSize, useNarrow, useSeriesToggle } from './chartKit.tsx';
+import { dayTs, fmtDay, fmtDelta, fmtPrice, fmtRate, fmtShare, fmtUsdAxis, fmtUsdShort, fmtVolume, snapshotUtc } from './labData.ts';
 import { TimeChart, type Series } from './TimeChart.tsx';
-import { DeltaText, SheetLead, activateOnKey } from './worldKit.tsx';
+import { activateOnKey, DeltaText, KpiStrip, SheetLead, labParam } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -36,63 +35,91 @@ export function stackClasses(items: TradFiScaleItem[]): TradFiScaleItem[] {
   return CLASS_ORDER.map((id) => items.find((s) => s.id === id)).filter((s): s is TradFiScaleItem => !!s);
 }
 
-/** A custom chart's measured box: fills its flex parent on desktop, a fixed height on phones. */
-function useBox(fixed?: number) {
-  const [ref, w, h] = useChartSize<HTMLDivElement>();
-  return { ref, w, H: fixed ?? Math.max(180, h), cls: `ck-plot${fixed ? '' : ' is-fill'}`, style: fixed ? { height: fixed } : undefined };
-}
-
 // --- Board 1 · The RWA Stack ----------------------------------------------------------------------
 
-export type StackView = 'scale' | 'turnover';
+export type StackView = 'scale' | 'market-size' | 'turnover';
 type ClassId = TradFiScaleItem['id'];
+const exactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2, minimumFractionDigits: 0 });
+const TURNOVER_TRACK_WIDTH = 120;
 
-/**
- * `hot` (hover/focus on a row) shows that class's card and `selected`
- * (a row clicked here) highlights its row.
- */
-export function StackBoard({ data, view, onView, selected, onSelect, hot, onHot }: {
+export function StackBoard({ data, view, onView }: {
   data: RwaBiomeData;
   view: StackView;
   onView: (v: StackView) => void;
-  selected: ClassId;
-  onSelect: (id: ClassId) => void;
-  hot: ClassId | null;
-  onHot: (id: ClassId | null) => void;
 }) {
   const list = stackClasses(data.tradfiScale);
+  const turnover = view === 'turnover';
+  const marketSize = view === 'market-size';
   if (!list.length) return <p className="obs-muted">The TradFi benchmarks are unavailable.</p>;
-  const exStable = list.filter((s) => s.id !== 'stablecoins').reduce((t, s) => t + s.tokenizedUsd, 0);
-  const equities = list.find((s) => s.id === 'equities');
-  const share = Math.max(...list.map((s) => s.sharePct));
-  const hasTurnover = list.some((s) => s.dailyTurnoverPct !== undefined);
-  const mode = hasTurnover ? view : 'scale';
+  const exStable = list.filter((s) => s.id !== 'stablecoins').reduce((total, s) => total + s.tokenizedUsd, 0);
+  const maximum = Math.max(...list.map((s) => (s.dailyTurnoverPct ?? 0))) || 1;
+  const rows = turnover ? [...list].sort((a, b) => (b.dailyTurnoverPct ?? -1) - (a.dailyTurnoverPct ?? -1)) : list;
   return (
     <>
-      <SheetLead>How much of Wall Street lives onchain?</SheetLead>
-      <p className="band-sub">
-        {fmtCompactUsd(exStable)} excluding stablecoins{equities ? ` · ${fmtRunway(equities.headroomMultiple)} US equities gap` : ''} · at most {fmtShare(share)} of any market
-      </p>
+      <SheetLead>{fmtUsdShort(exStable)} of real-world assets are onchain outside stablecoins</SheetLead>
       <section className="obs-hero">
-        <ChartHead controls={
-          <>
-            {hasTurnover && <Seg label="Measure" value={mode} onChange={onView} options={[['scale', 'Scale'], ['turnover', 'Turnover']]} />}
-            {mode === 'scale' && <span className="ck-legend is-static obs-dumbbell-key"><span>● Onchain</span><span>○ TradFi</span></span>}
-          </>
-        } />
-        {mode === 'scale'
-          ? <ScaleDumbbell list={list} selected={selected} onSelect={onSelect} hot={hot} onHot={onHot} />
-          : <TurnoverBars list={list} selected={selected} onSelect={onSelect} hot={hot} onHot={onHot} />}
+        <h3>{stackViewTitle(view)}</h3>
+        <p className="obs-note">{list.length} asset classes · Snapshot {snapshotUtc(data.generatedAt)}</p>
+        <Seg label="Measure" value={view} onChange={onView} options={[['scale', 'Scale'], ['market-size', 'Market size'], ['turnover', 'Turnover']]} />
+        {turnover && <p className="obs-note">24h trading volume ÷ onchain market cap. A measured zero reads 0.00%. A dash marks missing coverage.</p>}
+        {marketSize ? <>
+          <p className="obs-note">Each step is 10× · Filled dots show onchain value · Rings show TradFi benchmarks</p>
+          <ScaleDumbbell list={list} />
+        </> : <table className="obs-table obs-scale" data-export-table role="table">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader">Asset class</th>
+            <th scope="col" role="columnheader" className="num">Onchain value</th>
+            <th scope="col" role="columnheader" className="num">{turnover ? '24h volume' : 'TradFi benchmark'}</th>
+            <th scope="col" role="columnheader" className="num">{turnover ? 'Turnover' : 'Share onchain'}</th>
+          </tr></thead>
+          <tbody role="rowgroup">{rows.map((row) => {
+            const rate = turnover ? row.dailyTurnoverPct : row.sharePct;
+            return <tr key={row.id} role="row">
+              <th scope="row" role="rowheader"><span className="obs-class-name"><i style={{ background: CLASS_COLOR[row.id] }} />{CLASS_NAME[row.id]}</span></th>
+              <td role="cell" className="num"><span className="obs-cell-label" aria-hidden>Onchain value</span>{fmtUsdShort(row.tokenizedUsd, 2)}</td>
+              <td role="cell" className="num">
+                <span className="obs-cell-label" aria-hidden>{turnover ? '24h volume' : 'TradFi benchmark'}</span>
+                {turnover ? (row.volume24hUsd == null ? '—' : exactUsd.format(row.volume24hUsd)) : fmtUsdShort(row.tradfiUsd, 2)}
+                {!turnover && <small>{row.tradfiLabel}</small>}
+              </td>
+              <td role="cell" className="num is-key">
+                <span className="obs-cell-label" aria-hidden>{turnover ? 'Turnover' : 'Share onchain'}</span>
+                {rate == null ? '—' : turnover ? `${rate.toFixed(2)}%` : fmtShare(rate)}
+                {turnover && rate != null && rate / maximum * TURNOVER_TRACK_WIDTH >= 1 && <span className="obs-share-track" aria-hidden><i className="obs-inline-bar" style={{ width: `${rate / maximum * 100}%`, background: CLASS_COLOR[row.id] }} /></span>}
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>}
+        {turnover && <p className="obs-note obs-turnover-note">Bars are scaled to the largest displayed turnover rate.</p>}
       </section>
     </>
   );
+}
+
+export function stackViewTitle(view: StackView) {
+  if (view === 'market-size') return 'Market size in USD';
+  return view === 'turnover' ? '24h turnover by asset class' : 'Onchain value vs. TradFi benchmarks';
+}
+
+export function exportStackCsv(data: RwaBiomeData, view: StackView) {
+  const rows = stackClasses(data.tradfiScale);
+  downloadCsv(`origins-rwa-${view}`, view === 'turnover' ? [
+    ['asset_class', 'onchain_usd', 'volume_24h_usd', 'turnover_pct'],
+    ...rows.map((r) => [CLASS_NAME[r.id], r.tokenizedUsd, r.volume24hUsd, r.dailyTurnoverPct]),
+  ] : view === 'market-size' ? [
+    ['asset_class', 'onchain_usd', 'tradfi_usd', 'benchmark', 'benchmark_source'],
+    ...rows.map((r) => [CLASS_NAME[r.id], r.tokenizedUsd, r.tradfiUsd, r.tradfiLabel, r.sourceCitation]),
+  ] : [
+    ['asset_class', 'onchain_usd', 'tradfi_usd', 'benchmark', 'share_onchain_pct', 'benchmark_source'],
+    ...rows.map((r) => [CLASS_NAME[r.id], r.tokenizedUsd, r.tradfiUsd, r.tradfiLabel, r.sharePct, r.sourceCitation]),
+  ]);
 }
 
 export function StackDetails({ data }: { data: RwaBiomeData }) {
   const sc = data.stablecoinCompliance;
   return (
     <>
-      <p>The scale chart runs from $1B to $100T. Each gridline is 10× the last. Filled dots show onchain value and hollow dots show the TradFi benchmark.</p>
+      <h3>TradFi benchmarks</h3>
       <ul className="obs-detail-list">
         {stackClasses(data.tradfiScale).map((s) => <li key={s.id}>{CLASS_NAME[s.id]} benchmark: {s.sourceCitation}</li>)}
       </ul>
@@ -110,209 +137,102 @@ export function StackDetails({ data }: { data: RwaBiomeData }) {
   );
 }
 
-const DECADES = [9, 10, 11, 12, 13, 14];
-const decadeLabel = (e: number) => ['$1B', '$10B', '$100B', '$1T', '$10T', '$100T'][e - 9];
-
-/** One row per class: a filled dot at onchain value, a hollow ring at the TradFi market, joined by 2 px. */
-interface RowLink {
-  selected: ClassId;
-  onSelect: (id: ClassId) => void;
-  hot: ClassId | null;
-  onHot: (id: ClassId | null) => void;
-}
-
-function ScaleDumbbell({ list, selected, onSelect, hot, onHot: setHot }: { list: TradFiScaleItem[] } & RowLink) {
+function ScaleDumbbell({ list }: { list: TradFiScaleItem[] }) {
   const narrow = useNarrow();
-  const rows = [...list].sort((a, b) => b.tokenizedUsd - a.tokenizedUsd);
-  const box = useBox(narrow ? 300 : 320);
-  const { w, H } = box;
-  // A chapter column is ~530 px: tighter label and figure columns there, the full ones when wider.
-  const roomy = w >= 640;
-  const labW = narrow ? 92 : roomy ? 170 : 126;
-  const figW = narrow ? 0 : roomy ? 150 : 64;
-  const x0 = labW + 14;
-  const x1 = w - figW - 18;
-  const top = 26;
-  const bot = H - 24;
-  const rowH = (bot - top) / rows.length;
-  const LX = (usd: number) => x0 + ((Math.log10(Math.max(usd, 1e9)) - 9) / 5) * (x1 - x0);
-  // The tooltip follows the pointer; the row highlight (and the phone readout) also shows the selection.
-  const active = rows.find((s) => s.id === (hot ?? (narrow ? selected : null)));
-  const lit = hot ?? selected;
-  const tip = (s: TradFiScaleItem): TipRow[] => [
-    { color: CLASS_COLOR[s.id], name: 'Onchain value', value: fmtCompactUsd(s.tokenizedUsd) },
-    { color: INK.ivory, name: s.tradfiLabel, value: fmtCompactUsd(s.tradfiUsd) },
-    { name: 'Share onchain', value: fmtShare(s.sharePct) },
-    { name: 'TradFi market', value: `${fmtRunway(s.headroomMultiple)} the onchain size` },
-    { name: 'Source', value: s.sourceCitation },
-  ];
-  // The card pins to the top corner away from the active row's dots, so it never covers them.
-  const tipSide = active && (LX(active.tokenizedUsd) + LX(active.tradfiUsd)) / 2 > (x0 + x1) / 2 ? 'l' : 'r';
-  return (
-    <div className="ck-box">
-      {narrow && active && <ChartTip inline title={CLASS_NAME[active.id]} rows={tip(active).slice(0, 4)} side="r" />}
-      <div ref={box.ref} className={box.cls} style={box.style}>
-        {w > 0 && (
-          <svg data-chart width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="img" aria-label="Onchain value against the TradFi market for each asset class, on a log scale from one billion to one hundred trillion dollars">
-            {DECADES.map((e) => {
-              const x = LX(10 ** e);
-              // Under ~44 px a decade, label every other gridline so the labels never touch.
-              const say = (x1 - x0) / 5 >= 44 || e % 2 === 1;
-              return (
-                <g key={e}>
-                  <line x1={f1(x)} x2={f1(x)} y1={top - 6} y2={bot + 4} stroke={e === 9 ? INK.base : INK.grid} />
-                  {say && <text x={f1(x)} y={14} textAnchor="middle" fontSize={11} fill={INK.axis}>
-                    {decadeLabel(e)}
-                  </text>}
-                  {say && <text x={f1(x)} y={H - 6} textAnchor="middle" fontSize={11} fill={INK.axis}>
-                    {decadeLabel(e)}
-                  </text>}
-                </g>
-              );
-            })}
-            {rows.map((s, k) => {
-              const y = top + rowH * (k + 0.5);
-              const a = LX(s.tokenizedUsd);
-              const b = LX(s.tradfiUsd);
-              const on = active?.id === s.id;
-              const c = CLASS_COLOR[s.id];
-              return (
-                <g
-                  key={s.id}
-                  tabIndex={0}
-                  role="button"
-                  aria-pressed={s.id === selected}
-                  aria-label={`${CLASS_NAME[s.id]}: ${fmtUsdShort(s.tokenizedUsd)} onchain against ${fmtUsdShort(s.tradfiUsd)} ${s.tradfiLabel}, ${fmtShare(s.sharePct)} onchain; the TradFi market is ${fmtRunway(s.headroomMultiple)} the onchain size`}
-                  data-row={s.id}
-                  onPointerEnter={() => setHot(s.id)}
-                  onPointerLeave={() => setHot(null)}
-                  onFocus={() => setHot(s.id)}
-                  onBlur={() => setHot(null)}
-                  onClick={() => onSelect(s.id)}
-                  onKeyDown={activateOnKey(() => onSelect(s.id))}
-                  style={{ outline: 'none', cursor: 'pointer' }}
-                >
-                  <rect x={0} y={f1(y - rowH / 2)} width={w} height={f1(rowH)} fill={s.id === lit ? 'rgba(255,255,255,0.07)' : 'transparent'} rx={8} />
-                  <text x={0} y={f1(y - (narrow ? 1 : 3))} fontSize={13} fontWeight={700} fill={INK.text}>
-                    {CLASS_NAME[s.id]}
-                  </text>
-                  {!narrow && (
-                    <text x={0} y={f1(y + 13)} fontSize={11} fill={INK.axis}>
-                      {s.tradfiLabel}
-                    </text>
-                  )}
-                  <line x1={f1(a)} x2={f1(b)} y1={f1(y)} y2={f1(y)} stroke={c} strokeOpacity={0.6} strokeWidth={2} />
-                  <circle cx={f1(b)} cy={f1(y)} r={5} fill={INK.bg} stroke={INK.ivory} strokeWidth={2} />
-                  <circle cx={f1(a)} cy={f1(y)} r={5} fill={c} />
-                  {(on || !narrow) && (
-                    <>
-                      <text x={f1(a)} y={f1(y - 10)} textAnchor="middle" fontSize={11} fontWeight={700} fill={c} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {fmtUsdShort(s.tokenizedUsd)}
-                      </text>
-                      <text x={f1(b)} y={f1(y - 10)} textAnchor="middle" fontSize={11} fill={INK.ivory} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {fmtUsdShort(s.tradfiUsd)}
-                      </text>
-                    </>
-                  )}
-                  {!narrow && (
-                    <>
-                      <text x={w - 2} y={f1(y - 3)} textAnchor="end" fontSize={14} fontWeight={800} fill={INK.text} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {fmtShare(s.sharePct)}
-                      </text>
-                      <text x={w - 2} y={f1(y + 13)} textAnchor="end" fontSize={11} fill={INK.axis} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {roomy ? `${fmtRunway(s.headroomMultiple)} the onchain size` : 'onchain'}
-                      </text>
-                    </>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-        )}
-        {!narrow && active && (
-          <ChartTip title={CLASS_NAME[active.id]} rows={tip(active)} side={tipSide} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Sorted daily turnover, linear from zero, bars in ink with each class's dot. */
-function TurnoverBars({ list, selected, onSelect, hot, onHot: setHot }: { list: TradFiScaleItem[] } & RowLink) {
-  const narrow = useNarrow();
-  const rows = [...list].filter((s) => s.dailyTurnoverPct !== undefined).sort((a, b) => (b.dailyTurnoverPct ?? 0) - (a.dailyTurnoverPct ?? 0));
-  const box = useBox(narrow ? Math.max(280, rows.length * 44 + 34) : 320);
-  const { w, H } = box;
-  const ticks = niceTicks(0, Math.max(1, ...rows.map((s) => s.dailyTurnoverPct ?? 0)), 5, true);
-  const labW = narrow ? 104 : 170;
-  const x0 = labW + 14;
-  const x1 = w - (narrow ? 44 : 120);
-  const top = 26;
-  const bot = H - 8;
-  const rowH = (bot - top) / Math.max(1, rows.length);
-  const X = (v: number) => x0 + (v / ticks[ticks.length - 1]) * (x1 - x0);
-  const pct = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)}%`;
-  const active = rows.find((s) => s.id === hot);
-  return (
-    <div className="ck-box">
-      <div ref={box.ref} className={box.cls} style={box.style}>
-        {w > 0 && (
-          <svg data-chart width={w} height={H} viewBox={`0 0 ${w} ${H}`} fontFamily={FONT} role="group" aria-label="Daily turnover by asset class: 24 hour volume divided by onchain value">
-            {ticks.map((t, k) => (
-              <g key={t}>
-                <line x1={f1(X(t))} x2={f1(X(t))} y1={top - 6} y2={bot} stroke={k === 0 ? INK.base : INK.grid} />
-                <text x={f1(X(t))} y={14} textAnchor="middle" fontSize={11} fill={INK.axis}>
-                  {t}%
-                </text>
-              </g>
-            ))}
-            {rows.map((s, k) => {
-              const y = top + rowH * (k + 0.5);
-              const v = s.dailyTurnoverPct ?? 0;
-              const bh = Math.min(18, rowH * 0.42);
-              return (
-                <g key={s.id} tabIndex={0} role="button" aria-pressed={selected === s.id} aria-label={`${CLASS_NAME[s.id]} turnover ${pct(v)}`} data-row={s.id}
-                  onFocus={() => setHot(s.id)} onBlur={() => setHot(null)} onPointerEnter={() => setHot(s.id)} onPointerLeave={() => setHot(null)}
-                  onClick={() => onSelect(s.id)} onKeyDown={activateOnKey(() => onSelect(s.id))} style={{ cursor: 'pointer' }}>
-                  <rect x={0} y={y - rowH / 2} width={w} height={rowH} rx={4} fill={(hot ?? selected) === s.id ? 'rgba(255,255,255,.07)' : 'transparent'} />
-                  <title>{`${CLASS_NAME[s.id]}: ${pct(v)} a day (${s.volume24hUsd !== undefined ? fmtUsdShort(s.volume24hUsd) : '—'} traded in 24h on ${fmtUsdShort(s.tokenizedUsd)} onchain)`}</title>
-                  <circle cx={5} cy={f1(y)} r={5} fill={CLASS_COLOR[s.id]} />
-                  <text x={16} y={f1(y + 4)} fontSize={13} fontWeight={700} fill={INK.text}>
-                    {CLASS_NAME[s.id]}
-                  </text>
-                  <rect x={f1(x0)} y={f1(y - bh / 2)} width={f1(Math.max(2, X(v) - x0))} height={f1(bh)} rx={4} fill={INK.ivory} opacity={0.82} />
-                  <text x={f1(Math.max(2, X(v) - x0) + x0 + 8)} y={f1(y + 4)} fontSize={12} fontWeight={700} fill={INK.text} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {pct(v)}
-                  </text>
-                  {!narrow && (
-                    <text x={w - 2} y={f1(y + 4)} textAnchor="end" fontSize={11} fill={INK.axis} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {s.volume24hUsd !== undefined ? `${fmtUsdShort(s.volume24hUsd)} / 24h` : '—'}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-        )}
-      </div>
-      {active && <ChartTip inline title={CLASS_NAME[active.id]} side="r" rows={[
-        { name: 'Daily turnover', value: pct(active.dailyTurnoverPct ?? 0) },
-        { name: '24h volume', value: fmtVolume(active.volume24hUsd ?? null) },
-        { name: 'Onchain value', value: fmtUsdShort(active.tokenizedUsd) },
-      ]} />}
-    </div>
-  );
+  const [ref, w] = useChartSize<HTMLDivElement>();
+  const splitValues = w < 360;
+  const rowHeight = splitValues ? 60 : 46;
+  const H = list.length * rowHeight + 26;
+  const [focused, setFocused] = useState<ClassId | null>(null);
+  const [selected, setSelected] = useState<ClassId | null>(null);
+  const positive = list.flatMap((row) => [row.tokenizedUsd, row.tradfiUsd]).filter((v) => v > 0);
+  const low = Math.min(9, positive.length ? Math.floor(Math.log10(Math.min(...positive))) : 9);
+  const high = Math.max(10, positive.length ? Math.ceil(Math.log10(Math.max(...positive))) : 10);
+  const left = w < 450 ? 102 : 142;
+  const right = w - 26;
+  const x = (value: number) => value > 0 ? left + (Math.log10(value) - low) / (high - low) * (right - left) : left - 8;
+  return <div ref={ref} className="ck-plot" style={{ height: H }}>
+    {w > 0 && <svg data-chart width={w} height={H} fontFamily={FONT} role="group" aria-label="Market size in USD by asset class on a log scale">
+      {Array.from({ length: high - low + 1 }, (_, i) => {
+        const value = 10 ** (i + low);
+        return <g key={value}>
+          <line x1={x(value)} x2={x(value)} y1={6} y2={H - 26} stroke={INK.grid} />
+          {((right - left) / (high - low) >= 45 || i % 2 === 0) && <text x={x(value)} y={H - 8} textAnchor="middle" fill={INK.axis} fontSize={12}>{fmtUsdAxis(value)}</text>}
+        </g>;
+      })}
+      {list.map((row, i) => {
+        const y = 16 + i * rowHeight;
+        const onchain = `Onchain ${exactUsd.format(row.tokenizedUsd)}`;
+        const tradfi = `TradFi ${exactUsd.format(row.tradfiUsd)}`;
+        const values = `${onchain} · ${tradfi}`;
+        const toggle = () => setSelected((id) => id === row.id ? null : row.id);
+        const pressed = selected === row.id;
+        return <g key={row.id} className="obs-market-size-row" role="button" tabIndex={0} aria-pressed={pressed}
+          aria-label={`${CLASS_NAME[row.id]}, ${values}`} onClick={toggle} onKeyDown={activateOnKey(toggle)}
+          onFocus={() => setFocused(row.id)} onBlur={() => setFocused(null)}>
+          <rect x={2} y={y - 14} width={w - 4} height={rowHeight - 2} fill="transparent" />
+          <text x={6} y={y + 4} fill={INK.text} fontSize={12} fontWeight={pressed ? 700 : undefined}>{CLASS_NAME[row.id]}</text>
+          <line x1={x(row.tokenizedUsd)} x2={x(row.tradfiUsd)} y1={y} y2={y} stroke={CLASS_COLOR[row.id]} strokeWidth={2} />
+          <circle cx={x(row.tradfiUsd)} cy={y} r={5} fill={INK.bg} stroke={INK.ivory} strokeWidth={1.5} />
+          <circle cx={x(row.tokenizedUsd)} cy={y} r={5} fill={CLASS_COLOR[row.id]} />
+          {(narrow || focused === row.id || pressed) && <text x={6} y={y + 21} fontSize={12} fill={INK.axis}>
+            {splitValues ? <>{onchain}<tspan x={6} dy={15}>{tradfi}</tspan></> : values}
+          </text>}
+        </g>;
+      })}
+    </svg>}
+  </div>;
 }
 
 // --- Board 2 · 24/7 vs. NYSE -----------------------------------------------------------------------
 
-type ClockMode = 'price' | 'return' | 'compare';
+export type ClockMode = 'price' | 'compare';
+const HOUR = 3_600_000;
+const NY_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
-export function exportHourlyCsv(data: RwaBiomeData) {
+export function clockTimeline(asset: OffHoursAsset) {
+  const prices = new Map(asset.hourlyPoints.map((p) => [p.ts, p]));
+  const candles = new Map(asset.hourlyVolume?.map((candle) => [candle.ts, candle]));
+  const times = new Set([...prices.keys(), ...candles.keys()]);
+  if (!times.size) return [];
+  // Make session transitions selectable, even when they fall between hourly observations.
+  const sessions = nyseSessionRanges(Math.min(...times), Math.max(...times));
+  for (const [open, close] of sessions) {
+    times.add(open);
+    times.add(close);
+  }
+  return [...times].sort((a, b) => a - b).map((ts) => ({
+    ts, sample: prices.get(ts), candle: candles.get(ts), nyseOpen: isNyseOpen(ts),
+  }));
+}
+
+export function exportHourlyCsv(asset: OffHoursAsset) {
   downloadCsv('rwa-hourly-prices-and-volume', [
-    ['symbol', 'ts_utc', 'price_usd', 'top_solana_pool_volume_usd', 'nyse_open'],
-    ...data.offHours.flatMap((x) => x.hourlyPoints.map((p) => [x.symbol, new Date(p.ts).toISOString(), p.price, p.volumeUsd, Number(p.nyseOpen)])),
+    ['symbol', 'ts_utc', 'price_usd', 'top_solana_pool_volume_usd', 'nyse_open', 'solana_pool_name', 'solana_pool_address'],
+    ...clockTimeline(asset).filter(({ sample, candle }) => sample || candle).map(({ ts, sample, candle }) => [
+      asset.symbol, new Date(ts).toISOString(), sample?.price, candle?.volumeUsd,
+      Number((candle ?? sample)?.nyseOpen), asset.volumePool?.name, asset.volumePool?.address,
+    ]),
   ]);
+}
+
+export function exportReturnsCsv(assets: OffHoursAsset[], hidden: ReadonlySet<string>) {
+  const { ts, series } = clockReturns(assets, hidden);
+  downloadCsv('rwa-hourly-indexed-returns', [
+    ['ts_utc', ...series.map((s) => `${s.name}_indexed_100`)],
+    ...ts.map((t, i) => [new Date(t).toISOString(), ...series.map((s) => s.values[i])]),
+  ]);
+}
+
+function MiniClock({ ts }: { ts: number }) {
+  const [h, m] = NY_CLOCK.format(ts).split(':').map(Number);
+  return <svg className="chapter-mini-clock" width={34} height={34} viewBox="0 0 34 34" aria-hidden>
+    <circle cx={17} cy={17} r={15.5} fill="none" stroke="currentColor" />
+    <path d="M17 4v3m13 10h-3M17 30v-3M4 17h3" fill="none" stroke="currentColor" />
+    <path d="M17 17V10" transform={`rotate(${(h + m / 60) * 30} 17 17)`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" />
+    <path d="M17 17V6" transform={`rotate(${m * 6} 17 17)`} fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" />
+    <circle cx={17} cy={17} r={1.5} fill="currentColor" />
+  </svg>;
 }
 
 /** One full week in about twelve seconds. */
@@ -322,19 +242,24 @@ const PLAY_MS = 12_000;
  * `hourIdx` is the hour being read (scrubbed or played); the world turns its clock, sky and skyline
  * with it. ▶ Play walks every hour in order; any manual scrub takes over from the player.
  */
-export function ClockBoard({ data, tickerId, onTicker, hourIdx, onHourIdx, reducedMotion }: {
+export function ClockBoard({ data, tickerId, onTicker, hourIdx, onHourIdx, reducedMotion, mode, onMode, returns }: {
   data: RwaBiomeData;
   tickerId: string;
   onTicker: (id: string) => void;
   hourIdx: number | null;
   onHourIdx: (i: number | null) => void;
   reducedMotion: boolean;
+  mode: ClockMode;
+  onMode: (mode: ClockMode) => void;
+  returns: ReturnType<typeof useSeriesToggle>;
 }) {
   const assets = data.offHours;
   const a = assets.find((x) => x.coinId === tickerId) ?? assets[0];
   const [playing, setPlaying] = useState(false);
+  const chartHeight = useNarrow() ? 250 : 254;
   const raf = useRef(0);
-  const n = a?.hourlyPoints.length ?? 0;
+  const points = useMemo(() => a ? clockTimeline(a) : [], [a]);
+  const n = points.length;
   useEffect(() => {
     if (!playing || n < 2) return;
     const from = hourIdx !== null && hourIdx < n - 1 ? hourIdx / (n - 1) : 0;
@@ -350,10 +275,8 @@ export function ClockBoard({ data, tickerId, onTicker, hourIdx, onHourIdx, reduc
     // The player owns hourIdx while it runs; restarting it on every frame's hour would stall it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, n, onHourIdx]);
-  useEffect(() => setPlaying(false), [tickerId]);
+  useEffect(() => setPlaying(false), [tickerId, mode]);
   if (!a) return <p className="obs-muted">A week of hourly prices is unavailable.</p>;
-  const closed = Math.round(a.offHoursTimeSharePct);
-  const vol = a.totalVolume7dUsd;
   const share = a.offHoursVolumeSharePct;
   const ticker = `$${a.symbol.replace(/^\$/, '')}`;
   const scrub = (i: number | null) => {
@@ -364,79 +287,121 @@ export function ClockBoard({ data, tickerId, onTicker, hourIdx, onHourIdx, reduc
     }
     onHourIdx(i);
   };
-  const point = hourIdx !== null ? a.hourlyPoints[hourIdx] : null;
+  const point = points[hourIdx ?? 0];
+  const duration = point && n > 1 ? Math.round((points[n - 1].ts - points[0].ts) / HOUR) : 0;
+  const candles = a.hourlyVolume ?? [];
+  const pool = a.volumePool;
+  const baseline = commonClockBaseline(assets);
   return (
     <>
-      <SheetLead>{vol !== undefined && share !== undefined
-        ? `${share.toFixed(1)}% of ${ticker} top-pool volume traded while the NYSE was closed.`
-        : `${ticker} kept pricing while the NYSE was closed.`}</SheetLead>
-      <p className="band-sub">The NYSE was closed for {closed}% of the week’s {n - 1} hours. Onchain, {ticker} never stopped.</p>
+      <SheetLead>{mode === 'compare' ? 'Hourly returns across tokenized stocks' : `${ticker} trades after the NYSE closes`}</SheetLead>
       <section className="obs-hero obs-clock">
-        <ChartHead controls={
-          <>
-            <Seg label="Tokenized stock" value={a.coinId} onChange={onTicker} options={assets.map((x) => [x.coinId, `$${x.symbol}`] as const)} />
-            <span className="ck-legend is-static"><span><i className="ck-key is-open" /> NYSE open</span></span>
-          </>
-        } />
-        <div className="chapter-play-row">
-          <button
-            type="button"
-            className="chapter-play"
-            aria-pressed={playing}
-            onClick={() => {
-              if (playing) setPlaying(false);
-              else {
-                if (hourIdx === null || hourIdx >= n - 1) onHourIdx(0);
-                setPlaying(true);
-              }
-            }}
-          >
-            <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
-              {playing ? <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" fill="currentColor" /> : <path d="M2.5 1.2 10.5 6l-8 4.8z" fill="currentColor" />}
-            </svg>
-            {playing ? 'Pause' : `Play ${n - 1}h`}
-          </button>
-          <span className="obs-note chapter-play-now" aria-live={playing || reducedMotion ? 'off' : 'polite'}>
-            {point
-              ? `${new Date(point.ts).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', timeZone: 'America/New_York' })} ET · ${point.nyseOpen ? 'NYSE open' : 'NYSE closed'}`
-              : 'Scrub the chart or play the week: the clocktower, sky and skyline follow.'}
-          </span>
+        <div className="obs-market-controls">
+          <Seg label="Tokenized stock" value={a.coinId} onChange={onTicker} options={assets.map((x) => [x.coinId, `$${x.symbol}`] as const)} />
+          <Seg label="Chart view" value={mode} onChange={onMode} options={[[ 'price', 'Price & volume' ], [ 'compare', 'Compare returns' ]]} />
         </div>
-        <SessionChart a={a} assets={assets} mode="price" hidden={NO_HIDDEN_SERIES} scrub={[hourIdx, scrub]} chartId="origins-rwa-24-7-nyse" />
+        {mode === 'compare' ? <>
+          <p className="obs-note">{baseline == null ? 'A shared baseline is unavailable.' : `Indexed to 100 at ${hourStamp(baseline)} UTC`}</p>
+          <Legend items={assets.map((x, k) => ({ id: x.coinId, name: `$${x.symbol}`, color: SERIES[k % SERIES.length] }))} hidden={returns.hidden} onToggle={returns.toggle} />
+        </> : <>
+          <div className="obs-clock-scope">
+            <KpiStrip items={[
+              { label: 'Off-hours pool volume', value: share == null ? '—' : `${share.toFixed(1)}%` },
+              { label: 'Off-hours elapsed time', value: `${a.offHoursTimeSharePct.toFixed(1)}%` },
+            ]} />
+            <p className="obs-note">{n ? `Elapsed time window · ${hourStamp(points[0].ts)} – ${hourStamp(points[n - 1].ts)} UTC` : 'Hourly coverage unavailable'}</p>
+          </div>
+          <div className="obs-pool-provenance">
+            <p className="obs-note">{pool
+              ? <>Top Solana pool · <a className="obs-data-link" href={`https://www.geckoterminal.com/solana/pools/${pool.address}`} target="_blank" rel="noopener noreferrer">{pool.name ?? pool.address}</a>
+                {pool.name && <span className="obs-pool-address"> · {pool.address}</span>}</>
+              : 'Top Solana pool unavailable'}</p>
+            {candles.length > 0 && <p className="obs-note">{candles.length}/168 completed hours · {candles.filter((p) => p.price !== undefined).length} matched to price · ${a.totalVolume7dUsd?.toLocaleString('en-US')} total</p>}
+          </div>
+        </>}
+        <div className="obs-clock-actions">
+          <SessionLegend />
+          {mode === 'price' && point && n > 1 && <div className="chapter-play-row">
+            <button
+              type="button"
+              className="chapter-play"
+              aria-pressed={playing}
+              onClick={() => {
+                if (playing) setPlaying(false);
+                else {
+                  if (hourIdx === null || hourIdx >= n - 1) onHourIdx(0);
+                  setPlaying(true);
+                }
+              }}
+            >
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
+                {playing ? <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" fill="currentColor" /> : <path d="M2.5 1.2 10.5 6l-8 4.8z" fill="currentColor" />}
+              </svg>
+              {playing ? 'Pause' : `Play ${duration}h`}
+            </button>
+            <div className="chapter-play-time">
+              <MiniClock ts={point.ts} />
+              <span className="obs-note chapter-play-now" aria-live={playing || reducedMotion ? 'off' : 'polite'}>
+                {`${hourStamp(point.ts, 'UTC', false)} UTC · ${point.nyseOpen ? 'NYSE open' : 'Off-hours'}`}
+              </span>
+            </div>
+          </div>}
+        </div>
+        <SessionChart a={a} assets={assets} mode={mode} hidden={returns.hidden} scrub={mode === 'price' ? [hourIdx, scrub] : undefined} height={chartHeight} chartId="origins-rwa-24-7-nyse" inlineReadout />
       </section>
     </>
   );
 }
 
-const NO_HIDDEN_SERIES = new Set<string>();
+function hourStamp(ts: number, timeZone = 'UTC', includeYear = true) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone, day: 'numeric', month: 'short', ...(includeYear ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit',
+  }).format(ts);
+}
+
+function SessionLegend() {
+  return <div className="ck-legend is-static">
+    <span><i className="ck-key is-open" />NYSE open</span>
+    <span><i className="ck-key is-closed" />Off-hours</span>
+  </div>;
+}
+
+function commonClockBaseline(assets: OffHoursAsset[]) {
+  const [first, ...rest] = assets.map((asset) => new Set(asset.hourlyPoints.filter((p) => p.price > 0).map((p) => p.ts)));
+  return first && [...first].find((ts) => rest.every((set) => set.has(ts)));
+}
 
 export function ClockDetails({ data, tickerId }: { data: RwaBiomeData; tickerId: string }) {
   const assets = data.offHours;
   const a = assets.find((x) => x.coinId === tickerId) ?? assets[0];
-  const [mode, setMode] = useState<ClockMode>('compare');
-  const toggle = useSeriesToggle();
   if (!a) return null;
   const spread = data.spotSpread;
   return (
     <>
-      <p>Shaded bands mark the NYSE’s regular session, 09:30–16:00 ET. Bars show hourly volume from the token’s top Solana pool. Prices use CoinGecko’s cross-venue aggregate.</p>
+      <p>Price shading and timestamp readouts follow the NYSE core session. Volume bars and their hourly CSV rows classify each pool candle at the UTC hour’s midpoint. Prices use CoinGecko’s cross-venue aggregate.</p>
       <p>${a.symbol} moved {fmtRate(a.offHoursAvgAbsMovePct)} per hour on average when closed and {fmtRate(a.nyseOpenAvgAbsMovePct)} when open.</p>
       {spread && <p>${spread.symbol.replace(/^\$/, '')} spread: {fmtDelta(spread.spreadPct, 2).text} between Solana ({fmtPrice(spread.onchainPriceUsd)}) and the CoinGecko reference ({fmtPrice(spread.referencePriceUsd)}).</p>}
-      <h3>Compare returns</h3>
-      <ChartHead controls={
-        <Seg label="Session measure" value={mode} onChange={setMode} options={[[ 'price', 'Price' ], [ 'return', '% Return' ], [ 'compare', 'Compare 5' ]]} />
-      } />
-      {mode === 'compare' && <Legend items={assets.map((x, k) => ({ id: x.coinId, name: `$${x.symbol}`, color: SERIES[k % SERIES.length] }))} hidden={toggle.hidden} onToggle={toggle.toggle} />}
-      <div className="obs-detail-chart">
-        <SessionChart a={a} assets={assets} mode={mode} hidden={toggle.hidden} />
-      </div>
     </>
   );
 }
 
+function clockReturns(assets: OffHoursAsset[], hidden?: ReadonlySet<string>) {
+  const baseline = commonClockBaseline(assets);
+  const ts = baseline == null ? [] : [...new Set(assets.flatMap((asset) => asset.hourlyPoints.map((p) => p.ts)))].filter((t) => t >= baseline).sort((a, b) => a - b);
+  const series: Series[] = assets.map((asset, k) => {
+    const prices = new Map(asset.hourlyPoints.map((p) => [p.ts, p.price]));
+    const initial = baseline == null ? undefined : prices.get(baseline);
+    return { id: asset.coinId, name: `$${asset.symbol}`, color: SERIES[k % SERIES.length], values: ts.map((t) => {
+      const price = prices.get(t);
+      return initial && price != null ? price / initial * 100 : null;
+    }) };
+  }).filter((s) => !hidden?.has(s.id));
+  return { ts, series };
+}
+
 /**
- * The week's hourly chart over NYSE session bands (gold day, indigo night, stars at ≤ 0.18 behind the
- * line) with the hourly onchain volume panel on the same x. `scrub` makes the crosshair controlled, so
+ * Hourly prices over NYSE session bands, with pool volume on the same time axis.
+ * `scrub` makes the crosshair controlled, so
  * the chapter's player and the world share one hour.
  */
 export function SessionChart({
@@ -448,6 +413,7 @@ export function SessionChart({
   chartId,
   height,
   volume = true,
+  inlineReadout,
 }: {
   a: OffHoursAsset;
   assets?: OffHoursAsset[];
@@ -457,73 +423,57 @@ export function SessionChart({
   chartId?: string;
   height?: number;
   volume?: boolean;
+  inlineReadout?: boolean;
 }) {
-  const pts = a.hourlyPoints;
-  const ts = pts.map((p) => p.ts);
-  const series: Series[] = useMemo(() => {
-    const ret = (x: OffHoursAsset) => {
-      const byTs = new Map(x.hourlyPoints.map((p) => [p.ts, p.price]));
-      const p0 = x.hourlyPoints[0]?.price ?? 0;
-      return ts.map((t) => {
-        const v = byTs.get(t);
-        return v !== undefined && p0 > 0 ? (v / p0 - 1) * 100 : null;
-      });
-    };
-    if (mode === 'compare') return assets.map((x, k) => ({ id: x.coinId, name: `$${x.symbol}`, color: SERIES[k % SERIES.length], values: ret(x) })).filter((s) => !hidden?.has(s.id));
-    if (mode === 'return') return [{ id: a.coinId, name: `$${a.symbol}`, color: INK.ivory, values: ret(a) }];
-    return [{ id: a.coinId, name: `$${a.symbol}`, color: INK.ivory, values: pts.map((p) => p.price) }];
-  }, [a, assets, mode, hidden, pts, ts]);
-  const stars = useMemo(() => {
-    const rng = createRng(a.coinId.length * 131 + a.symbol.charCodeAt(0));
-    return Array.from({ length: 36 }, () => ({ x: rng(), y: rng() * 0.7, r: 0.6 + rng() * 1 }));
-  }, [a]);
-  const runs = useMemo(() => {
-    const out: Array<[number, number]> = [];
-    for (let i = 1; i < pts.length; i++) {
-      if (!pts[i].nyseOpen) continue;
-      const last = out[out.length - 1];
-      if (last && last[1] === i - 1) last[1] = i;
-      else out.push([i - 1, i]);
-    }
-    return out;
-  }, [pts]);
-  const hasVol = volume && pts.some((p) => p.volumeUsd !== undefined);
-  const pctFmt = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0)}%`;
+  const points = useMemo(() => clockTimeline(a), [a]);
+  const priceTs = points.map((p) => p.ts);
+  const { ts, series } = mode === 'compare' ? clockReturns(assets, hidden) : {
+    ts: priceTs,
+    series: [{ id: a.coinId, name: `$${a.symbol}`, color: INK.ivory, values: points.map((p) => p.sample?.price ?? null) }],
+  };
+  const start = ts[0];
+  const end = ts.at(-1);
+  const sessions = useMemo(() => start === undefined || end === undefined ? [] : nyseSessionRanges(start, end), [start, end]);
+  const hasVol = mode === 'price' && volume && !!a.hourlyVolume?.length;
   const priceFmt = (v: number) => `$${v.toFixed(v < 100 ? 2 : 0)}`;
-  const p0 = pts[0]?.price ?? 0;
+  const p0 = a.hourlyPoints[0]?.price ?? 0;
   return (
+    <>
+    {mode === 'price' && <p className="obs-plot-label">Token price (USD) <span>UTC</span></p>}
     <TimeChart
       ts={ts}
       series={series}
-      yFmt={mode === 'price' ? priceFmt : pctFmt}
-      vFmt={mode === 'price' ? fmtPrice : (v) => fmtDelta(v, 2).text}
+      connectNulls={mode === 'price'}
+      yFmt={mode === 'price' ? priceFmt : (v) => String(v)}
+      reference={mode === 'compare' ? 100 : undefined}
+      endLabels={mode === 'compare' ? (s) => s.name : undefined}
+      vFmt={mode === 'price' ? fmtPrice : (v) => v.toFixed(2)}
       height={height}
       minHeight={height ? undefined : 200}
       label={`${mode === 'compare' ? 'Five tokenized stocks' : `$${a.symbol}`} hourly over 7 days, against NYSE open and closed hours`}
 
-      title={(i) => `${new Date(ts[i]).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`}
+      title={(i) => `${hourStamp(ts[i])} UTC`}
       extra={(i) => [
-        { name: 'Session', value: pts[i]?.nyseOpen ? 'NYSE open' : 'NYSE closed' },
-        ...(mode === 'price' && p0 > 0 ? [{ name: 'Δ since week start', value: fmtDelta(((pts[i].price - p0) / p0) * 100, 2).text }] : []),
+        { name: 'Session', value: isNyseOpen(ts[i]) ? 'NYSE open' : 'Off-hours' },
+        ...(mode === 'price' && p0 > 0 && points[i].sample ? [{ name: 'Δ since week start', value: fmtDelta(((points[i].sample!.price - p0) / p0) * 100, 2).text }] : []),
       ]}
       scrub={scrub}
       chartId={chartId}
-      sub={hasVol ? { label: 'Volume / hr', height: 56, values: pts.map((p) => p.volumeUsd ?? 0), color: (i) => (pts[i]?.nyseOpen ? '#d28e05' : '#338ced'), fmt: fmtUsdShort } : undefined}
-      under={({ X, l, r, top, bottom }) => (
+      inlineReadout={inlineReadout}
+      sub={hasVol ? { label: 'Top Solana pool volume (USD/hour)', height: 66, values: points.map((p) => p.candle?.volumeUsd ?? null), color: (i) => (points[i].candle?.nyseOpen ? '#d28e05' : '#338ced'), fmt: fmtUsdShort } : undefined}
+      under={({ Xt, l, r, top, bottom }) => (
         <g>
-          <rect x={l} y={top} width={r - l} height={bottom - top} fill="#121848" opacity={0.7} />
-          {stars.map((s, k) => (
-            <circle key={k} cx={f1(l + s.x * (r - l))} cy={f1(top + s.y * (bottom - top))} r={s.r} fill="#fff" opacity={0.18} />
-          ))}
-          {runs.map(([i0, i1]) => (
-            <g key={i0}>
-              <rect x={f1(X(i0))} y={top} width={f1(Math.max(1, X(i1) - X(i0)))} height={bottom - top} fill="#ffc861" opacity={mode === 'compare' ? 0.12 : 0.24} />
-              <rect x={f1(X(i0))} y={top} width={f1(Math.max(1, X(i1) - X(i0)))} height={3} fill="#ffd27a" opacity={0.8} />
+          <rect x={l} y={top} width={r - l} height={bottom - top} fill="#338ced" opacity={0.035} />
+          {sessions.map(([open, close]) => (
+            <g key={open}>
+              <rect x={Xt(open)} y={top} width={Xt(close) - Xt(open)} height={bottom - top} fill="#ffc861" opacity={mode === 'compare' ? 0.12 : 0.24} />
+              <rect x={Xt(open)} y={top} width={Xt(close) - Xt(open)} height={3} fill="#ffd27a" opacity={0.8} />
             </g>
           ))}
         </g>
       )}
     />
+    </>
   );
 }
 
@@ -567,7 +517,6 @@ function sortRows<T, K extends string>(rows: T[], sort: Sort<K>, get: (r: T, k: 
   });
 }
 
-const PAGE_SIZE = 25;
 const catalogNumber = (n: number) => n.toLocaleString('en-US');
 type CatalogPage = {
   totalCatalogCount: number;
@@ -579,15 +528,25 @@ type CatalogPage = {
 };
 
 export function useCatalogQuery(enabled: boolean) {
-  const [filter, setFilter] = useState<Filter>('all');
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<Sort<CatKey>>({ key: 'marketCapUsd', dir: -1 });
-  const [offset, setOffset] = useState(0);
+  const pageSize = useNarrow() ? 6 : 12;
+  const [filter, setFilter] = useState<Filter>(() => {
+    const value = labParam('bucket');
+    return value === 'treasuries' || value === 'stocks' || value === 'credit-funds' || value === 'gold' ? value : 'all';
+  });
+  const [q, setQ] = useState(() => labParam('q') ?? '');
+  const [sort, setSort] = useState<Sort<CatKey>>(() => {
+    const key = labParam('sort');
+    return { key: key === 'symbol' || key === 'bucket' ? key : 'marketCapUsd', dir: labParam('dir') === 'asc' ? 1 : -1 };
+  });
+  const [offset, setOffset] = useState(() => {
+    const value = Number(labParam('offset'));
+    return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  });
   const [attempt, setAttempt] = useState(0);
   const [response, setResponse] = useState<{ key: string; page?: CatalogPage; error?: true } | null>(null);
   const search = new URLSearchParams({ q: q.trim(), bucket: filter, sort: sort.key, dir: sort.dir === 1 ? 'asc' : 'desc' });
   const csvHref = `/api/rwa/catalog.csv?${search}`;
-  search.set('limit', String(PAGE_SIZE));
+  search.set('limit', String(pageSize));
   search.set('offset', String(offset));
   const url = `/api/rwa/catalog?${search}`;
   const key = `${url}#${attempt}`;
@@ -601,7 +560,7 @@ export function useCatalogQuery(enabled: boolean) {
         const page: CatalogPage = await result.json();
         if (!controller.signal.aborted) {
           if (!page.items.length && page.filteredCount && page.offset > 0) {
-            setOffset(Math.floor((page.filteredCount - 1) / PAGE_SIZE) * PAGE_SIZE);
+            setOffset(Math.floor((page.filteredCount - 1) / pageSize) * pageSize);
           } else {
             setResponse({ key, page });
           }
@@ -611,10 +570,10 @@ export function useCatalogQuery(enabled: boolean) {
       }
     }, 150);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [enabled, key, url]);
+  }, [enabled, key, pageSize, url]);
   const current = response?.key === key ? response : null;
   return {
-    page: current?.page, totals: response?.page, error: current?.error, csvHref, filter, q, sort, offset, setOffset,
+    page: current?.page, totals: response?.page, error: current?.error, csvHref, pageSize, filter, q, sort, offset, setOffset,
     setFilter: (filter: Filter) => { setFilter(filter); setOffset(0); },
     setQ: (q: string) => { setQ(q); setOffset(0); },
     setSort: (sort: Sort<CatKey>) => { setSort(sort); setOffset(0); },
@@ -626,15 +585,21 @@ export function useCatalogQuery(enabled: boolean) {
 export function SolanaBoard({ data, query }: { data: RwaBiomeData; query: ReturnType<typeof useCatalogQuery> }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const holders = useMemo(() => new Map(data.solanaAssets.map((a) => [a.mint, a])), [data.solanaAssets]);
-  const { page, totals, error, offset, q, filter, sort, setQ, setFilter, setSort, setOffset } = query;
+  const { page, totals, error, pageSize, offset, q, filter, sort, setQ, setFilter, setSort, setOffset } = query;
   const total = totals?.totalCatalogCount ?? data.solanaCatalog?.totalCount;
   const value = totals?.solanaMarketCapTotalUsd ?? data.solanaCatalog?.solanaMarketCapTotalUsd;
   const scoped = totals?.solanaScopedCount ?? data.solanaCatalog?.solanaScopedCount;
   const count = page?.filteredCount ?? 0;
   return (
     <>
-      {total !== undefined && <SheetLead>{catalogNumber(total)} Solana RWAs{value && scoped ? ` (${fmtUsdShort(value, 2)} verified across ${catalogNumber(scoped)} chain-valued mints)` : ''}.</SheetLead>}
+      <SheetLead>Real-world assets on Solana</SheetLead>
       <section className="obs-hero obs-board3">
+        <h3>Solana RWA catalog</h3>
+        <KpiStrip items={[
+          { label: 'Indexed assets', value: total == null ? '—' : catalogNumber(total) },
+          { label: 'With chain-level values', value: scoped == null ? '—' : catalogNumber(scoped) },
+          { label: 'Measured value', value: value == null ? '—' : fmtUsdShort(value, 2) },
+        ]} />
         <div className="obs-table-controls">
           <input className="obs-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={total ? `Search ${catalogNumber(total)} assets…` : 'Search assets…'} aria-label="Search Solana RWA tokens" />
           <Seg label="Filter by type" value={filter} onChange={setFilter} options={[[ 'all', 'All' ], [ 'treasuries', 'Treasuries' ], [ 'stocks', 'Stocks' ], [ 'credit-funds', 'Credit' ], [ 'gold', 'Gold' ]]} />
@@ -642,16 +607,17 @@ export function SolanaBoard({ data, query }: { data: RwaBiomeData; query: Return
         <div className="obs-catalog-page">
           <span className="obs-note" role="status">{error ? 'Catalog unavailable.' : !page ? 'Loading assets…' : count ? `Showing ${catalogNumber(offset + 1)}–${catalogNumber(offset + page.items.length)} of ${catalogNumber(count)} ${q.trim() ? 'matches' : 'assets'}` : 'No matching assets'}</span>
           {error ? <button className="obs-tool" type="button" onClick={query.retry}>Retry</button> : <div className="obs-board-export" aria-label="Catalog pagination">
-            <button className="obs-tool" type="button" disabled={!page || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Prev page</button>
-            <button className="obs-tool" type="button" disabled={!page || offset + PAGE_SIZE >= count} onClick={() => setOffset(offset + PAGE_SIZE)}>Next page</button>
+            <button className="obs-tool" type="button" disabled={!page || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>Prev page</button>
+            <button className="obs-tool" type="button" disabled={!page || offset + pageSize >= count} onClick={() => setOffset(offset + pageSize)}>Next page</button>
           </div>}
         </div>
+        <p className="obs-note">— Global/unreported Solana mint supply</p>
         <div className="obs-scroll obs-fit" tabIndex={0} aria-label="Solana RWA tokens">
-          <table className="obs-table">
+          <table className="obs-table" data-export-table>
             <thead><tr>
               <SortTh k="symbol" label="Token" sort={sort} onSort={setSort} />
               <SortTh k="bucket" label="Type" sort={sort} onSort={setSort} />
-              <SortTh k="marketCapUsd" label="Solana Value" sort={sort} onSort={setSort} num />
+              <SortTh k="marketCapUsd" label="Solana market cap (USD)" sort={sort} onSort={setSort} num />
             </tr></thead>
             <tbody>
               {page?.items.map((r) => {
@@ -659,7 +625,7 @@ export function SolanaBoard({ data, query }: { data: RwaBiomeData; query: Return
                 return <Fragment key={r.mint}>
                   <tr className={open ? 'is-on' : undefined}>
                     <th scope="row"><button type="button" className="obs-token obs-row-detail" aria-expanded={open} onClick={() => setExpanded(open ? null : r.mint)}>
-                      <b>{r.symbol}</b><span>{r.name}</span>
+                      <b>{r.symbol}</b><span data-export-subtitle>{r.name}</span>
                     </button></th>
                     <td className="obs-dim">{BUCKET_NAME[r.bucket]}</td>
                     <td className="num">{r.marketCapScope === 'solana' && r.marketCapUsd > 0 ? fmtUsdShort(r.marketCapUsd) : '—'}</td>
@@ -668,6 +634,7 @@ export function SolanaBoard({ data, query }: { data: RwaBiomeData; query: Return
                     <span>24h Vol {fmtVolume(r.volume24hUsd || null)}</span>
                     <span>Price {fmtPrice(r.priceUsd || null)}</span>
                     {holders.get(r.mint)?.holdersCount != null && <span>Holders {holders.get(r.mint)!.holdersCount!.toLocaleString('en-US')}</span>}
+                    <strong>{r.name}</strong>
                     <span>Mint <code>{r.mint}</code></span>
                     <a className="obs-tool" href={r.geckoTerminalUrl} target="_blank" rel="noopener noreferrer">GeckoTerminal <ExternalLinkIcon /></a>
                   </div></td></tr>}
@@ -849,9 +816,11 @@ export function exportGoldCsv(data: RwaBiomeData) {
 }
 
 /** `scrub` is the day being read; the world's gold seam fills to that day's market cap. */
-export function GoldBoard({ data, scrub }: { data: RwaBiomeData; scrub: [number | null, (i: number | null) => void] }) {
+export type GoldView = 'cap' | 'supply';
+export const goldViewTitle = (view: GoldView) => view === 'cap' ? 'Market cap (USD)' : 'Price vs. implied supply (Indexed = 100)';
+
+export function GoldBoard({ data, scrub, view, onView }: { data: RwaBiomeData; scrub: [number | null, (i: number | null) => void]; view: GoldView; onView: (view: GoldView) => void }) {
   const h = goldComplete(data);
-  const [view, setView] = useState<'cap' | 'supply'>('cap');
   if (h.length < 2) return <p className="obs-muted">Tokenized gold history is unavailable.</p>;
   const first = h[0];
   const last = h[h.length - 1];
@@ -862,7 +831,7 @@ export function GoldBoard({ data, scrub }: { data: RwaBiomeData; scrub: [number 
   const indexed = hasComparison && view === 'supply';
   const series: Series[] = indexed
     ? [
-        { id: 'price', name: 'Gold price', color: CLASS_COLOR.treasuries, values: h.map((p) => p.priceUsd ? (p.priceUsd / first.priceUsd!) * 100 : null) },
+        { id: 'price', name: 'Tokenized-gold price', color: CLASS_COLOR.treasuries, values: h.map((p) => p.priceUsd ? (p.priceUsd / first.priceUsd!) * 100 : null) },
         { id: 'supply', name: 'Implied supply', color: CLASS_COLOR.stablecoins, values: h.map((p) => p.impliedSupplyOz ? (p.impliedSupplyOz / first.impliedSupplyOz!) * 100 : null) },
       ]
     : [{ id: 'cap', name: 'Market cap', color: CLASS_COLOR.gold, values: h.map((p) => p.marketCapUsd) }];
@@ -871,9 +840,12 @@ export function GoldBoard({ data, scrub }: { data: RwaBiomeData; scrub: [number 
       <SheetLead>Tokenized Gold <span className="band-lead-soft">({h.length} complete days)</span></SheetLead>
       <p className="band-sub">Reached {fmtUsdShort(last.marketCapUsd)}. {hasComparison ? `Implied supply ${supply.tone === 'up' ? 'grew' : 'changed'} ${supply.text}; market cap ${cap.text}.` : `Market cap changed ${cap.text}.`}</p>
       <section className="obs-hero">
+        <h3>{goldViewTitle(indexed ? 'supply' : 'cap')}</h3>
+        <p className="obs-note">{first.date} – {last.date} UTC · {h.length} daily closes</p>
+        {goldSeries(data)[0]?.date !== first.date && <p className="obs-note">Coverage cutoff {first.date} UTC. Earlier observations are flagged in the CSV.</p>}
         <ChartHead controls={hasComparison ? (
           <>
-            <Seg label="Gold measure" value={view} onChange={setView} options={[[ 'cap', 'Market Cap' ], [ 'supply', 'Indexed to 100' ]]} />
+            <Seg label="Gold measure" value={view} onChange={onView} options={[[ 'cap', goldViewTitle('cap') ], [ 'supply', goldViewTitle('supply') ]]} />
             {indexed && <span className="ck-legend is-static">{series.map((s) => <span key={s.id}><i style={{ background: s.color }} />{s.name}</span>)}</span>}
           </>
         ) : undefined} />
@@ -884,12 +856,16 @@ export function GoldBoard({ data, scrub }: { data: RwaBiomeData; scrub: [number 
           yFmt={indexed ? (v) => v.toFixed(0) : fmtUsdAxis}
           vFmt={indexed ? (v) => v.toFixed(1) : (v) => fmtUsdShort(v, 2)}
           label={indexed ? 'Gold price and implied supply indexed to 100' : 'Tokenized gold market cap'}
+          reference={indexed ? 100 : undefined}
+          endLabels={(s, value) => indexed ? (s.id === 'price' ? 'Price' : 'Supply') : fmtUsdShort(value, 2)}
           chartId="origins-tokenized-gold"
           scrub={scrub}
           height={280}
+          inlineReadout
           title={(i) => fmtDay(ts[i])}
           extra={(i) => indexed ? [] : [{ name: 'Gold price / oz', value: fmtPrice(h[i].priceUsd) }]}
         />
+        {indexed && <p className="obs-note">Tokenized-gold price is USD per troy ounce. Implied troy ounces = market cap ÷ price per oz.</p>}
       </section>
     </>
   );

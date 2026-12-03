@@ -7,6 +7,7 @@
 // Every upstream body is reduced to the few numbers used and cached in its own small disk cache.
 
 import { fileURLToPath } from 'node:url';
+import { isNyseOpen, nyseSessionRanges } from '../../shared/nyse.ts';
 import { cgGetOptional, cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { DiskCache } from './cache.ts';
@@ -36,7 +37,7 @@ const CHART_TTL_MS = 60 * 60_000;
 const ONCHAIN_TTL_MS = 30 * 60_000;
 const GOLD_TTL_MS = 6 * 60 * 60_000;
 const ISSUERS_TTL_MS = 24 * 60 * 60_000;
-const RWA_KEY = 'origins:rwa:v8';
+const RWA_KEY = 'origins:rwa:v10';
 const POOL_VOLUME_TTL_MS = 60 * 60_000;
 const SUPPLY_TTL_MS = 60 * 60_000;
 /** CoinGecko onchain `tokens/multi` takes at most 30 addresses per call. */
@@ -204,39 +205,12 @@ export function fmtSharePct(pct: number): string {
   return `${v !== 0 && Math.abs(v) < 0.01 ? v.toFixed(4) : String(v)}%`;
 }
 
-/**
- * NYSE full-day closures and 1 pm early closes, by ET date. Only the window the 7-day chart can see needs to
- * be right; extend each year.
- */
-const NYSE_HOLIDAYS = new Set([
-  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03',
-  '2026-09-07', '2026-11-26', '2026-12-25',
-  '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05',
-  '2027-09-06', '2027-11-25', '2027-12-24',
-]);
-const NYSE_EARLY_CLOSES = new Set(['2026-11-27', '2026-12-24', '2027-11-26']);
+export { isNyseOpen } from '../../shared/nyse.ts';
 
-const nyFormat = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York',
-  weekday: 'short',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-/** True during a regular NYSE session: Mon–Fri 09:30 ≤ ET < 16:00 (13:00 on early closes), not on holidays. */
-export function isNyseOpen(tsMs: number): boolean {
-  const parts: Record<string, string> = {};
-  for (const p of nyFormat.formatToParts(new Date(tsMs))) parts[p.type] = p.value;
-  if (parts.weekday === 'Sat' || parts.weekday === 'Sun') return false;
-  const date = `${parts.year}-${parts.month}-${parts.day}`;
-  if (NYSE_HOLIDAYS.has(date)) return false;
-  const minutes = (Number(parts.hour) % 24) * 60 + Number(parts.minute);
-  const close = NYSE_EARLY_CLOSES.has(date) ? 13 * 60 : 16 * 60;
-  return minutes >= 9 * 60 + 30 && minutes < close;
+function offHoursElapsedShare(start: number, end: number): number {
+  if (end <= start) return 0;
+  const open = nyseSessionRanges(start, end).reduce((total, [from, to]) => total + to - from, 0);
+  return round1((end - start - open) / (end - start) * 100);
 }
 
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -253,7 +227,7 @@ export function tradfiScaleItem(b: TradFiBenchmark, tokenizedUsd: number, tradfi
     sharePct: tradfiUsd > 0 ? roundSharePct((tokenizedUsd / tradfiUsd) * 100) : 0,
     headroomMultiple: tokenizedUsd > 0 ? Math.round(tradfiUsd / tokenizedUsd) : 0,
     sourceCitation: b.sourceCitation,
-    ...(positive(volume24hUsd) && tokenizedUsd > 0
+    ...(volume24hUsd != null && Number.isFinite(volume24hUsd) && volume24hUsd >= 0 && tokenizedUsd > 0
       ? { volume24hUsd: Math.round(volume24hUsd), dailyTurnoverPct: round2((volume24hUsd / tokenizedUsd) * 100) }
       : {}),
   };
@@ -364,7 +338,7 @@ export function offHoursStats(
   const total = openSum + closedSum;
   return {
     offHoursMoveSharePct: total > 0 ? round1((closedSum / total) * 100) : 0,
-    offHoursTimeSharePct: openN + closedN > 0 ? round1((closedN / (openN + closedN)) * 100) : 0,
+    offHoursTimeSharePct: clean.length > 1 ? offHoursElapsedShare(clean[0][0], clean.at(-1)![0]) : 0,
     offHoursAvgAbsMovePct: closedN > 0 ? round2(closedSum / closedN) : 0,
     nyseOpenAvgAbsMovePct: openN > 0 ? round2(openSum / openN) : 0,
     biggestOffHoursMovePct: round2(biggest),
@@ -465,33 +439,35 @@ function goldSeriesFromCloses(
   return { history, priceUsd: lastPrice ?? null, volume24hUsd: lastVolume ? Math.round(lastVolume) : null };
 }
 
-/**
- * Hourly onchain volume of a tokenized stock's top Solana pool ([tsSec, volumeUsd] candles), set beside its
- * price points: each point gets the candle of the UTC hour containing it, and the 7-day volume is split by
- * whether the NYSE was open at each candle's midpoint (the same midpoint rule as the price returns).
- * Unchanged without candles.
- */
-export function withHourlyVolume(asset: OffHoursAsset, candles: Array<[number, number]> | null | undefined): OffHoursAsset {
-  const clean = (candles ?? []).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v) && v >= 0);
-  if (clean.length === 0) return asset;
-  const byHour = new Map<number, number>();
-  let total = 0;
-  let closed = 0;
-  for (const [tsSec, v] of clean) {
-    const hour = Math.floor((tsSec * 1000) / HOUR_MS);
-    if (byHour.has(hour)) continue; // one candle per hour
-    byHour.set(hour, v);
-    total += v;
-    if (!isNyseOpen(hour * HOUR_MS + HOUR_MS / 2)) closed += v;
+/** Attach each completed pool candle once, independently of the aggregate price samples. */
+export function withHourlyVolume(
+  asset: OffHoursAsset,
+  candles: Array<[number, number]> | null | undefined,
+  nowMs = Date.now(),
+): OffHoursAsset {
+  const cutoff = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
+  const start = cutoff - 168 * HOUR_MS;
+  const prices = new Map(asset.hourlyPoints.map((p) => [p.ts, p.price]));
+  const byHour = new Map<number, NonNullable<OffHoursAsset['hourlyVolume']>[number]>();
+  for (const [tsSec, volumeUsd] of candles ?? []) {
+    const ts = tsSec * 1000;
+    if (!Number.isFinite(ts) || ts % HOUR_MS || ts < start || ts >= cutoff || byHour.has(ts)) continue;
+    if (!Number.isFinite(volumeUsd) || volumeUsd < 0) continue;
+    byHour.set(ts, { ts, volumeUsd: Math.round(volumeUsd), nyseOpen: isNyseOpen(ts + HOUR_MS / 2), price: prices.get(ts) });
   }
+  if (!byHour.size) return asset;
+  const hourlyVolume = [...byHour.values()].sort((a, b) => a.ts - b.ts);
+  const total = hourlyVolume.reduce((sum, candle) => sum + candle.volumeUsd, 0);
+  const closed = hourlyVolume.reduce((sum, candle) => sum + (candle.nyseOpen ? 0 : candle.volumeUsd), 0);
   return {
     ...asset,
-    hourlyPoints: asset.hourlyPoints.map((p) => {
-      const v = byHour.get(Math.floor(p.ts / HOUR_MS));
-      return v === undefined ? p : { ...p, volumeUsd: Math.round(v) };
-    }),
-    totalVolume7dUsd: Math.round(total),
-    ...(total > 0 ? { offHoursVolumeSharePct: round1((closed / total) * 100) } : {}),
+    hourlyVolume,
+    offHoursTimeSharePct: offHoursElapsedShare(
+      Math.min(asset.hourlyPoints[0]?.ts ?? Infinity, hourlyVolume[0].ts),
+      Math.max(asset.hourlyPoints.at(-1)?.ts ?? -Infinity, hourlyVolume.at(-1)!.ts),
+    ),
+    totalVolume7dUsd: total,
+    offHoursVolumeSharePct: total > 0 ? round1((closed / total) * 100) : undefined,
   };
 }
 
@@ -571,7 +547,7 @@ const RWA_BASE_METHOD =
   'Scale: CoinGecko category market caps against cited TradFi benchmarks (gold valued at the live tokenized gold price). ' +
   'While Wall Street sleeps: CoinGecko hourly prices for the most liquid xStocks over 7 days (an aggregate price across venues), ' +
   'each hourly return tagged by whether the NYSE regular session (09:30–16:00 ET, weekdays, holidays and early closes excluded) was open at the hour’s midpoint; ' +
-  'the off-hours share of |returns| is shown beside the share of hours the NYSE was closed, its no-signal baseline. ' +
+  'Off-hours elapsed time is the share of the displayed UTC window when the NYSE was closed. ' +
   'Turnover: CoinGecko category 24 h volume ÷ category market cap. ' +
   'Adoption: holders from CoinGecko onchain token info; 24 h traders and swaps summed across each mint’s top Solana pools (pool-level, not distinct wallets). ' +
   'Solana RWA protocols: DeFiLlama TVL on Solana for protocols in its RWA category. ' +
@@ -877,17 +853,18 @@ async function goldSeries(cfg: CoinGeckoConfig): Promise<GoldSeries> {
 /** Hourly [tsSec, volumeUsd] candles of one pool, last 168 hours, cached 1 h; null when unavailable. */
 async function poolHourlyVolume(cfg: CoinGeckoConfig, pool: string): Promise<Array<[number, number]> | null> {
   return rwaCache().getOrFetch(
-    `pool-hourly:v1:${pool}`,
+    `pool-hourly:v2:${pool}`,
     POOL_VOLUME_TTL_MS,
     async () => {
+      const cutoff = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
       const body = await cgGetOptional<{ data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } } }>(
         cfg,
         `/onchain/networks/solana/pools/${pool}/ohlcv/hour`,
-        { aggregate: 1, limit: 168, currency: 'usd' },
+        { aggregate: 1, limit: 169, currency: 'usd' },
         POOL_VOLUME_TTL_MS,
       );
       const list = body?.data?.attributes?.ohlcv_list;
-      return list ? list.map((row): [number, number] => [row[0], row[5]]) : null;
+      return list ? list.filter((row) => row[0] * 1000 < cutoff).map((row): [number, number] => [row[0], row[5]]) : null;
     },
     { allowStaleOnError: true },
   );
@@ -985,16 +962,19 @@ async function hourlyPrices(cfg: CoinGeckoConfig, coinId: string): Promise<Array
 async function onchainStats(
   cfg: CoinGeckoConfig,
   mint: string,
-): Promise<{ stats: ReturnType<typeof solanaAssetStats>; topPool: string | null }> {
+): Promise<{ stats: ReturnType<typeof solanaAssetStats>; topPool: string | null; topPoolName?: string }> {
   return rwaCache().getOrFetch(
-    `onchain:v2:${mint}`,
+    `onchain:v3:${mint}`,
     ONCHAIN_TTL_MS,
     async () => {
       const [info, pools] = await Promise.all([
         cgGetOptional<RawTokenInfo>(cfg, `/onchain/networks/solana/tokens/${mint}/info`, {}, ONCHAIN_TTL_MS),
         cgGetOptional<{ data?: RawUsagePool[] }>(cfg, `/onchain/networks/solana/tokens/${mint}/pools`, { page: 1 }, ONCHAIN_TTL_MS),
       ]);
-      return { stats: solanaAssetStats(info, pools?.data ?? []), topPool: topPoolAddress(pools?.data ?? []) };
+      const rows = pools?.data ?? [];
+      const topPool = topPoolAddress(rows);
+      const topPoolName = rows.find((pool) => pool.attributes?.address === topPool)?.attributes?.name;
+      return { stats: solanaAssetStats(info, rows), topPool, topPoolName };
     },
     { allowStaleOnError: true },
   );
@@ -1041,12 +1021,14 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
   const offHoursRaw = await Promise.all(
     stocks.map(async (coin): Promise<OffHoursAsset | null> => {
       const mint = platforms.addresses[coin.id!];
-      const [prices, candles] = await Promise.all([
+      const [prices, poolVolume] = await Promise.all([
         safe(`chart ${coin.id}`, () => hourlyPrices(cfg, coin.id!), []),
         mint
           ? safe(`pool volume ${coin.id}`, async () => {
-              const { topPool } = await onchainStats(cfg, mint);
-              return topPool ? poolHourlyVolume(cfg, topPool) : null;
+              const { topPool, topPoolName } = await onchainStats(cfg, mint);
+              if (!topPool) return null;
+              const candles = await poolHourlyVolume(cfg, topPool);
+              return { candles, address: topPool, name: topPoolName };
             }, null)
           : Promise.resolve(null),
       ]);
@@ -1059,8 +1041,9 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
           priceUsd: coin.current_price!,
           marketCapUsd: Math.round(coin.market_cap!),
           ...offHoursStats(prices),
+          ...(poolVolume?.candles?.length ? { volumePool: { address: poolVolume.address, name: poolVolume.name } } : {}),
         },
-        candles,
+        poolVolume?.candles ?? null,
       );
     }),
   );

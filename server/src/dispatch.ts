@@ -135,7 +135,7 @@ function dispatchEconomics(lab: ExtinctionLabData & { fetchedAt?: string }) {
   const days = lab.dailyVenueSeries?.slice(-30) ?? [];
   const end = days.at(-1)?.date;
   const complete = end && days.length === 30
-    && lab.dexes.every((d) => d.usage24h)
+    && lab.dexes.every((d) => d.usage24h && days.every((day) => day.volumeByDex[d.dexId] != null && day.feesByDex[d.dexId] != null))
     && Date.parse(end) - Date.parse(days[0].date) === 29 * 86_400_000;
   const measured = complete ? {
     ...lab,
@@ -143,8 +143,8 @@ function dispatchEconomics(lab: ExtinctionLabData & { fetchedAt?: string }) {
       ...d,
       usage24h: d.usage24h && {
         ...d.usage24h,
-        protocolVolume30dUsd: days.reduce((sum, day) => sum + day.volumeByDex[d.dexId], 0),
-        protocolFees30dUsd: days.reduce((sum, day) => sum + day.feesByDex[d.dexId], 0),
+        protocolVolume30dUsd: days.reduce((sum, day) => sum + (day.volumeByDex[d.dexId] ?? 0), 0),
+        protocolFees30dUsd: days.reduce((sum, day) => sum + (day.feesByDex[d.dexId] ?? 0), 0),
       },
     })),
   } : lab;

@@ -683,8 +683,8 @@ export interface DexTopPool {
 export interface DexDailyVenuePoint {
   /** 'YYYY-MM-DD' UTC; DeFiLlama keys each day by the day itself. */
   date: string;
-  volumeByDex: Record<DexId, number>;
-  feesByDex: Record<DexId, number>;
+  volumeByDex: Record<DexId, number | null>;
+  feesByDex: Record<DexId, number | null>;
 }
 
 /** One weekly snapshot of every DEX's survival rates, keyed by the week's Monday (UTC). */
@@ -886,8 +886,17 @@ export interface OffHoursPoint {
   ts: number;
   price: number;
   nyseOpen: boolean;
-  /** USD traded in the top Solana pool during the UTC hour containing `ts` (absent when not measured). */
-  volumeUsd?: number;
+
+}
+
+/** A completed UTC-hour candle from the selected pool, stamped at the start of the hour. */
+export interface OffHoursVolumeCandle {
+  ts: number;
+  volumeUsd: number;
+  /** NYSE session at the midpoint of the hour. */
+  nyseOpen: boolean;
+  /** CoinGecko aggregate price sampled at the candle timestamp, when available. */
+  price?: number;
 }
 
 /** While Wall Street sleeps: how much of a tokenized stock's 7-day movement came with the NYSE closed. */
@@ -900,7 +909,7 @@ export interface OffHoursAsset {
   marketCapUsd: number;
   /** Share of the summed |hourly return| that fell while the NYSE was closed. */
   offHoursMoveSharePct: number;
-  /** Share of the hourly intervals that fell while the NYSE was closed (the no-signal baseline). */
+  /** Share of elapsed time across the displayed UTC window when the NYSE was closed. */
   offHoursTimeSharePct: number;
   offHoursAvgAbsMovePct: number;
   nyseOpenAvgAbsMovePct: number;
@@ -909,8 +918,11 @@ export interface OffHoursAsset {
   /** ISO 8601 end of that hour. */
   biggestOffHoursMoveAt: string;
   hourlyPoints: OffHoursPoint[];
-  /** USD traded in the token's top Solana pool over the last 168 hourly candles. */
+  hourlyVolume?: OffHoursVolumeCandle[];
+  /** USD traded in the token's top Solana pool over the covered hours of the past week. */
   totalVolume7dUsd?: number;
+  /** Identity of the selected Solana pool used for hourly volume. Older snapshots may omit it. */
+  volumePool?: { address: string; name?: string };
   /** Share of totalVolume7dUsd traded while the NYSE was closed (compare with offHoursTimeSharePct). */
   offHoursVolumeSharePct?: number;
 }

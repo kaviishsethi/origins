@@ -519,7 +519,7 @@ export function withUsage(lab: ExtinctionLabData, usage: Partial<Record<DexId, D
 }
 
 export const DAILY_SERIES_METHOD =
-  ' Daily venue history: DeFiLlama per-protocol daily volume and fees on Solana, bucketed into the same five venues, complete UTC days only.';
+  ' Daily venue history: DeFiLlama per-protocol daily volume and fees on Solana, bucketed into the same five venues, complete UTC days only. Unreported venue observations are null.';
 
 /** Attach the per-venue daily series (unchanged without one). */
 export function withDailyVenueSeries(lab: ExtinctionLabData, series: DexDailyVenuePoint[] | null): ExtinctionLabData {

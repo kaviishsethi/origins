@@ -169,8 +169,8 @@ function ShareMini({ chart }: { chart: DexChart }) {
 
 /** A week of hourly onchain volume for the lead xStock, amber while the NYSE was open, blue while it was shut. */
 function SessionMini({ a }: { a: OffHoursAsset }) {
-  const pts = a.hourlyPoints;
-  if (!pts.some((p) => (p.volumeUsd ?? 0) > 0)) return null;
+  const pts = a.hourlyVolume ?? [];
+  if (!pts.some((p) => p.volumeUsd > 0)) return null;
   return (
     <figure className="lab-brief-chart">
       <figcaption>
@@ -179,8 +179,8 @@ function SessionMini({ a }: { a: OffHoursAsset }) {
       <TimeChart
         ts={pts.map((p) => p.ts)}
         series={[
-          { id: 'open', name: 'NYSE open', color: '#d28e05', values: pts.map((p) => p.nyseOpen ? p.volumeUsd ?? null : null) },
-          { id: 'closed', name: 'NYSE closed', color: '#338ced', values: pts.map((p) => !p.nyseOpen ? p.volumeUsd ?? null : null) },
+          { id: 'open', name: 'NYSE open', color: '#d28e05', values: pts.map((p) => p.nyseOpen ? p.volumeUsd : null) },
+          { id: 'closed', name: 'NYSE closed', color: '#338ced', values: pts.map((p) => !p.nyseOpen ? p.volumeUsd : null) },
         ]}
         kind="bars" height={150} yFmt={fmtUsdAxis} vFmt={(v) => fmtUsdShort(v)}
         title={(i) => `${new Date(pts[i].ts).toISOString().slice(0, 16).replace('T', ' ')} UTC`}

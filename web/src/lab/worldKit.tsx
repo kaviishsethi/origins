@@ -100,7 +100,7 @@ export function setLabParams(params: Record<string, string | null>): void {
 
 /** The board's one-line finding, computed from live numbers. */
 export function SheetLead({ children }: { children: ReactNode }) {
-  return <h2 className="obs-lead">{children}</h2>;
+  return <h2 className="obs-lead" tabIndex={-1}>{children}</h2>;
 }
 
 export interface KpiItem {
@@ -148,24 +148,29 @@ function chartLegend(chart: SVGSVGElement): PngLegendEntry[] {
   });
 }
 
-async function exportBoardPng(svg: SVGSVGElement, meta: PngMeta, source: string): Promise<void> {
-  const chartW = Number(svg.getAttribute('width')) || svg.clientWidth;
-  const chartH = Number(svg.getAttribute('height')) || svg.clientHeight;
+async function exportBoardPng(chart: SVGSVGElement | HTMLTableElement, meta: PngMeta, source: string): Promise<void> {
+  const svg = chart instanceof SVGSVGElement ? chart : null;
+  const table = chart instanceof HTMLTableElement ? chart : null;
+  const chartW = svg ? Number(svg.getAttribute('width')) || svg.clientWidth : 820;
+  const tableRows = table ? Array.from(table.rows).filter((row) => row.cells.length === table.rows[0]?.cells.length) : [];
+  const chartH = svg ? Number(svg.getAttribute('height')) || svg.clientHeight : tableRows.length * 46;
   if (!chartW || !chartH) throw new Error('Chart unavailable');
-  const clone = svg.cloneNode(true) as SVGSVGElement;
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  clone.setAttribute('width', String(chartW));
-  clone.setAttribute('height', String(chartH));
-  const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`;
-  await img.decode();
+  const img = svg ? new Image() : null;
+  if (svg && img) {
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', String(chartW));
+    clone.setAttribute('height', String(chartH));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`;
+    await img.decode();
+  }
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is unavailable');
   const pad = 24;
   const chartY = 98;
-  const legend = meta.legend ?? chartLegend(svg);
+  const legend = svg ? meta.legend ?? chartLegend(svg) : [];
   const small = `500 13px ${FONT}`;
   const titleFont = `750 26px ${FONT}`;
   const attribution = `Data provided by ${source}`;
@@ -190,7 +195,35 @@ async function exportBoardPng(svg: SVGSVGElement, meta: PngMeta, source: string)
   ctx.font = small;
   ctx.fillStyle = INK.axis;
   ctx.fillText(meta.scope, pad, 60);
-  ctx.drawImage(img, Math.floor((width - chartW) / 2), chartY, chartW, chartH);
+  const chartX = Math.floor((width - chartW) / 2);
+  if (img) ctx.drawImage(img, chartX, chartY, chartW, chartH);
+  if (table) {
+    const columns = table.rows[0]?.cells.length ?? 1;
+    const columnWidth = chartW / columns;
+    for (const [rowIndex, row] of tableRows.entries()) {
+      const y = chartY + rowIndex * 46;
+      ctx.fillStyle = INK.grid;
+      ctx.fillRect(chartX, y + 44, chartW, 1);
+      for (const [column, cell] of Array.from(row.cells).entries()) {
+        const copy = cell.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('[aria-hidden]').forEach((element) => element.remove());
+        const secondary = copy.querySelector('small, [data-export-subtitle]');
+        const subtitle = secondary?.textContent;
+        secondary?.remove();
+        ctx.textAlign = column === 0 ? 'left' : 'right';
+        const x = chartX + (column === 0 ? 6 : (column + 1) * columnWidth - 10);
+        ctx.font = `600 14px ${FONT}`;
+        ctx.fillStyle = rowIndex ? INK.text : INK.axis;
+        ctx.fillText(cell.dataset.exportLabel ?? copy.textContent?.trim() ?? '', x, y + 19, columnWidth - 16);
+        if (subtitle) {
+          ctx.font = small;
+          ctx.fillStyle = INK.axis;
+          ctx.fillText(subtitle, x, y + 36, columnWidth - 16);
+        }
+      }
+    }
+    ctx.textAlign = 'left';
+  }
 
   let x = pad;
   const legendY = chartY + chartH + 30;
@@ -221,24 +254,10 @@ async function exportBoardPng(svg: SVGSVGElement, meta: PngMeta, source: string)
 
 // --- The vertical story ----------------------------------------------------------------------------
 
-export interface BandTab {
+interface ChapterDot {
   id: string;
-  /** Short quick-jump label. */
+  /** Accessible name for the jump control. */
   label: string;
-}
-
-const WIDE = '(min-width: 1024px)';
-/** True at ≥ 1024 px (the top bar shows its full mode switch). */
-export function useWide(): boolean {
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(WIDE);
-    const on = () => setWide(mq.matches);
-    on();
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return wide;
 }
 
 /**
@@ -282,6 +301,7 @@ export function useScrolly(count: number, initial: number, reducedMotion: boolea
       if (!el) return;
       hold.current = performance.now() + 1400;
       setActive(i);
+      if (!instant) (el.querySelector<HTMLElement>('.band-board h2') ?? el).focus({ preventScroll: true });
       el.scrollIntoView({ block: 'start', behavior: instant || reducedMotion ? 'auto' : 'smooth' });
     },
     [reducedMotion],
@@ -293,19 +313,23 @@ export function useScrolly(count: number, initial: number, reducedMotion: boolea
 }
 
 /** The story: a visually hidden title for the page outline, the bands, and the floating quick-jump rail. */
-export function Story({ title, tabs, active, onJump, children }: { title: string; tabs: BandTab[]; active: number; onJump: (i: number) => void; children: ReactNode }) {
+export function Story({ title, chapters, active, onJump, children }: { title: string; chapters: readonly ChapterDot[]; active: number; onJump: (i: number) => void; children: ReactNode }) {
   return (
     <div className="story">
       <h1 className="story-title">{title}</h1>
-      {children}
-      <nav className="story-rail" aria-label="Chapters">
-        {tabs.map((t, i) => (
-          <button key={t.id} type="button" className={i === active ? 'is-on' : undefined} aria-current={i === active ? 'step' : undefined} onClick={() => onJump(i)}>
-            <span className="story-rail-dot" aria-hidden />
-            <span className="story-rail-label">{t.label}</span>
-          </button>
+      <nav className="story-dots" aria-label="Chapters">
+        {chapters.map(({ id, label }, i) => (
+          <button
+            key={id}
+            type="button"
+            aria-label={label}
+            aria-current={i === active ? 'step' : undefined}
+            title={label}
+            onClick={() => onJump(i)}
+          />
         ))}
       </nav>
+      {children}
     </div>
   );
 }
@@ -313,6 +337,8 @@ export function Story({ title, tabs, active, onJump, children }: { title: string
 export interface BandExport {
   /** PNG of the band's first `svg[data-chart]`, with this title, scope and legend. */
   png?: PngMeta;
+  pngLabel?: string;
+  tablePng?: PngMeta;
   csvHref?: string;
   csvDownload?: () => void;
   csvLabel?: string;
@@ -333,6 +359,7 @@ export function Band({
   scene,
   source,
   exports,
+  viewParams,
   deepLabel,
   deep,
   embed,
@@ -347,6 +374,7 @@ export function Band({
   scene: ReactNode;
   source: string;
   exports?: BandExport;
+  viewParams: Record<string, string | undefined>;
   deepLabel: string;
   deep: ReactNode;
   embed: string;
@@ -355,19 +383,26 @@ export function Band({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement | null>(null);
-  const [png, setPng] = useState<'idle' | 'busy' | 'error'>('idle');
+  const [png, setPng] = useState<{ target: 'chart' | 'table'; status: 'busy' | 'error' } | null>(null);
   const { copied, failed, copy } = useCopy();
-  const savePng = async () => {
-    const chart = ref.current?.querySelector<SVGSVGElement>('.band-board svg[data-chart]');
-    if (!chart || !exports?.png) return;
-    setPng('busy');
+  const savePng = async (target: 'chart' | 'table' = 'chart') => {
+    const candidates = ref.current?.querySelectorAll<SVGSVGElement | HTMLTableElement>('.band-board svg[data-chart], .band-board table[data-export-table]');
+    const visible = Array.from(candidates ?? []).filter((node) => node.getClientRects().length);
+    const chart = target === 'table'
+      ? visible.find((node) => node instanceof HTMLTableElement)
+      : visible.find((node) => node instanceof SVGSVGElement) ?? visible[0];
+    const meta = chart instanceof HTMLTableElement ? exports?.tablePng ?? exports?.png : exports?.png;
+    if (!chart || !meta) return;
+    setPng({ target, status: 'busy' });
     try {
-      await exportBoardPng(chart, exports.png, source === 'DeFiLlama · CoinGecko' ? 'CoinGecko · DeFiLlama' : source);
-      setPng('idle');
+      await exportBoardPng(chart, meta, source === 'DeFiLlama · CoinGecko' ? 'CoinGecko · DeFiLlama' : source);
+      setPng(null);
     } catch {
-      setPng('error');
+      setPng({ target, status: 'error' });
     }
   };
+  const pngStatusLabel = (target: 'chart' | 'table') =>
+    png?.target === target ? (png.status === 'busy' ? 'Saving…' : 'Retry PNG') : null;
   return (
     <section
       ref={(el) => {
@@ -378,6 +413,7 @@ export function Band({
       data-chapter={index}
       className={`band band-tone-${tone}`}
       aria-label={name}
+      tabIndex={-1}
     >
       <div className="band-scene" aria-hidden>
         {scene}
@@ -386,33 +422,41 @@ export function Band({
         <div className="band-board">{children}</div>
         <div className="band-foot">
           <span className="band-src">Data: {source}</span>
-          {exports && (
-            <div className="band-exports">
-              {exports.png && (
-                <button type="button" className="obs-tool" disabled={png === 'busy'} onClick={() => void savePng()}>
-                  {png === 'busy' ? 'Saving…' : png === 'error' ? 'Retry PNG' : 'PNG'}
-                </button>
-              )}
-              {exports.csvHref ? (
-                <a className="obs-tool" href={exports.csvHref} download>
-                  {exports.csvLabel ?? 'CSV'}
-                </a>
-              ) : exports.csvDownload ? (
-                <button type="button" className="obs-tool" onClick={exports.csvDownload}>
-                  {exports.csvLabel ?? 'CSV'}
-                </button>
-              ) : null}
-            </div>
-          )}
+          <div className="band-exports">
+            {exports?.png && (
+              <button type="button" className="obs-tool" disabled={png?.status === 'busy'} onClick={() => void savePng()}>
+                {pngStatusLabel('chart') ?? (exports.tablePng ? (
+                  <>
+                    <span className="obs-png-current-view">PNG</span>
+                    <span className="obs-png-chart-label">{exports.pngLabel ?? 'Chart PNG'}</span>
+                  </>
+                ) : exports.pngLabel ?? 'PNG')}
+              </button>
+            )}
+            {exports?.tablePng && (
+              <button type="button" className="obs-tool obs-comparison-table-png" disabled={png?.status === 'busy'} onClick={() => void savePng('table')}>
+                {pngStatusLabel('table') ?? 'Table PNG'}
+              </button>
+            )}
+            {exports?.csvHref ? (
+              <a className="obs-tool" href={exports.csvHref} download>
+                {exports.csvLabel ?? 'CSV'}
+              </a>
+            ) : exports?.csvDownload ? (
+              <button type="button" className="obs-tool" onClick={exports.csvDownload}>
+                {exports.csvLabel ?? 'CSV'}
+              </button>
+            ) : null}
+            <button type="button" className="obs-tool" onClick={() => copy('link', chapterLink(index, viewParams))}>
+              {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy view link'}
+            </button>
+          </div>
         </div>
         <details className="band-deep">
           <summary>Deep dive · {deepLabel}</summary>
           <div className="band-deep-body">
             {deep}
             <div className="obs-actions" role="group" aria-label="Share this chapter">
-              <button type="button" className="obs-tool" onClick={() => copy('link', chapterLink(index))}>
-                {copied === 'link' ? 'Link copied' : failed === 'link' ? 'Copy blocked' : 'Copy link'}
-              </button>
               <button type="button" className="obs-tool" onClick={() => copy('embed', embed)}>
                 {copied === 'embed' ? 'Embed copied' : failed === 'embed' ? 'Copy blocked' : 'Copy embed'}
               </button>
@@ -425,9 +469,12 @@ export function Band({
   );
 }
 
-function chapterLink(index: number): string {
-  const u = new URL(window.location.href);
+function chapterLink(index: number, params: Record<string, string | undefined>): string {
+  const u = new URL('/lab', window.location.origin);
   u.searchParams.set('board', String(index + 1));
+  for (const [name, value] of Object.entries(params)) {
+    if (value) u.searchParams.set(name, value);
+  }
   return u.toString();
 }
 
@@ -510,9 +557,10 @@ export function useDeepLinkJump(target: number, ready: boolean, jump: (i: number
   const done = useRef(false);
   useEffect(() => {
     if (done.current || !ready) return;
-    done.current = true;
-    if (target <= 0) return;
-    const raf = requestAnimationFrame(() => jump(target, true));
+    const raf = requestAnimationFrame(() => {
+      done.current = true;
+      if (target > 0) jump(target, true);
+    });
     return () => cancelAnimationFrame(raf);
   }, [ready, target, jump]);
 }
@@ -595,29 +643,36 @@ export const GroupedTowerRow = memo(function GroupedTowerRow({ towers, baseY, sc
     });
     return { steady, layers };
   }, [towers, baseY, ww, wh]);
-  const win = (w: { x: number; y: number }, j: number) => <rect key={j} className="lab-fc-window" x={f1(w.x)} y={f1(w.y)} width={ww} height={wh} rx={1.5 * sc} fill="#ffd98a" />;
+  const roundedRect = (x: number, y: number, width: number, height: number, maxRadius: number) => {
+    const radius = Math.min(maxRadius, width / 2, height / 2);
+    const arc = `a${radius},${radius} 0 0 1`;
+    const across = width - radius * 2;
+    const down = height - radius * 2;
+    return `M${f1(x + radius)},${f1(y)}h${across}${arc} ${radius},${radius}v${down}${arc} ${-radius},${radius}h${-across}${arc} ${-radius},${-radius}v${-down}${arc} ${radius},${-radius}Z`;
+  };
+  const windowPath = (points: Array<{ x: number; y: number }>) =>
+    points.map(({ x, y }) => roundedRect(x, y, ww, wh, 1.5 * sc)).join('');
+  const caps = towers.map((tower) => {
+    const x = tower.x + tower.w / 2;
+    const top = baseY - tower.h;
+    if (tower.cap === 'spire') return `M${x - 3 * sc},${top}L${x},${top - 46 * sc}L${x + 3 * sc},${top}Z`;
+    if (tower.cap !== 'dome') return '';
+    const radius = tower.w * 0.42;
+    return `M${x - radius},${top}a${radius},${radius} 0 1 1 ${radius * 2},0a${radius},${radius} 0 1 1 ${-radius * 2},0Z`;
+  }).join('');
+  const bodies = (widthRatio: number) => towers.map((t) =>
+    roundedRect(t.x, baseY - t.h, t.w * widthRatio, t.h + 400 * sc, 7 * sc),
+  ).join('');
   return (
     <g>
-      {towers.map((t, i) => {
-        const top = baseY - t.h;
-        return (
-          <g key={i}>
-            {t.cap === 'spire' && <path d={`M${f1(t.x + t.w / 2 - 3 * sc)},${f1(top)} L${f1(t.x + t.w / 2)},${f1(top - 46 * sc)} L${f1(t.x + t.w / 2 + 3 * sc)},${f1(top)}Z`} fill={cap} />}
-            {t.cap === 'dome' && <circle cx={t.x + t.w / 2} cy={top} r={t.w * 0.42} fill={cap} />}
-            <rect x={t.x} y={top} width={t.w} height={t.h + 400 * sc} rx={7 * sc} fill={fill} />
-            <rect x={t.x} y={top} width={t.w * 0.28} height={t.h + 400 * sc} rx={7 * sc} fill="#fff" opacity=".06" />
-          </g>
-        );
-      })}
-      <g className="lab-fc-windows">
-        {steady.map(win)}
-        {layers.map((ws, l) =>
-          ws.length ? (
-            <g key={l} className="lab-bd-window" style={delay((l + 0.5) * (9 / FLICKER_LAYERS))}>
-              {ws.map(win)}
-            </g>
-          ) : null,
-        )}
+      <path d={caps} fill={cap} />
+      <path d={bodies(1)} fill={fill} />
+      <path d={bodies(0.28)} fill="#fff" opacity=".06" />
+      <g className="lab-fc-windows" fill="#ffd98a">
+        <path d={windowPath(steady)} />
+        {layers.map((ws, l) => ws.length ? (
+          <path key={l} className="lab-bd-window" style={delay((l + 0.5) * (9 / FLICKER_LAYERS))} d={windowPath(ws)} />
+        ) : null)}
       </g>
     </g>
   );

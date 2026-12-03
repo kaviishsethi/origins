@@ -17,18 +17,18 @@ import {
   MapChapter,
   SampleView,
   VenueChapter,
-  dexDetailsPngMeta,
   marketCsvRows,
   marketPngMeta,
   survivalCsvRows,
   type MarketState,
+  type HistoricalCheck,
   type Metric,
   type PoolSort,
 } from './DexBoards.tsx';
 import { checkpoint, isDexId, pct0, rankBy30d } from './labData.ts';
 import { embedSnippet } from './share.ts';
 import type { Resource } from './useExtinctionLab.ts';
-import { Band, Crest, Horizon, SCENE_W, StarField, Story, hillPath, initialChapter, labParam, ridgePath, setLabParams, useDeepLinkJump, useScrolly, useWorldKeys, type BandTab } from './worldKit.tsx';
+import { Band, Crest, Horizon, SCENE_W, StarField, Story, hillPath, initialChapter, labParam, ridgePath, setLabParams, useDeepLinkJump, useScrolly, useWorldKeys } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -37,10 +37,9 @@ const CHAPTERS: ReadonlyArray<{ id: ChapterId; label: string; name: string }> = 
   { id: 'fees', label: 'All 5 DEXs', name: 'Who Captures Solana DEX Fees?' },
   { id: 'venue', label: 'Venue', name: 'Venue Deep Dive' },
   { id: 'map', label: 'Fee Rates', name: 'Fee Rate Map & Compare' },
-  { id: 'survival', label: 'Survival', name: 'Launch Survival' },
+  { id: 'survival', label: 'Pool Activity', name: 'Trading activity in indexed pools' },
 ];
 const IDS = CHAPTERS.map((c) => c.id);
-const TABS: BandTab[] = CHAPTERS.map((c) => ({ id: c.id, label: c.label }));
 const METHOD = 'DeFiLlama reports protocol-wide daily volume and fees on complete UTC days. Fee share divides each venue’s fees by the five venues’ daily total. CoinGecko ranks each venue’s top pools by rolling 24-hour volume.';
 const SOURCE = 'DeFiLlama · CoinGecko';
 
@@ -55,10 +54,10 @@ function linkedChapter(): number {
   if (chart === 'map' || chart === 'compare') return 2;
   if (chart === 'venue') return 1;
   if (chart === 'all') return 0;
-  return isDexId(labParam('dex')) ? 1 : -1;
+  return labParam('venue') || isDexId(labParam('dex')) ? 1 : -1;
 }
 
-const isMetric = (m: string | null): m is Metric => m === 'volume' || m === 'fees' || m === 'rate' || m === 'share';
+const isMetric = (m: string | null): m is Metric => m === 'volume' || m === 'fees' || m === 'rate' || m === 'share' || m === 'volume-share';
 const parseDays = (d: string | null): MarketState['days'] => (d === '365' ? 365 : d === '90' ? 90 : 30);
 const BASE: MarketState = { chart: 'all', metric: 'fees', days: 30, win: '30d', sort: { key: 'vol', dir: -1 } };
 
@@ -83,45 +82,44 @@ export function HatcheryWorld({
 
   // The venue is held by id, so a deep link (?dex=pump-fun) resolves once the ranking arrives.
   const [dexId, setDexId] = useState<DexId | null>(() => {
-    const q = labParam('dex');
+    const q = labParam('venue') ?? labParam('dex');
     return isDexId(q) ? q : null;
   });
   const [hotId, setHotId] = useState<DexId | null>(null);
   const [fees, setFees] = useState<MarketState>(() => {
-    const m = labParam('metric');
-    return { ...BASE, metric: isMetric(m) ? m : 'fees', days: parseDays(labParam('days')) };
+    const m = labParam('measure') ?? labParam('metric');
+    const focus = labParam('venue');
+    return { ...BASE, focus: deep === 0 && isDexId(focus) ? focus : undefined, metric: deep <= 0 && isMetric(m) ? m : 'fees', days: deep <= 0 ? parseDays(labParam('window') ?? labParam('days')) : 30 };
   });
-  const [venue, setVenue] = useState<MarketState>({ ...BASE, chart: 'venue', metric: 'volume' });
+  const [venue, setVenue] = useState<MarketState>(() => {
+    const measure = deep === 1 ? labParam('measure') : null;
+    return { ...BASE, chart: 'venue', metric: measure === 'fees' || measure === 'rate' ? measure : 'volume', days: deep === 1 ? parseDays(labParam('window')) : 30 };
+  });
   const [compare, setCompare] = useState<MarketState>(() => {
     const win = labParam('window');
     const sort = labParam('sort');
     return {
       ...BASE,
       chart: 'compare',
+      view: labParam('view') === 'scatter' ? 'scatter' : 'table',
       win: win === '24h' || win === '7d' ? win : '30d',
-      sort: { key: sort === 'fees' || sort === 'rate' || sort === 'name' ? sort : 'vol', dir: labParam('dir') === 'asc' ? 1 : -1 },
+      sort: { key: sort === 'fees' || sort === 'vol' || sort === 'name' ? sort : 'rate', dir: labParam('dir') === 'asc' ? 1 : -1 },
     };
   });
-  const [poolSort, setPoolSort] = useState<PoolSort>({ key: 'volume24hUsd', dir: -1 });
+  const [historicalCheck, setHistoricalCheck] = useState<HistoricalCheck>(() => {
+    const value = labParam('checkpoint');
+    return value === '1' ? 'Day 1' : value === '7' ? 'Day 7' : 'Day 30';
+  });
+  const [poolSort, setPoolSort] = useState<PoolSort>(() => {
+    const key = labParam('sort');
+    return { key: key === 'name' || key === 'liquidityUsd' || key === 'priceUsd' ? key : 'volume24hUsd', dir: deep === 1 && labParam('dir') === 'asc' ? 1 : -1 };
+  });
   const [dayIdx, setDayIdx] = useState<number | null>(null);
 
   const selected = Math.max(0, ranked.findIndex((d) => d.dexId === dexId));
   const d = ranked[selected] ?? null;
 
-  useEffect(() => {
-    if (!d) return;
-    setLabParams({
-      board: active === 0 ? null : String(active + 1),
-      dex: active === 0 ? null : d.dexId,
-      metric: fees.metric === BASE.metric ? null : fees.metric,
-      days: fees.days === BASE.days ? null : String(fees.days),
-      window: active === 2 && compare.win !== '30d' ? compare.win : null,
-      sort: active === 2 && compare.sort.key !== 'vol' ? compare.sort.key : null,
-      dir: active === 2 && compare.sort.dir === 1 ? 'asc' : null,
-      view: null,
-      chart: null,
-    });
-  }, [d, active, fees.metric, fees.days, compare]);
+  useEffect(() => setLabParams({ board: active === 0 ? null : String(active + 1) }), [active]);
   useEffect(() => setDayIdx(null), [fees.metric, fees.days]);
 
   const pickVenue = (i: number) => setDexId(ranked[i]?.dexId ?? null);
@@ -152,10 +150,11 @@ export function HatcheryWorld({
   );
 
   return (
-    <Story title="Token Launchpads & DEXs" tabs={TABS} active={active} onJump={jump}>
+    <Story title="Token Launchpads & DEXs" chapters={CHAPTERS} active={active} onJump={jump}>
       <Band
         index={0}
         id="fees"
+        viewParams={{ biome: 'dex', measure: fees.metric, window: String(fees.days), venue: fees.focus }}
         name={CHAPTERS[0].name}
         tone="volcanic"
         register={register(0)}
@@ -164,7 +163,7 @@ export function HatcheryWorld({
         embed={embed}
         exports={ready ? { png: marketPngMeta(ready.data, ranked, ready.d, fees), csvDownload: () => downloadCsv('origins-dex-all', marketCsvRows(ready.data, ranked, ready.d.dexId, fees)) } : undefined}
         deepLabel="Methodology"
-        deep={method('The headline sums the latest 30 complete UTC days, the same window as the Weekly Data Brief. The CSV ends with a rolling_30d summary row per venue.')}
+        deep={method('The headline sums the latest 30 complete UTC days. Each bar aggregates reported dollars over its period. Effective fee rate divides summed fees by summed volume. Both share measures divide period totals by the same measure summed across all five tracked venues.')}
       >
         {ready ? <FeesChapter lab={ready.data} ranked={ranked} st={fees} set={(p) => setFees((m) => ({ ...m, ...p }))} scrub={[dayIdx, setDayIdx]} /> : waiting}
       </Band>
@@ -172,13 +171,14 @@ export function HatcheryWorld({
       <Band
         index={1}
         id="venue"
+        viewParams={{ biome: 'dex', venue: d?.dexId, measure: venue.metric, window: String(venue.days), sort: poolSort.key, dir: poolSort.dir === 1 ? 'asc' : 'desc' }}
         name={CHAPTERS[1].name}
         tone="lava"
         register={register(1)}
         scene={<LavaScene />}
         source={SOURCE}
         embed={embed}
-        exports={ready ? { png: marketPngMeta(ready.data, ranked, ready.d, venue), csvDownload: () => downloadCsv(`origins-dex-${ready.d.dexId}`, marketCsvRows(ready.data, ranked, ready.d.dexId, venue)) } : undefined}
+        exports={ready ? { png: marketPngMeta(ready.data, ranked, ready.d, venue) } : undefined}
         deepLabel="Methodology"
         deep={method('Fee rate is the venue’s 30-day fees divided by its 30-day volume. The pools CSV follows the table’s current sort.')}
       >
@@ -192,6 +192,7 @@ export function HatcheryWorld({
       <Band
         index={2}
         id="map"
+        viewParams={{ biome: 'dex', venue: d?.dexId, window: compare.win, view: compare.view, sort: compare.sort.key, dir: compare.sort.dir === 1 ? 'asc' : 'desc' }}
         name={CHAPTERS[2].name}
         tone="caldera"
         register={register(2)}
@@ -202,15 +203,17 @@ export function HatcheryWorld({
           ready
             ? {
                 png: marketPngMeta(ready.data, ranked, ready.d, { ...compare, chart: 'map' }),
+                pngLabel: 'Scatter PNG',
+                tablePng: marketPngMeta(ready.data, ranked, ready.d, compare),
                 csvDownload: () => downloadCsv('origins-dex-compare', marketCsvRows(ready.data, ranked, ready.d.dexId, compare)),
               }
             : undefined
         }
         deepLabel="Methodology"
-        deep={method('Dashed rays are constant fee rates: a venue above a ray keeps more of each dollar traded than that rate.')}
+        deep={method('Each dashed guide represents a constant ratio of reported fees to trading volume.')}
       >
         {ready ? (
-          <MapChapter ranked={ranked} active={hotId ?? ready.d.dexId} onPick={pickVenue} onHot={setHotId} st={compare} set={(p) => setCompare((m) => ({ ...m, ...p }))} />
+          <MapChapter capturedAt={ready.data.generatedAt} ranked={ranked} active={hotId ?? ready.d.dexId} onPick={pickVenue} onHot={setHotId} st={compare} set={(p) => setCompare((m) => ({ ...m, ...p }))} />
         ) : (
           waiting
         )}
@@ -219,22 +222,23 @@ export function HatcheryWorld({
       <Band
         index={3}
         id="survival"
+        viewParams={{ biome: 'dex', venue: d?.dexId, checkpoint: historicalCheck.slice(4) }}
         name={CHAPTERS[3].name}
         tone="dusk"
         register={register(3)}
         scene={<DuskScene />}
         source={SOURCE}
         embed={embed}
-        exports={ready ? { png: dexDetailsPngMeta(ready.data, ranked, ready.d, 'survival'), csvDownload: () => downloadCsv('origins-launch-survival', survivalCsvRows(ready.data, ranked)) } : undefined}
+        exports={ready ? { png: { slug: 'indexed-pool-activity', title: `Trading activity in indexed pools · ${historicalCheck}`, scope: `${ready.data.cohortLaunchedFrom} – ${ready.data.cohortLaunchedTo} UTC · Dot = active share · Whisker = Wilson 95% CI`, legend: [] }, csvDownload: () => downloadCsv('origins-indexed-pool-activity', survivalCsvRows(ready.data, ranked)) } : undefined}
         deepLabel="Wilson intervals & methodology"
-        deep={method('Each checkpoint is a share of an indexed launch sample, so it carries a Wilson 95% score interval: with 0 of 60 survivors the interval still runs from 0.0% to 6.0%. The CSV lists all 20 venue × checkpoint rows with their bounds and the rule each one applies.')}
+        deep={method('Each historical checkpoint estimates the active share in the same indexed pool sample. The Wilson interval expresses uncertainty in that share. The CSV includes all three historical checkpoints and the separate snapshot screen.')}
         after={
           <button type="button" className="band-next is-back" onClick={onBack}>
             <span aria-hidden>←</span> Back to RWAs vs. Wall Street
           </button>
         }
       >
-        {ready ? <SampleView d={ready.d} lab={ready.data} ranked={ranked} onPick={pickVenue} /> : waiting}
+        {ready ? <SampleView selected={historicalCheck} onCheck={setHistoricalCheck} d={ready.d} lab={ready.data} ranked={ranked} onPick={pickVenue} /> : waiting}
       </Band>
     </Story>
   );

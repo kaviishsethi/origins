@@ -38,7 +38,7 @@ export interface RawLlamaOverview {
   /** [epoch seconds, USD] per UTC day. */
   totalDataChart?: Array<[number, number]>;
   /** [epoch seconds, { protocol name: USD }] per UTC day. */
-  totalDataChartBreakdown?: Array<[number, Record<string, number>]>;
+  totalDataChartBreakdown?: Array<[number, Record<string, unknown>]>;
 }
 
 export interface RawLlamaTvlPoint {
@@ -133,35 +133,31 @@ export function aggregateProtocolTotals(
   return out;
 }
 
-const DEX_IDS: readonly DexId[] = ['pump-fun', 'pumpswap', 'raydium', 'meteora', 'orca'];
-const zeroByDex = (): Record<DexId, number> => ({ 'pump-fun': 0, pumpswap: 0, raydium: 0, meteora: 0, orca: 0 });
+type DailyValues = DexDailyVenuePoint['volumeByDex'];
+const missingByDex = (): DailyValues => ({ 'pump-fun': null, pumpswap: null, raydium: null, meteora: null, orca: null });
 
-/** One `totalDataChartBreakdown` → 'YYYY-MM-DD' → per-bucket USD, with the same names as aggregateProtocolTotals. */
-function bucketedByDate(rows: unknown): Map<string, Record<DexId, number>> {
-  const out = new Map<string, Record<DexId, number>>();
+/** Bucket reported observations by UTC date and venue. An explicit zero is a report. */
+function bucketedByDate(rows: unknown): Map<string, DailyValues> {
+  const out = new Map<string, DailyValues>();
   if (!Array.isArray(rows)) return out;
   for (const row of rows) {
     if (!Array.isArray(row)) continue;
     const [sec, byName] = row as [unknown, unknown];
     if (typeof sec !== 'number' || !Number.isFinite(sec) || !byName || typeof byName !== 'object') continue;
     const date = isoDay(sec);
-    const day = out.get(date) ?? zeroByDex();
-    for (const [name, value] of Object.entries(byName as Record<string, unknown>)) {
+    const day = out.get(date) ?? missingByDex();
+    for (const [name, value] of Object.entries(byName)) {
       const id = dexBucketOf(name);
-      if (id) day[id] += num(value);
+      const usd = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+      if (!id || !Number.isFinite(usd) || usd < 0) continue;
+      day[id] = (day[id] ?? 0) + usd;
+      out.set(date, day);
     }
-    out.set(date, day);
   }
   return out;
 }
 
-/**
- * Per-venue daily volume and fees from `/overview/dexs/solana` and `/overview/fees/solana` with
- * `excludeTotalDataChartBreakdown=false`, bucketed by dexBucketOf (so a copycat or a frontend never counts).
- * The current UTC day is still filling (DeFiLlama carries some adapters' last value forward), so only days
- * before `nowMs`'s UTC day are kept: the last 30 then sum to DeFiLlama's own `total30d`. Days on which no
- * venue reports volume are dropped; the last `maxDays` remain, oldest first, every venue present (0 = none).
- */
+/** Union of complete UTC days with at least one reported volume or fee observation. */
 export function parseDailyVenueBreakdown(
   rawVolume: RawLlamaOverview | null | undefined,
   rawFees: RawLlamaOverview | null | undefined,
@@ -171,20 +167,16 @@ export function parseDailyVenueBreakdown(
   const today = isoDay(Math.floor(nowMs / 1000));
   const volume = bucketedByDate(rawVolume?.totalDataChartBreakdown);
   const fees = bucketedByDate(rawFees?.totalDataChartBreakdown);
-  const out: DexDailyVenuePoint[] = [];
-  for (const date of [...volume.keys()].sort()) {
-    if (date >= today) continue;
-    const v = volume.get(date)!;
-    if (DEX_IDS.every((id) => v[id] <= 0)) continue;
-    const f = fees.get(date) ?? zeroByDex();
-    const round = (r: Record<DexId, number>): Record<DexId, number> => {
-      const o = zeroByDex();
-      for (const id of DEX_IDS) o[id] = Math.round(r[id]);
-      return o;
-    };
-    out.push({ date, volumeByDex: round(v), feesByDex: round(f) });
-  }
-  return maxDays > 0 ? out.slice(-maxDays) : [];
+  const round = (values = missingByDex()): DailyValues => {
+    for (const id of Object.keys(values) as DexId[]) {
+      const value = values[id];
+      if (value !== null) values[id] = Math.round(value);
+    }
+    return values;
+  };
+  return maxDays > 0 ? [...new Set([...volume.keys(), ...fees.keys()])]
+    .filter((date) => date < today).sort().slice(-maxDays)
+    .map((date) => ({ date, volumeByDex: round(volume.get(date)), feesByDex: round(fees.get(date)) })) : [];
 }
 
 /** CoinGecko's top-pool usage with DeFiLlama's protocol-wide totals attached (unchanged without them). */
@@ -283,7 +275,7 @@ export async function getSolanaDefiHistory(): Promise<SolanaDefiHistory | null> 
 export async function getDailyVenueSeries(): Promise<DexDailyVenuePoint[] | null> {
   try {
     return await cache().getOrFetch(
-      'llama:daily-venue-series:v1',
+      'llama:daily-venue-series:v2',
       HISTORY_TTL_MS,
       async () => {
         const [dexs, fees] = await Promise.all([

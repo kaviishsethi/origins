@@ -74,9 +74,18 @@ test('parseDailyVenueBreakdown: the same five buckets as the totals, complete UT
   assert.deepEqual(first.volumeByDex, { 'pump-fun': 80, pumpswap: 150, raydium: 105, meteora: 94, orca: 140 });
   assert.deepEqual(first.feesByDex, { 'pump-fun': 1, pumpswap: 2, raydium: 0, meteora: 0, orca: 0 });
   assert.equal(second.volumeByDex.orca, 200, 'rounded to whole USD');
-  // A day DeFiLlama has no fee breakdown for keeps every venue at zero rather than dropping the day.
-  assert.deepEqual(third.feesByDex, { 'pump-fun': 0, pumpswap: 0, raydium: 0, meteora: 0, orca: 0 });
+  // A missing fee breakdown keeps the volume observations and leaves the fees absent.
+  assert.deepEqual(third.feesByDex, { 'pump-fun': null, pumpswap: null, raydium: null, meteora: null, orca: null });
   for (const p of series) assert.deepEqual(Object.keys(p.volumeByDex).sort(), ['meteora', 'orca', 'pump-fun', 'pumpswap', 'raydium']);
+});
+
+test('parseDailyVenueBreakdown keeps fee-only days and distinguishes explicit zero from an absent venue', () => {
+  const fees: RawLlamaOverview = { totalDataChartBreakdown: [[day('2026-11-29'), { PumpSwap: 0, 'Raydium AMM': null, 'Orca DEX': '4' }]] };
+  const [point] = parseDailyVenueBreakdown(null, fees, 30, NOW);
+  assert.equal(point.volumeByDex.pumpswap, null);
+  assert.equal(point.feesByDex.pumpswap, 0);
+  assert.equal(point.feesByDex.raydium, null);
+  assert.equal(point.feesByDex.orca, 4);
 });
 
 test('parseDailyVenueBreakdown: maxDays keeps the most recent days; malformed input never throws', () => {
@@ -96,7 +105,7 @@ test('parseDailyVenueBreakdown: the last 30 days sum to the totals aggregateProt
   assert.equal(series.length, 40);
   assert.equal(series.at(-1)!.date, '2026-12-01');
   const last30 = series.slice(-30);
-  const sum = (id: DexId) => last30.reduce((s, p) => s + p.volumeByDex[id], 0);
+  const sum = (id: DexId) => last30.reduce((s, p) => s + (p.volumeByDex[id] ?? 0), 0);
   const total30 = (name: string) => rows.slice(-31, -1).reduce((s, [, r]) => s + (r[name] ?? 0), 0);
   const totals = aggregateProtocolTotals(
     ['pump.fun', 'PumpSwap', 'Raydium AMM', 'LaunchLab', 'Orca DEX'].map((name) => ({ name, total24h: 1, total30d: total30(name) })),
@@ -364,7 +373,7 @@ test('tokenized gold: the scale bar and the gold chart quote the same latest clo
 
 // --- Hourly xStock onchain volume ---
 
-test('withHourlyVolume: each price point gets its hour’s candle; the 7-day volume splits by NYSE session', () => {
+test('withHourlyVolume: completed candles reconcile with the total, independently of price ticks', () => {
   // Monday 2026-11-30: 14:00 UTC = 09:00 ET (closed), 15:00 UTC = 10:00 ET (open), 16:00 UTC = 11:00 ET (open).
   const h = (iso: string) => Date.parse(iso);
   const asset = {
@@ -373,22 +382,34 @@ test('withHourlyVolume: each price point gets its hour’s candle; the 7-day vol
     hourlyPoints: [
       { ts: h('2026-11-30T14:05:00Z'), price: 150, nyseOpen: false },
       { ts: h('2026-11-30T15:05:00Z'), price: 151, nyseOpen: true },
-      { ts: h('2026-11-30T16:05:00Z'), price: 152, nyseOpen: true },
+      { ts: h('2026-11-30T16:00:00Z'), price: 152, nyseOpen: true },
+      { ts: h('2026-11-30T16:55:00Z'), price: 153, nyseOpen: true },
+      { ts: h('2026-11-30T17:23:00Z'), price: 154, nyseOpen: true },
     ],
   } as unknown as OffHoursAsset;
   const candles: Array<[number, number]> = [
-    [h('2026-11-30T16:00:00Z') / 1000, 300.4],
-    [h('2026-11-30T15:00:00Z') / 1000, 200],
+    [h('2026-11-30T17:00:00Z') / 1000, 12_000], // current hour, incomplete
+    [h('2026-11-23T16:00:00Z') / 1000, 1_000], // outside the 168-hour window
+    [h('2026-11-30T16:00:00Z') / 1000, 300.6],
+    [h('2026-11-30T15:00:00Z') / 1000, 200.6],
     [h('2026-11-30T14:00:00Z') / 1000, 100],
     [h('2026-11-30T14:00:00Z') / 1000, 999], // a duplicate hour counts once
     [h('2026-11-30T13:00:00Z') / 1000, 400], // 08:00 ET, closed, no price point
   ];
-  const out = withHourlyVolume(asset, candles);
-  assert.deepEqual(out.hourlyPoints.map((p) => p.volumeUsd), [100, 200, 300]);
-  assert.equal(out.totalVolume7dUsd, 1_000);
+  const out = withHourlyVolume(asset, candles, h('2026-11-30T17:23:00Z'));
+  assert.equal(out.hourlyPoints, asset.hourlyPoints);
+  assert.deepEqual(out.hourlyVolume?.map(({ ts, volumeUsd, price }) => [ts, volumeUsd, price]), [
+    [h('2026-11-30T13:00:00Z'), 400, undefined],
+    [h('2026-11-30T14:00:00Z'), 100, undefined],
+    [h('2026-11-30T15:00:00Z'), 201, undefined],
+    [h('2026-11-30T16:00:00Z'), 301, 152],
+  ]);
+  assert.equal(out.totalVolume7dUsd, out.hourlyVolume?.reduce((sum, candle) => sum + candle.volumeUsd, 0));
+  assert.equal(out.totalVolume7dUsd, 1_002);
+  assert.equal(out.offHoursTimeSharePct, 34.2, '90 closed minutes from the first candle through the last price sample');
   // Candles are tagged at their midpoint, like the price returns: 14:00–15:00 UTC centres on 09:30 ET (open),
   // so only the 13:00 candle (08:30 ET) is off-hours.
-  assert.equal(out.offHoursVolumeSharePct, 40, '400 of 1,000 traded with the NYSE closed');
+  assert.equal(out.offHoursVolumeSharePct, 39.9, '400 of 1,002 traded with the NYSE closed');
   assert.equal(withHourlyVolume(asset, null), asset);
   assert.equal(withHourlyVolume(asset, []), asset);
 });

@@ -4,6 +4,8 @@
 import type { DexId, DexSurvivalReport, DexUsage24h, ExtinctionLabData, OffHoursAsset, RwaBiomeData, SolanaRwaAsset, SurvivalCohort } from '../../../shared/types.ts';
 import { fmtDateStr } from '../world/terrain.ts';
 
+export const snapshotUtc = (date: string) => new Date(date).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+
 export const DEX_IDS: readonly DexId[] = ['meteora', 'orca', 'pump-fun', 'raydium', 'pumpswap'];
 
 export function isDexId(v: string | null | undefined): v is DexId {

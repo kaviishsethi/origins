@@ -1,11 +1,11 @@
-// Origins Data Biome (ExtinctionLab): two full-bleed vertical data stories behind one sticky top bar.
+// Origins Data Biome (ExtinctionLab): two full-bleed vertical data stories.
 //
 //   /lab                RWAs vs. Wall Street (FirstCitiesWorld), immediately: no map, no dive, no delay.
 //   /lab?biome=dex      Token Launchpads & DEXs (HatcheryWorld); the old ?biome=launchpads still works.
 //   Chapter deep links: ?board=1…4 in both worlds, plus ?dex=orca, ?view=survival, ?chart=… in the DEX world.
 //   /dispatch           the RWA world with the Weekly Data Brief drawer open.
 //
-// The top bar carries the brand and CoinGecko credit, "← All Worlds | Data Biome", the RWAs | DEXs
+// The opening sky carries the brand and CoinGecko credit, "← All Worlds | Data Biome", the RWAs | DEXs
 // switch, the Brief and the sound toggle. Switching worlds is a history entry (Back returns) and starts
 // the new world at its first chapter.
 
@@ -21,7 +21,7 @@ import { DispatchPanel } from './DispatchPanel.tsx';
 import { FirstCitiesWorld } from './FirstCitiesWorld.tsx';
 import { HatcheryWorld } from './HatcheryWorld.tsx';
 import { useExtinctionLab } from './useExtinctionLab.ts';
-import { LabDrawer, useWide } from './worldKit.tsx';
+import { LabDrawer } from './worldKit.tsx';
 import { useViewport } from '../hooks/useViewport.ts';
 import '../styles/lab.css';
 
@@ -45,7 +45,6 @@ const onDispatchPath = () => window.location.pathname.replace(/\/+$/, '') === '/
 
 export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionLabProps) {
   const { reducedMotion } = useViewport();
-  const wide = useWide();
   const { lab, dispatch, rwa } = useExtinctionLab();
   const [view, setView] = useState<BiomeId>(viewFromUrl);
   const [dispatchOpen, setDispatchOpen] = useState(focusDispatch);
@@ -104,7 +103,7 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
 
   return (
     <div className="lab-app" data-view={view}>
-      <header className="lab-topbar">
+      <header className="lab-sky-controls">
         <div className="origins-brand lab-brand">
           <img src={markUrl} alt="" className="origins-brand-mark" />
           <div className="origins-brand-text">
@@ -114,8 +113,8 @@ export function ExtinctionLab({ focusDispatch = false, onNavigate }: ExtinctionL
             </span>
           </div>
         </div>
-        <ModeSwitch mode="lab" onNavigate={onNavigate} compact={!wide} />
-        <div className="lab-topbar-end">
+        <ModeSwitch mode="lab" onNavigate={onNavigate} />
+        <div className="lab-sky-actions">
           <div className="lab-biome-switch" role="group" aria-label="Data world">
             {(
               [

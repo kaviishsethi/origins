@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { nyseSessionRanges } from '../../shared/nyse.ts';
 import {
   buildSolanaRwaCatalog,
   buildStablecoinCompliance,
@@ -74,6 +75,18 @@ test('isNyseOpen: closed all weekend, on holidays, and after 13:00 on early clos
   assert.equal(isNyseOpen(utc('2026-12-25T16:00:00Z')), false, 'Christmas');
 });
 
+test('NYSE shading spans exact core sessions across the Thanksgiving weekend', () => {
+  assert.deepEqual(nyseSessionRanges(utc('2026-11-26T00:00Z'), utc('2026-12-02T22:00Z')), [
+    [utc('2026-11-27T14:30Z'), utc('2026-11-27T18:00Z')],
+    [utc('2026-11-30T14:30Z'), utc('2026-11-30T21:00Z')],
+    [utc('2026-12-01T14:30Z'), utc('2026-12-01T21:00Z')],
+    [utc('2026-12-02T14:30Z'), utc('2026-12-02T21:00Z')],
+  ]);
+  assert.deepEqual(nyseSessionRanges(utc('2026-07-01T13:45Z'), utc('2026-07-01T20:30Z')), [
+    [utc('2026-07-01T13:45Z'), utc('2026-07-01T20:00Z')],
+  ]);
+});
+
 test('offHoursStats: splits |hourly returns| by session and compares against the share of hours', () => {
   // Monday 2026-11-30 from 00:00 ET (05:00 UTC), 24 hourly samples. Session hours at midpoint: 09:30–15:30
   // midpoints are 09:30, 10:30 … 15:30 → the 7 returns ending 10:00 … 16:00 ET.
@@ -87,7 +100,7 @@ test('offHoursStats: splits |hourly returns| by session and compares against the
     p = p * (endEt >= 10 && endEt <= 16 ? 1.01 : endEt === 20 ? 0.95 : 0.98);
   }
   const s = offHoursStats(prices);
-  assert.equal(s.offHoursTimeSharePct, Math.round((17 / 24) * 1000) / 10);
+  assert.equal(s.offHoursTimeSharePct, 72.9); // The session lasts 6.5 hours out of the 24-hour window.
   assert.equal(s.nyseOpenAvgAbsMovePct, 1);
   assert.equal(s.offHoursAvgAbsMovePct, Math.round(((16 * 2 + 5) / 17) * 100) / 100);
   const closed = 16 * 2 + 5;
@@ -96,6 +109,16 @@ test('offHoursStats: splits |hourly returns| by session and compares against the
   assert.equal(s.biggestOffHoursMoveAt, new Date(start + 20 * HOUR).toISOString());
   assert.equal(s.hourlyPoints.length, 25);
   assert.equal(s.hourlyPoints.filter((pt) => pt.nyseOpen).length, 6, 'only the 10:00 … 15:00 ET samples fall inside 09:30–16:00');
+});
+
+test('offHoursStats: elapsed time includes gaps and partial hours on an early close', () => {
+  const stats = offHoursStats([
+    [utc('2026-11-27T14:15:30Z'), 100],
+    [utc('2026-11-27T14:45:00Z'), 101],
+    [utc('2026-11-27T18:15:30Z'), 102],
+  ]);
+  // 09:30–13:00 ET is open, leaving exactly 30 closed minutes out of four hours.
+  assert.equal(stats.offHoursTimeSharePct, 12.5);
 });
 
 test('offHoursStats: skips data gaps, bad prices and sorts input', () => {
