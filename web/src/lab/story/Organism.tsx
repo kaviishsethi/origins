@@ -2,6 +2,7 @@
 // rim light, two eyes; when it stops trading its colour drains and its eyes close. No mouth, no limbs.
 
 import { useId } from 'react';
+import { useStoryTheme } from './biomeTheme.ts';
 
 export function Organism({
   color,
@@ -21,7 +22,8 @@ export function Organism({
   breathe?: boolean;
 }) {
   const id = useId().replace(/:/g, '');
-  const body = alive ? color : '#6d74a8';
+  const theme = useStoryTheme();
+  const body = alive ? color : theme.faint;
   const px = 2.2 * look;
   return (
     <svg className="bs-organism" width={size} height={size} viewBox="0 0 100 100" aria-hidden>
@@ -45,13 +47,13 @@ export function Organism({
           <>
             <ellipse cx="39" cy="56" rx="7" ry="8.5" fill="#ffffff" />
             <ellipse cx="61" cy="56" rx="7" ry="8.5" fill="#ffffff" />
-            <circle cx={40 + px} cy="57.5" r="3.6" fill="#0a0e2c" />
-            <circle cx={62 + px} cy="57.5" r="3.6" fill="#0a0e2c" />
+            <circle cx={40 + px} cy="57.5" r="3.6" fill={theme.space0} />
+            <circle cx={62 + px} cy="57.5" r="3.6" fill={theme.space0} />
           </>
         ) : (
           <>
-            <path d="M33 58 Q39 62 45 58" stroke="#0a0e2c" strokeOpacity="0.7" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-            <path d="M55 58 Q61 62 67 58" stroke="#0a0e2c" strokeOpacity="0.7" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+            <path d="M33 58 Q39 62 45 58" stroke={theme.space0} strokeOpacity="0.7" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+            <path d="M55 58 Q61 62 67 58" stroke={theme.space0} strokeOpacity="0.7" strokeWidth="2.4" strokeLinecap="round" fill="none" />
           </>
         )}
         {/* A tokenized share wears a ring, like a small planet: the half in front of the body. */}

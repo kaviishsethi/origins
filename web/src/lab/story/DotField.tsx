@@ -4,7 +4,7 @@
 // Motion is transform-free canvas drawing, paused off-screen; reduced motion jumps straight to the end.
 
 import { useEffect, useRef, useState } from 'react';
-import { BIOME, MOTION } from './biomeTheme.ts';
+import { MOTION, useStoryTheme } from './biomeTheme.ts';
 import { useOnScreen } from './useScrolly.ts';
 
 export interface DotGroup {
@@ -107,8 +107,9 @@ export function DotField({
   const sprites = useRef(new Map<string, HTMLCanvasElement>());
   const [sized, setSized] = useState(0);
   // The draw loop reads the latest props from here, so it never needs restarting.
-  const cfg = useRef({ groups, layout, reducedMotion });
-  cfg.current = { groups, layout, reducedMotion };
+  const theme = useStoryTheme();
+  const cfg = useRef({ groups, layout, reducedMotion, theme });
+  cfg.current = { groups, layout, reducedMotion, theme };
   const shape = groups.map((g) => g.n).join(',');
   const alive = groups.map((g) => g.alive).join(',');
 
@@ -171,7 +172,7 @@ export function DotField({
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
-    const { groups: gs, layout: lay, reducedMotion: still } = cfg.current;
+    const { groups: gs, layout: lay, reducedMotion: still, theme: th } = cfg.current;
     const { w, h, dpr } = size.current;
     const total = gs.reduce((s, g) => s + g.n, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -188,7 +189,7 @@ export function DotField({
       const y = d.y + (still ? 0 : Math.sin(now / 1400 + d.phase) * 1.1 * d.a);
       if (d.a < 1) {
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = BIOME.dead;
+        ctx.strokeStyle = th.dead;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(d.x, y, r * 0.72, 0, Math.PI * 2);
@@ -215,10 +216,10 @@ export function DotField({
       gs.forEach((g, gi) => {
         const cx = colW * (gi + 0.5);
         const y = cy + R + 30;
-        ctx.fillStyle = BIOME.paper;
+        ctx.fillStyle = th.paper;
         ctx.font = `500 ${small ? 12 : 15}px Outfit, system-ui, sans-serif`;
         ctx.fillText(g.label, cx, y);
-        ctx.fillStyle = BIOME.mute;
+        ctx.fillStyle = th.mute;
         ctx.font = `${small ? 11 : 13}px ui-monospace, Menlo, monospace`;
         ctx.fillText(`${g.alive} / ${g.n}`, cx, y + 20);
       });
