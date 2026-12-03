@@ -816,3 +816,209 @@
     transition: none;
   }
 }
+
+/* ---- The Pump.fun descent: one continuous world ------------------------------------------------ */
+.pd {
+  position: relative;
+}
+.pd-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  z-index: 0;
+}
+.pd-canvas {
+  display: block;
+}
+.pd-anchor {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  pointer-events: none;
+}
+/* The depth gauge: where you are in a token's life, and how many are still trading. */
+.pd-meter {
+  position: absolute;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bs-space-0) 70%, transparent);
+  border: 1px solid var(--bs-line);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  white-space: nowrap;
+}
+.pd-meter-rail {
+  position: relative;
+  width: 4px;
+  height: 26px;
+  border-radius: 2px;
+  background: var(--bs-line);
+  overflow: hidden;
+}
+.pd-meter-mark {
+  position: absolute;
+  left: 0;
+  top: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, var(--bs-a), var(--bs-b));
+}
+.pd-meter-read {
+  display: flex;
+  gap: 12px;
+  font: 600 14px/1 var(--bs-sans);
+  font-variant-numeric: tabular-nums;
+}
+.pd-meter-read span + span {
+  font-weight: 400;
+  color: var(--bs-mute);
+}
+.pd .pd-numbers {
+  top: auto;
+  bottom: 22px;
+  right: 22px;
+}
+/* Notes are pinned in the world and scroll with it; no cards, just text with a soft halo. */
+.pd-note {
+  position: absolute;
+  z-index: 2;
+  width: min(330px, calc(100vw - 32px));
+  font-size: 17px;
+  line-height: 1.5;
+  text-shadow: 0 1px 18px var(--bs-space-0), 0 0 2px var(--bs-space-0);
+}
+.pd-note p {
+  margin: 0;
+}
+.pd-note p + p,
+.pd-note p + .pd-check,
+.pd-note .pd-num + p {
+  margin-top: 8px;
+}
+.pd-note--left {
+  left: max(24px, calc(50% - 640px));
+}
+.pd-note--right {
+  right: max(24px, calc(50% - 640px));
+}
+.pd-note--center {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 32px));
+  text-align: center;
+}
+.pd-note h1 {
+  margin: 16px 0;
+  font-weight: 700;
+  font-size: clamp(40px, 6.4vw, 78px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+.pd-lede {
+  font-size: clamp(17px, 2vw, 20px);
+  color: var(--bs-mute);
+}
+.pd-lede b {
+  color: var(--bs-paper);
+}
+.pd-cue {
+  margin-top: 28px !important;
+  font-size: 13px;
+  color: var(--bs-faint);
+}
+.pd-num {
+  display: block;
+  font: 700 clamp(44px, 5.4vw, 64px) / 1 var(--bs-sans);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.pd-tag {
+  font: 500 12px/1 var(--bs-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bs-mute);
+}
+.pd-fine {
+  font-size: 14px;
+  color: var(--bs-mute);
+}
+.pd-src {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--bs-faint);
+  text-decoration: none;
+}
+a.pd-src:hover {
+  color: var(--bs-paper);
+}
+.pd-check {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bs-line);
+}
+.pd-sample {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 10px 0 8px;
+}
+.pd-ledge-label {
+  position: absolute;
+  z-index: 1;
+  font: 500 12px/1 var(--bs-mono);
+  color: var(--bs-faint);
+  pointer-events: none;
+}
+.pd-ledge-label--left {
+  left: max(56px, calc(50% - 640px));
+}
+.pd-ledge-label--right {
+  right: max(56px, calc(50% - 640px));
+}
+.pd-exit {
+  position: relative;
+  min-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  padding: 80px 16px;
+  background: #07040f;
+}
+.pd-exit h2 {
+  margin: 0;
+  font-weight: 700;
+  font-size: clamp(32px, 4.6vw, 54px);
+  letter-spacing: -0.025em;
+}
+@media (max-width: 860px) {
+  .pd-note {
+    font-size: 16px;
+  }
+  .pd-note--left,
+  .pd-note--right {
+    left: 16px;
+    right: 16px;
+    width: auto;
+  }
+  .pd-meter {
+    top: 70px;
+  }
+  .pd-ledge-label--left {
+    left: 24px;
+  }
+  .pd-ledge-label--right {
+    right: 24px;
+  }
+}

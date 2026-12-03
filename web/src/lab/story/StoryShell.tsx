@@ -24,6 +24,7 @@ export function StoryShell({
   chapters,
   onNavigate,
   footer,
+  scenery = true,
   children,
 }: {
   theme: StoryTheme;
@@ -32,6 +33,8 @@ export function StoryShell({
   onNavigate: (mode: AppMode) => void;
   /** Open-data links for this story. */
   footer: ReactNode;
+  /** The panning landscape; off for a story that draws its own world. */
+  scenery?: boolean;
   children: ReactNode;
 }) {
   const { reducedMotion, desktop } = useViewport();
@@ -42,7 +45,7 @@ export function StoryShell({
   return (
     <ThemeContext.Provider value={theme}>
       <div className={`bs${theme.id === 'rwa' ? ' bs--rwa' : ''}`} ref={scroller}>
-        <Scenery theme={theme} scroller={scroller} tint={theme.accents[Math.max(0, chapters.findIndex((c) => c.id === current)) % theme.accents.length]} />
+        {scenery && <Scenery theme={theme} scroller={scroller} tint={theme.accents[Math.max(0, chapters.findIndex((c) => c.id === current)) % theme.accents.length]} />}
         <div className="bs-stars" aria-hidden />
         <div className="bs-progress" style={{ transform: `scaleX(${progress})` }} aria-hidden />
         <header className="bs-top">

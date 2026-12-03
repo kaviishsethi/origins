@@ -1,16 +1,16 @@
 // Origins Data Biome (/lab, /dispatch): two separate scroll stories in one shared styling.
 //   /lab, /lab?biome=rwa          tokens backed by real-world assets (story/RwaStory.tsx)
-//   /lab?biome=dex | launchpads   how launches are born, die and survive (story/LaunchStory.tsx)
+//   /lab?biome=dex | launchpads   the Pump.fun descent: every token from launch to day 90+ (story/PumpStory.tsx)
 // The home doors link to each; each story ends with a link to the other.
 
 import { useEffect, useState } from 'react';
 import type { WorldData } from '../../../shared/types.ts';
 import type { AppMode } from '../components/ModeSwitch.tsx';
-import { LaunchStory } from './story/LaunchStory.tsx';
+import { PumpStory } from './story/PumpStory.tsx';
 import { RwaStory } from './story/RwaStory.tsx';
 
 export interface ExtinctionLabProps {
-  /** Solana's world: the launch story reads the launch-rate estimate from it. */
+  /** Solana's world (passed by the app shell; the stories fetch their own data). */
   world: WorldData;
   /** Visiting /dispatch (kept for the app shell; the stories have no separate dispatch view). */
   focusDispatch?: boolean;
@@ -24,7 +24,7 @@ const readStory = (): Story => {
   return b === 'dex' || b === 'launchpads' ? 'launch' : 'rwa';
 };
 
-export function ExtinctionLab({ world, onNavigate }: ExtinctionLabProps) {
+export function ExtinctionLab({ onNavigate }: ExtinctionLabProps) {
   const [story, setStory] = useState<Story>(readStory);
   useEffect(() => {
     const onPop = () => setStory(readStory());
@@ -36,7 +36,7 @@ export function ExtinctionLab({ world, onNavigate }: ExtinctionLabProps) {
     setStory(next);
   };
   return story === 'launch' ? (
-    <LaunchStory world={world} onNavigate={onNavigate} onOtherStory={() => open('rwa')} />
+    <PumpStory onNavigate={onNavigate} onOtherStory={() => open('rwa')} />
   ) : (
     <RwaStory onNavigate={onNavigate} onOtherStory={() => open('launch')} />
   );
