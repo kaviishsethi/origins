@@ -185,40 +185,45 @@ function Scale({ rwa }: { rwa: Resource<RwaBiomeData> }) {
   );
 }
 
-/** Area to scale: the big disc is the traditional market, the small one the tokenized share. */
+/**
+ * Area to scale: the big disc is the traditional market, the small one the tokenized share, nested
+ * at the disc's lower edge. Labels sit outside both rings so nothing crosses a line.
+ */
 function ScaleArt({ item }: { item: TradFiScaleItem }) {
   const t = useStoryTheme();
-  const R = 180;
-  const r = Math.max(0.8, R * Math.sqrt(item.sharePct / 100));
+  const R = 170;
+  const cy = 250;
+  const r = Math.max(1.2, R * Math.sqrt(item.sharePct / 100));
   const c = CLASS_COLOR[item.id];
-  const cx = 300 + Math.max(0, 40 - r);
+  const sy = cy + R - r - 14;
+  const name = item.label.toLowerCase().startsWith('tokenized') ? item.label : `${item.label} (tokenized dollars)`;
   return (
-    <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }} aria-hidden>
-      <svg viewBox="0 0 480 450" width="100%" height="100%">
-        <defs>
-          <radialGradient id="bs-scale" cx="40%" cy="35%" r="75%">
-            <stop offset="0" stopColor={t.space1} />
-            <stop offset="1" stopColor={t.space0} />
-          </radialGradient>
-        </defs>
-        <circle cx="240" cy="228" r={R} fill="url(#bs-scale)" stroke={t.line} />
-        <text x="240" y="300" textAnchor="middle" fill={t.mute} fontSize="15" fontFamily="var(--bs-sans)">
-          {item.tradfiLabel}
-        </text>
-        <circle cx={cx} cy="160" r={r + 7} fill={c} opacity="0.22" style={{ transition: 'r 600ms ease' }} />
-        <circle cx={cx} cy="160" r={r} fill={c} style={{ transition: 'r 600ms ease' }} />
-        <path d={`M${cx + r * 0.6} ${160 - r * 0.6} L${cx + 40} 92`} stroke={c} strokeWidth="1.2" />
-        <text x={cx + 44} y="78" textAnchor="middle" fill={t.paper} fontSize="14" fontFamily="var(--bs-sans)">
-          {item.label.toLowerCase().startsWith('tokenized') ? item.label : `${item.label} (tokenized dollars)`}
-        </text>
-        <text x={cx + 44} y="60" textAnchor="middle" fill={c} fontSize="13" fontFamily="var(--bs-mono)">
+    <svg className="bs-ci" viewBox="0 0 560 470" role="img" aria-label={`${name}: ${item.sharePct}% of the ${item.tradfiLabel}`}>
+      <defs>
+        <radialGradient id="bs-scale" cx="40%" cy="30%" r="80%">
+          <stop offset="0" stopColor={t.space1} />
+          <stop offset="1" stopColor={t.space0} />
+        </radialGradient>
+      </defs>
+      <text x="280" y="34" textAnchor="middle" style={{ fill: t.mute, fontSize: 15 }}>
+        {item.tradfiLabel} · {fmtUsd(item.tradfiUsd)}
+      </text>
+      <circle className="bs-pop" cx="280" cy={cy} r={R} fill="url(#bs-scale)" stroke={t.line} strokeWidth={1.5} />
+      <g key={item.id}>
+        <circle className="bs-pop" cx="280" cy={sy} r={r + 8} fill={c} opacity="0.2" style={{ animationDelay: '0.5s' }} />
+        <circle className="bs-pop" cx="280" cy={sy} r={r} fill={c} style={{ animationDelay: '0.5s' }} />
+        <path d={`M${280 + r + 4} ${sy} H 470`} stroke={c} strokeWidth="1.2" strokeDasharray="3 4" />
+        <text x="476" y={sy - 6} style={{ fill: c, fontSize: 15, fontFamily: 'var(--bs-mono)' }}>
           {fmtShare(item.sharePct)}
         </text>
-        <text x="240" y="436" textAnchor="middle" fill={t.faint} fontSize="12" fontFamily="var(--bs-sans)">
-          areas to scale
+        <text x="476" y={sy + 14} style={{ fill: t.paper, fontSize: 13 }}>
+          tokenized
         </text>
-      </svg>
-    </div>
+      </g>
+      <text x="280" y="460" textAnchor="middle" style={{ fill: t.faint, fontSize: 12 }}>
+        areas to scale
+      </text>
+    </svg>
   );
 }
 
@@ -367,29 +372,42 @@ function OnSolana({ rwa }: { rwa: Resource<RwaBiomeData> }) {
   );
 }
 
-/** Solana-scoped market cap beside the all-chain tokenized total (stablecoins left out), areas to scale. */
+/** Solana-scoped market cap nested in the all-chain tokenized total (stablecoins left out), areas to scale. */
 function SolanaShareArt({ solanaUsd, classes }: { solanaUsd: number; classes: TradFiScaleItem[] }) {
   const t = useStoryTheme();
   const allChains = classes.filter((c) => c.id !== 'stablecoins').reduce((s, c) => s + c.tokenizedUsd, 0);
   if (!(allChains > solanaUsd)) return null;
   const R = 170;
+  const cy = 250;
   const r = R * Math.sqrt(solanaUsd / allChains);
+  const sy = cy + R - r - 14;
+  const inside = r > 46;
   return (
-    <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }} aria-hidden>
-      <svg viewBox="0 0 480 450" width="100%" height="100%">
-        <circle cx="240" cy="220" r={R} fill={t.space1} stroke={t.line} />
-        <text x="240" y="90" textAnchor="middle" fill={t.mute} fontSize="14" fontFamily="var(--bs-sans)">
-          tokenized assets, all chains, no stablecoins: {fmtUsd(allChains)}
-        </text>
-        <circle cx="240" cy={390 - r} r={r} fill={t.accentB} opacity="0.9" />
-        <text x="240" y={390 - r + 5} textAnchor="middle" fill={t.space0} fontSize="14" fontWeight={700} fontFamily="var(--bs-sans)">
+    <svg className="bs-ci" viewBox="0 0 560 470" role="img" aria-label={`On Solana ${fmtUsd(solanaUsd)} of ${fmtUsd(allChains)} tokenized assets on all chains`}>
+      <text x="280" y="34" textAnchor="middle" style={{ fill: t.mute, fontSize: 15 }}>
+        Tokenized assets on all chains, stablecoins aside · {fmtUsd(allChains)}
+      </text>
+      <circle className="bs-pop" cx="280" cy={cy} r={R} fill={t.space1} stroke={t.line} strokeWidth={1.5} />
+      <circle className="bs-pop" cx="280" cy={sy} r={r + 8} fill={t.accentB} opacity="0.2" style={{ animationDelay: '0.5s' }} />
+      <circle className="bs-pop" cx="280" cy={sy} r={r} fill={t.accentB} style={{ animationDelay: '0.5s' }} />
+      {inside ? (
+        <>
+          <text x="280" y={sy - 4} textAnchor="middle" style={{ fill: t.space0, fontSize: 13, fontWeight: 600 }}>
+            on Solana
+          </text>
+          <text x="280" y={sy + 18} textAnchor="middle" style={{ fill: t.space0, fontSize: 18, fontWeight: 700 }}>
+            {fmtUsd(solanaUsd)}
+          </text>
+        </>
+      ) : (
+        <text x={280 + r + 12} y={sy + 5} style={{ fill: t.paper, fontSize: 14 }}>
           on Solana {fmtUsd(solanaUsd)}
         </text>
-        <text x="240" y="436" textAnchor="middle" fill={t.faint} fontSize="12" fontFamily="var(--bs-sans)">
-          areas to scale
-        </text>
-      </svg>
-    </div>
+      )}
+      <text x="280" y="460" textAnchor="middle" style={{ fill: t.faint, fontSize: 12 }}>
+        areas to scale
+      </text>
+    </svg>
   );
 }
 

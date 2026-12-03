@@ -2,13 +2,14 @@
 // rail, the cover, each chapter's sticky graphic with its scroll steps and its numbers drawer, the
 // closing bridge and the one data credit in the footer.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import markUrl from '../../art/gecko/mark.svg';
 import { Attribution } from '../../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../../components/ModeSwitch.tsx';
 import { useViewport } from '../../hooks/useViewport.ts';
 import { ThemeContext, type StoryTheme } from './biomeTheme.ts';
 import { EmptyState, NumbersDrawer } from './Charts.tsx';
+import { Scenery } from './Scenery.tsx';
 import { useActiveStep, useScrollProgress } from './useScrolly.ts';
 import './biome.css';
 
@@ -41,6 +42,7 @@ export function StoryShell({
   return (
     <ThemeContext.Provider value={theme}>
       <div className={`bs${theme.id === 'rwa' ? ' bs--rwa' : ''}`} ref={scroller}>
+        <Scenery theme={theme} scroller={scroller} tint={theme.accents[Math.max(0, chapters.findIndex((c) => c.id === current)) % theme.accents.length]} />
         <div className="bs-stars" aria-hidden />
         <div className="bs-progress" style={{ transform: `scaleX(${progress})` }} aria-hidden />
         <header className="bs-top">
@@ -129,16 +131,19 @@ export function Chapter({
   const [ref, step] = useActiveStep<HTMLDivElement>(stepKey);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  const g = graphic(step);
+  const sceneKey = useSceneKey(g);
   return (
     <section id={id} className="bs-chapter" aria-labelledby={`${id}-q`}>
-      <div className="bs-chapter-head">
-        <p className="bs-kicker">
-          Chapter {n} · {kicker}
-        </p>
-        <h2 id={`${id}-q`}>{question}</h2>
-      </div>
       <div className="bs-scrolly">
         <div ref={ref} className="bs-steps">
+          {/* The question rides over the chapter's first graphic instead of taking a screen of its own. */}
+          <div className="bs-chapter-head">
+            <p className="bs-kicker">
+              Chapter {n} · {kicker}
+            </p>
+            <h2 id={`${id}-q`}>{question}</h2>
+          </div>
           {steps.map((s, i) => (
             <div key={i} className={`bs-step${i === step ? ' is-active' : ''}`} data-step={i}>
               <div className="bs-step-card">{s}</div>
@@ -154,7 +159,11 @@ export function Chapter({
               See the numbers
             </button>
           )}
-          <div className="bs-graphic">{graphic(step)}</div>
+          <div className="bs-graphic">
+            <div key={sceneKey} className="bs-scene">
+              {g}
+            </div>
+          </div>
         </div>
       </div>
       {numbers && (
@@ -164,6 +173,21 @@ export function Chapter({
       )}
     </section>
   );
+}
+
+/**
+ * A key that changes only when the graphic becomes a different kind of chart, so a swap crossfades
+ * while the same chart (the dot field, bars with new rows) morphs in place.
+ */
+function useSceneKey(g: ReactNode): number {
+  const last = useRef<unknown>(null);
+  const n = useRef(0);
+  const kind = isValidElement(g) ? g.type : g === null || g === undefined || g === false ? null : 'text';
+  if (kind !== last.current) {
+    last.current = kind;
+    n.current += 1;
+  }
+  return n.current;
 }
 
 export function Bridge({ id, n, art, question, lede, cta, onCta, alt }: { id: string; n: number; art: ReactNode; question: string; lede: string; cta: string; onCta: () => void; alt?: { label: string; onClick: () => void } }) {

@@ -86,7 +86,10 @@ export interface BarRow {
 /** Horizontal bars; `log` for values that span orders of magnitude. */
 export function Bars({ rows, title, log = false, format = fmtUsd }: { rows: BarRow[]; title: string; log?: boolean; format?: (v: number) => string }) {
   const W = 640;
-  const L = 160;
+  // The label column fits the longest label (about 7.6 px a character at 14 px), within limits;
+  // anything longer is cut with an ellipsis and keeps its full name as a tooltip.
+  const L = Math.min(210, Math.max(110, Math.max(...rows.map((r) => r.label.length)) * 7.6 + 18));
+  const fit = Math.floor((L - 18) / 7.6);
   const R = 150;
   const rowH = 40;
   const H = rows.length * rowH + (log ? 40 : 14);
@@ -113,9 +116,10 @@ export function Bars({ rows, title, log = false, format = fmtUsd }: { rows: BarR
         return (
           <g key={r.id}>
             <text className="bs-ci-name" x={0} y={y + 16} style={{ fontSize: 14 }}>
-              {r.label}
+              {r.label.length > fit ? `${r.label.slice(0, fit - 1).trimEnd()}…` : r.label}
+              {r.label.length > fit && <title>{r.label}</title>}
             </text>
-            <rect x={L} y={y + 4} height={16} rx={8} width={Math.max(4, x(r.value) - L)} fill={r.color} opacity={0.92} />
+            <rect className="bs-bar" style={{ ['--i' as string]: i }} x={L} y={y + 4} height={16} rx={8} width={Math.max(4, x(r.value) - L)} fill={r.color} opacity={0.92} />
             <text className="bs-ci-val" x={x(r.value) + 8} y={y + 17}>
               {format(r.value)}
               {r.note ? <tspan opacity={0.6}>{`  ${r.note}`}</tspan> : null}
@@ -164,7 +168,7 @@ export function ShareBars({
               {r.label}
             </text>
             <rect x={L} y={y + 4} height={18} rx={9} width={x(100) - L} fill={t.line} />
-            <rect x={L} y={y + 4} height={18} rx={9} width={Math.max(4, x(r.value) - L)} fill={r.color} />
+            <rect className="bs-bar" style={{ ['--i' as string]: i }} x={L} y={y + 4} height={18} rx={9} width={Math.max(4, x(r.value) - L)} fill={r.color} />
             <line x1={x(r.tick)} x2={x(r.tick)} y1={y - 1} y2={y + 27} stroke={t.paper} strokeWidth={2} strokeLinecap="round" />
             <text className="bs-ci-val" x={x(100) + 10} y={y + 18}>
               {fmtPct(r.value)}
@@ -218,6 +222,8 @@ export function LineChart({ series, title, format = fmtUsd }: { series: LineSeri
         <path
           key={s.id}
           d={s.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.ts).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}
+          className="bs-draw"
+          pathLength={1}
           fill="none"
           stroke={s.color}
           strokeWidth={2.2}
@@ -292,7 +298,7 @@ export function NightDayLine({ points, title }: { points: OffHoursPoint[]; title
           {new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'UTC' })} UTC
         </text>
       ))}
-      <path d={d} fill="none" stroke={`url(#l${id})`} strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />
+      <path className="bs-draw" pathLength={1} d={d} fill="none" stroke={`url(#l${id})`} strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />
       <g transform={`translate(${P.l}, ${H - 10})`}>
         <rect width={10} height={10} y={-9} rx={2} fill={t.accentA} opacity={0.5} />
         <text x={16}>NYSE open</text>

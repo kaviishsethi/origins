@@ -207,45 +207,50 @@
 /* ---- Chapter ---------------------------------------------------------------------------------- */
 .bs-chapter {
   position: relative;
-  padding: 0 clamp(16px, 4vw, 48px);
+  --bs-gutter: clamp(16px, 4vw, 48px);
+  --bs-col: min(400px, 34vw);
+}
+/* The graphic is a full-screen stage; the head and the step cards scroll over its left side. */
+.bs-scrolly {
+  display: flex;
+  flex-direction: column;
+}
+.bs-steps {
+  order: 1;
+  position: relative;
+  z-index: 2;
+  margin-top: -100vh;
+  width: 100%;
+  max-width: calc(1180px + 2 * var(--bs-gutter));
+  margin-inline: auto;
+  padding: 0 var(--bs-gutter) 12vh;
+  /* The step column overlays the graphic: only the cards take taps. */
+  pointer-events: none;
+}
+.bs-step-card,
+.bs-chapter-head {
+  pointer-events: auto;
+  max-width: var(--bs-col);
 }
 .bs-chapter-head {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 16vh 0 2vh;
+  min-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-top: 8vh;
 }
 .bs-chapter-head h2 {
   margin: 14px 0 0;
-  max-width: 820px;
   font-weight: 700;
-  font-size: clamp(30px, 4.4vw, 52px);
+  font-size: clamp(30px, 3.8vw, 50px);
   line-height: 1.06;
   letter-spacing: -0.025em;
-}
-.bs-scrolly {
-  max-width: 1180px;
-  margin: 0 auto;
-  display: grid;
-  grid-template-columns: minmax(280px, 400px) 1fr;
-  gap: clamp(24px, 4vw, 64px);
-}
-.bs-steps {
-  position: relative;
-  z-index: 2;
-  padding-bottom: 14vh;
-  /* The step column overlays the graphic on phones: only the cards take taps. */
-  pointer-events: none;
-}
-.bs-step-card {
-  pointer-events: auto;
+  text-shadow: 0 2px 30px var(--bs-space-0);
 }
 .bs-step {
   min-height: 78vh;
   display: flex;
   align-items: center;
-}
-.bs-step:first-child {
-  min-height: 60vh;
 }
 .bs-step-card {
   padding: 22px 24px;
@@ -300,16 +305,32 @@
 .bs-sticky {
   position: sticky;
   top: 0;
+  z-index: 1;
   height: 100vh;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 80px 0 40px;
+  padding: 76px var(--bs-gutter) 3vh;
 }
 .bs-graphic {
   position: relative;
   width: 100%;
-  height: min(78vh, 680px);
+  max-width: 1180px;
+  height: min(80vh, 760px);
+  margin-inline: auto;
+  /* Room for the card column on the left. */
+  padding-left: calc(var(--bs-col) + clamp(24px, 4vw, 64px));
+}
+.bs-scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  animation: bs-scene-in 0.7s var(--bs-ease) both;
+}
+@keyframes bs-scene-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
 }
 .bs-graphic canvas {
   display: block;
@@ -418,7 +439,7 @@
 .bs-numbers-btn {
   position: absolute;
   top: 84px;
-  right: 0;
+  right: max(var(--bs-gutter), calc((100vw - 1180px) / 2));
   z-index: 3;
   appearance: none;
   display: inline-flex;
@@ -650,33 +671,32 @@
   .bs-top {
     justify-content: space-between;
   }
-  .bs-scrolly {
-    display: flex;
-    flex-direction: column;
+  .bs-chapter {
+    --bs-col: 100%;
   }
   .bs-sticky {
-    order: -1;
-    height: 100vh;
     align-items: flex-start;
-    padding: 78px 0 0;
-    z-index: 0;
+    padding: 78px var(--bs-gutter) 0;
   }
   .bs-graphic {
     height: 54vh;
+    padding-left: 0;
   }
   .bs-numbers-btn {
     top: 76px;
-    right: 0;
+    right: var(--bs-gutter);
     padding: 9px 12px;
     font-size: 13px;
   }
   .bs-field-caption {
     top: 48px;
   }
-  .bs-steps {
-    margin-top: -100vh;
+  /* Head and cards ride low so the graphic above them stays visible. */
+  .bs-chapter-head {
+    min-height: 100vh;
+    justify-content: flex-end;
+    padding: 0 0 6vh;
   }
-  /* Cards ride low so the graphic above them stays visible. */
   .bs-step {
     align-items: flex-end;
     padding-bottom: 5vh;
@@ -690,9 +710,6 @@
   .bs-big {
     font-size: 40px;
   }
-  .bs-step:first-child {
-    min-height: 100vh;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -701,5 +718,101 @@
   .bs *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ---- The world behind the story ----------------------------------------------------------------- */
+@property --bs-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+.bs-scenery {
+  --bs-p: 0;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transition: --bs-tint 1.6s var(--bs-ease);
+}
+.bs-sky {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(1100px 620px at 70% 8%, color-mix(in srgb, var(--bs-tint) 22%, transparent), transparent 70%);
+}
+.bs-layer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 300vw;
+  height: 30vh;
+  will-change: transform;
+}
+.bs-layer--far {
+  height: 30vh;
+  opacity: 0.55;
+  transform: translate3d(calc(var(--bs-p) * -60vw), 0, 0);
+}
+.bs-layer--mid {
+  height: 20vh;
+  opacity: 0.85;
+  transform: translate3d(calc(var(--bs-p) * -120vw), 0, 0);
+}
+.bs-layer--near {
+  height: 12vh;
+  transform: translate3d(calc(var(--bs-p) * -200vw), 0, 0);
+}
+.bs-cover,
+.bs-chapter,
+.bs-bridge,
+.bs-footer {
+  position: relative;
+}
+
+/* ---- Marks that arrive: bars grow, lines draw, discs open ------------------------------------- */
+.bs-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: bs-grow 0.9s var(--bs-ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+  transition: width 0.7s var(--bs-ease);
+}
+@keyframes bs-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.bs-draw {
+  stroke-dasharray: 1;
+  animation: bs-draw 1.6s var(--bs-ease) both;
+}
+@keyframes bs-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.bs-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bs-pop 0.9s var(--bs-ease) both;
+  animation-delay: 0.2s;
+}
+@keyframes bs-pop {
+  from {
+    transform: scale(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bs-scene,
+  .bs-bar,
+  .bs-draw,
+  .bs-pop {
+    animation: none;
+  }
+  .bs-scenery {
+    transition: none;
   }
 }

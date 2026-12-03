@@ -633,7 +633,7 @@ function StartingLiquidityArt() {
         <svg width="140" height="90" viewBox="0 0 140 90">
           <path d="M6 45 H120" stroke={t.mute} strokeWidth="2" strokeDasharray="4 7" strokeLinecap="round" />
           <path d="M112 36 L124 45 L112 54" stroke={t.mute} strokeWidth="2" fill="none" strokeLinecap="round" />
-          <text x="70" y="28" textAnchor="middle" fill={t.faint} fontSize="13" fontFamily="var(--bs-sans)">
+          <text x="70" y="28" textAnchor="middle" fontSize="13" fontFamily="var(--bs-sans)" style={{ fill: t.faint }}>
             day 0 liquidity: unknown
           </text>
         </svg>
@@ -849,14 +849,14 @@ function FeeSurvivalScatter({ money, paper, mute, line }: { money: VenueMoney[];
       <text x={P.l - 8} y={y(0) + 4} textAnchor="end">
         $0
       </text>
-      <text x={P.l + 6} y={P.t + 4} fill={mute}>
+      <text x={P.l + 6} y={P.t + 4} style={{ fill: mute }}>
         ↑ fee per $100
       </text>
       {money.map((m) => (
         <g key={m.d.dexId} transform={`translate(${x(m.day30)}, ${y(m.rate)})`}>
           <circle r={18} fill={VENUE_COLOR[m.d.dexId]} opacity={0.18} />
           <circle r={9} fill={VENUE_COLOR[m.d.dexId]} />
-          <text y={-16} textAnchor="middle" fill={paper} style={{ fontSize: 13 }}>
+          <text y={-16} textAnchor="middle" style={{ fill: paper, fontSize: 13 }}>
             {m.d.name}
           </text>
         </g>
