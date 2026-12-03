@@ -13,7 +13,10 @@
   --wr-teal: #4fd1a5;
   --wr-sky: #6ea8fe;
   --wr-coral: #f07167;
-  --wr-mute: rgba(244, 241, 234, 0.72);
+  --wr-text-up: color-mix(in srgb, var(--wr-teal) 46%, var(--wr-ivory));
+  --wr-text-down: color-mix(in srgb, var(--wr-coral) 46%, var(--wr-ivory));
+  --wr-text-accent: color-mix(in srgb, var(--wr-gold) 46%, var(--wr-ivory));
+  --wr-mute: rgba(244, 241, 234, 0.88);
   --wr-hair: rgba(244, 241, 234, 0.14);
   position: fixed;
   inset: 0;
@@ -33,7 +36,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   position: absolute;
   z-index: 1;
   inset: 0;
-  background: rgba(12, 10, 26, 0.24);
+  background: linear-gradient(180deg, rgba(12, 10, 26, 0.44) 0%, rgba(12, 10, 26, 0.36) 50%, rgba(12, 10, 26, 0.54) 100%);
   pointer-events: none;
 }
 
@@ -1110,10 +1113,18 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   color: var(--wr-mute);
   text-align: center;
   white-space: nowrap;
-  overflow: hidden;
+}
+.wr-rhythm-label.is-hidden {
+  visibility: hidden;
+}
+.wr-rhythm-col:first-child .wr-rhythm-label {
+  text-align: left;
+}
+.wr-rhythm-col:last-child .wr-rhythm-label {
+  align-self: end;
 }
 .wr-rhythm-col.is-peak .wr-rhythm-label {
-  color: var(--p1);
+  color: var(--wr-ivory);
 }
 .wr-rhythm-caption {
   margin: 0;
@@ -1150,7 +1161,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   right: 1.4cqw;
   transform: translateY(-50%);
   font: 600 12px/1 var(--font);
-  color: rgba(244, 241, 234, 0.62);
+  color: var(--wr-mute);
   white-space: nowrap;
 }
 .wr-chart-plot {
@@ -1254,7 +1265,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   gap: 2cqw;
   margin: 1.4cqw 0 0 max(42px, 10cqw);
   font: 600 12px/1.1 var(--font);
-  color: rgba(244, 241, 234, 0.62);
+  color: var(--wr-mute);
   white-space: nowrap;
 }
 .wr-chart-caption {
@@ -1339,10 +1350,15 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
   font: 800 max(18px, 6.4cqw) / 1 var(--font);
   letter-spacing: -0.02em;
   color: var(--wr-ivory);
+}
+.wr-dial-badge small {
+  font: 600 12px/1 var(--font);
 }
 .wr-ring-legend {
   flex: 1 1 0;
@@ -1370,7 +1386,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   color: var(--wr-ivory);
 }
 .wr-ring-legend .is-inner dd {
-  color: var(--p1);
+  color: color-mix(in srgb, var(--p1) 40%, var(--wr-ivory));
 }
 
 /* Podium: top tokens by 1-year return from one zero line. */
@@ -1431,10 +1447,10 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   text-align: right;
 }
 .wr-podium-row.is-up .wr-podium-pct {
-  color: var(--wr-teal);
+  color: var(--wr-text-up);
 }
 .wr-podium-row.is-down .wr-podium-pct {
-  color: var(--wr-coral);
+  color: var(--wr-text-down);
 }
 
 /* The Solana Clock: 24 UTC-hour spokes. */
@@ -1573,7 +1589,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   padding: max(5px, 1.2cqw) max(9px, 2.2cqw);
   border-radius: 999px;
   border: 1px solid var(--wr-hair);
-  background: rgba(244, 241, 234, 0.05);
+  background: rgba(14, 12, 32, 0.56);
   font: 500 max(12px, 2.7cqw) / 1 var(--font);
   color: var(--wr-mute);
   white-space: nowrap;
@@ -1618,7 +1634,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   margin-top: 2cqw;
   padding: max(5px, 1.3cqw) max(10px, 2.6cqw) max(5px, 1.3cqw) max(8px, 2cqw);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--p1) 14%, transparent);
+  background: color-mix(in srgb, var(--p1) 14%, #100d24);
   border: 1px solid color-mix(in srgb, var(--p1) 46%, transparent);
   font: 600 max(12px, 2.9cqw) / 1.2 var(--font);
   color: var(--wr-ivory);
@@ -1688,13 +1704,13 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   text-overflow: ellipsis;
 }
 .wr-card-stats .is-up dd {
-  color: var(--wr-teal);
+  color: var(--wr-text-up);
 }
 .wr-card-stats .is-down dd {
-  color: var(--wr-coral);
+  color: var(--wr-text-down);
 }
 .wr-card-stats .is-accent dd {
-  color: var(--wr-gold);
+  color: var(--wr-text-accent);
 }
 .wr-card-stats.is-grid {
   display: grid;
@@ -1715,27 +1731,25 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   margin: auto 0 0;
   padding-top: 2.4cqw;
   font: 500 12px/1 var(--font);
-  color: rgba(244, 241, 234, 0.58);
+  color: rgba(244, 241, 234, 0.78);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Foil. Rares: a soft gold sheen that follows the pointer. Holo: a warm gold / ivory / teal / sky
-   specular band, plus a diamond micro-lattice that shows only inside that band. */
+/* Keep the Holo's reflected light inside its art window so the card copy stays readable. */
 .wr-card-foil,
 .wr-card-lattice,
 .wr-holo-autosweep {
   position: absolute;
   inset: 0;
-  border-radius: 20px;
+  border-radius: inherit;
   pointer-events: none;
   mix-blend-mode: screen;
 }
 .wr-card-foil {
   background-size: 240% 240%;
   background-position: var(--mx, 50%) var(--my, 50%);
-  background-image: linear-gradient(118deg, transparent 32%, rgba(244, 185, 66, 0.14) 48%, transparent 64%);
 }
 .wr-card.is-holo .wr-card-foil {
   background-image: linear-gradient(

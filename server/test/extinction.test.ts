@@ -568,7 +568,7 @@ test('field dispatch is deterministic and only restates computed numbers', () =>
   }
   assert.match(a.bullets[0], /\.$/);
   assert.doesNotMatch(a.bullets[0], /\.\.$/);
-  assert.match(a.bullets[1], /Launchpads: Orca kept 45% of 60 indexed pools trading \$1K\+\/day at day 30 \(±12\.6 pts\)/);
+  assert.match(a.bullets[1], /Launchpads: Orca kept 45% of indexed pools trading \$1K\+\/day at day 30 \(95% CI 33\.1–57\.5%, n=60\)/);
   assert.doesNotMatch(a.bullets[1], /Secondary pools/);
   const flagged = labFixture();
   flagged.dexes = flagged.dexes.map((d) => (d.dexId === 'orca' ? { ...d, establishedAssetPools: 14 } : d));
@@ -601,7 +601,7 @@ test('X thread: four posts within 280 characters, ending with CoinGecko attribut
   for (const post of d.xThread) assert.ok(post.length <= 280, `${post.length}: ${post}`);
   assert.ok(d.xThread[3].endsWith(ATTRIBUTION));
   assert.equal(ATTRIBUTION, 'Data provided by CoinGecko (coingecko.com/en/api)');
-  assert.match(d.xThread[2], /Orca 45% \(±12\.6, n=60\)\nMeteora 33%/);
+  assert.match(d.xThread[2], /Orca 45% \(95% CI 33\.1–57\.5%, n=60\)\nMeteora 33%/);
   // Even an absurdly long era reason stays inside the limit.
   const world = worldFixture();
   world.eras[0].triggerReason = 'word '.repeat(200);

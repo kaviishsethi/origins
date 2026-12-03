@@ -5,8 +5,6 @@ import { DiskCache } from './cache.ts';
 const REGISTRY_URL = 'https://api.tokens.xyz/v2/registry?group=RWA&limit=5000';
 const REGISTRY_KEY = 'origins:tokens-xyz:rwa-registry:v1';
 const REGISTRY_TTL_MS = 6 * 60 * 60_000;
-const CATALOG_LIMIT = 100;
-const CATALOG_KEY = 'origins:tokens-xyz:rwa-catalog:v1';
 const CACHE_DIR = fileURLToPath(new URL('../data/tokens-xyz-cache', import.meta.url));
 export const REGISTRY_CATALOG_NOTE =
   'Solana Foundation Asset Registry (Tokens.xyz · RWA.xyz · Allium) enriched with live CoinGecko market data.';
@@ -77,7 +75,6 @@ export function parseSolanaRwaRegistry(body: unknown): Registry {
 
 let registryCache: DiskCache | undefined;
 const cache = () => (registryCache ??= new DiskCache({ dir: CACHE_DIR, maxEntries: 2 }));
-let mergedItems: SolanaRwaCatalogSummary | undefined;
 
 export async function fetchSolanaRwaRegistry(): Promise<Registry | null> {
   const apiKey = process.env.TOKENS_XYZ_API_KEY?.trim();
@@ -142,7 +139,7 @@ function mergeItem(item: TokensXyzRegistryItem, mint: string, cg?: SolanaRwaCata
   };
 }
 
-function buildMergedCatalog(
+export function mergeRegistryWithCoinGeckoCatalog(
   registryItems: TokensXyzRegistryItem[],
   cgCatalog: SolanaRwaCatalogSummary,
 ): SolanaRwaCatalogSummary {
@@ -184,22 +181,6 @@ function buildMergedCatalog(
   };
 }
 
-export function mergeRegistryWithCoinGeckoCatalog(
-  registryItems: TokensXyzRegistryItem[],
-  cgCatalog: SolanaRwaCatalogSummary,
-): SolanaRwaCatalogSummary {
-  mergedItems = buildMergedCatalog(registryItems, cgCatalog);
-  // Keep one enriched snapshot next to the registry, without expanding the existing world payload.
-  if (registryCache && cgCatalog.items.length && registryItems.length) {
-    try {
-      cache().set(CATALOG_KEY, mergedItems, REGISTRY_TTL_MS);
-    } catch {
-      // A read-only or full cache disk should not prevent serving the merged catalog.
-    }
-  }
-  return { ...mergedItems, items: mergedItems.items.slice(0, CATALOG_LIMIT) };
-}
-
 export interface RwaCatalogQuery {
   q?: string;
   bucket?: string;
@@ -209,40 +190,10 @@ export interface RwaCatalogQuery {
   offset?: number;
 }
 
-let loadingCatalog: Promise<SolanaRwaCatalogSummary | undefined> | undefined;
-
-async function loadCatalog(fallback?: () => Promise<SolanaRwaCatalogSummary | undefined>) {
-  const stored = cache().get<SolanaRwaCatalogSummary>(CATALOG_KEY)?.value;
-  if (stored) return stored;
-  const registry = cache().get<Registry>(REGISTRY_KEY)?.value ?? await fetchSolanaRwaRegistry().catch((err) => {
-    if (!fallback) throw err;
-    return null;
-  });
-  // A pre-upgrade world cache has only a short leaderboard. Rejoin it to the complete registry
-  // so CoinGecko-only assets and mint-level enrichment are available before the next world rebuild.
-  const world = await fallback?.().catch((err) => {
-    if (!registry?.items.length) throw err;
-    return undefined;
-  });
-  if (mergedItems) return mergedItems;
-  if (!registry?.items.length) return world;
-  const empty = { items: [], totalCount: 0, countsByBucket: { stocks: 0, treasuries: 0, gold: 0, creditFunds: 0 }, note: REGISTRY_CATALOG_NOTE };
-  return buildMergedCatalog(registry.items, world ?? empty);
-}
-
-export async function querySolanaRwaCatalog(
+export function querySolanaRwaCatalog(
   opts: RwaCatalogQuery,
-  fallback?: () => Promise<SolanaRwaCatalogSummary | undefined>,
+  catalog: SolanaRwaCatalogSummary | undefined,
 ) {
-  if (!mergedItems) {
-    loadingCatalog ??= loadCatalog(fallback).finally(() => { loadingCatalog = undefined; });
-    const loaded = await loadingCatalog;
-    mergedItems ??= loaded;
-  }
-  return filterRwaCatalog(mergedItems, opts);
-}
-
-function filterRwaCatalog(catalog: SolanaRwaCatalogSummary | undefined, opts: RwaCatalogQuery) {
   const needle = opts.q?.trim().toLowerCase();
   const rows = (catalog?.items ?? []).filter((r) =>
     (!opts.bucket || opts.bucket === 'all' || r.bucket === opts.bucket) &&

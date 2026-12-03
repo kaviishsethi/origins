@@ -66,12 +66,13 @@ export interface WrappedBarItem {
   accent: CardAccent;
 }
 
-/** One bar of a rhythm chart (12 months, or 24 UTC hours), oldest first. */
+/** One bar of a rhythm chart (calendar months, or 24 UTC hours), oldest first. */
 export interface WrappedRhythmBar {
   label: string;
   value: number;
   valueText: string;
   highlight?: boolean;
+  partial?: boolean;
 }
 
 /** One sample of a card's moment chart. */
@@ -309,11 +310,6 @@ function newsIn(id: NewsId, from: string, to: string): NewsItem | null {
 function rollingWindow(to: string): { from: string; to: string; label: string } {
   const from = addDays(to, -(WRAPPED_YEAR_DAYS - 1));
   return { from, to, label: `${monthYear(from)} – ${monthYear(to)}` };
-}
-
-/** The newest month is partial unless the window ends on its last day. */
-function partialMonthNote(to: string): string {
-  return addDays(to, 1).slice(0, 7) === to.slice(0, 7) ? ` · ${MONTHS[Number(to.slice(5, 7)) - 1]} to date` : '';
 }
 
 /**
@@ -596,7 +592,11 @@ function callbackFor(dates: Array<string | undefined>): string | undefined {
 export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): WrappedDeck {
   const prefix = `WLT-${life.address.slice(0, 4)}`;
   const yr = life.yearInReview ?? null;
-  const window = rollingWindow(yr?.windowTo ?? life.generatedAt.slice(0, 10));
+  const window = yr
+    ? { from: yr.windowFrom, to: yr.windowTo, label: `${monthYear(yr.windowFrom)} – ${monthYear(yr.windowTo)}` }
+    : rollingWindow(life.generatedAt.slice(0, 10));
+  const buckets = yr?.monthlyActivity ?? [];
+  const activeMonths = buckets.filter((m) => m.trades + m.transfers > 0).length;
   const year = window.to.slice(0, 4);
   const tier = computeWalletHoloTier(life);
   const persona = PERSONAS.find((p) => p.id === life.persona.primary.id);
@@ -658,7 +658,6 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
           : undefined,
       stats: [
         ...(endPrice ? [{ label: 'SOL Today', value: fmtUsd(endPrice, 2) }] : []),
-        ...(life.erasSurvived.length ? [{ label: 'Eras Lived', value: num(life.erasSurvived.length) }] : []),
       ],
       source: SRC_CG,
     });
@@ -670,18 +669,26 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     slides.set('rhythm', {
       kicker: '12-MONTH RHYTHM',
       title: yr.busiestMonth ? `${yr.busiestMonth.label} was your loudest month.` : 'Your year, month by month.',
-      heroValue: traded ? plural(trades, 'swap') : plural(transfers, 'move'),
-      heroSub: yr.activeMonths === 12 ? 'Active every month' : `Active ${yr.activeMonths} of 12 months`,
+      heroValue: plural(activeMonths, 'month'),
+      heroSub: activeMonths === buckets.length ? 'Active in every calendar month' : 'With onchain activity',
       note: '',
       accent: 'sky',
       palette: PALETTES.velocity,
       layout: 'chart-first',
       visualKind: 'rhythm',
-      rhythm: rhythmBars(yr.monthlyActivity.map((m) => {
+      rhythm: buckets.map((m) => {
         const value = traded ? m.trades : m.transfers;
-        return { label: m.label, value, valueText: plural(value, traded ? 'swap' : 'move') };
-      })),
-      rhythmCaption: `${traded ? 'Swaps' : 'Moves'} per month${partialMonthNote(window.to)}`,
+        const partial = (m.month === window.from.slice(0, 7) && !window.from.endsWith('-01'))
+          || (m.month === window.to.slice(0, 7) && addDays(window.to, 1).startsWith(m.month));
+        return {
+          label: m.label,
+          value,
+          valueText: plural(value, traded ? 'swap' : 'move'),
+          highlight: m.month === yr.busiestMonth?.month && value < (traded ? trades : transfers),
+          partial,
+        };
+      }),
+      rhythmCaption: `${traded ? 'Swaps' : 'Moves'} per month`,
       stats: [
         { label: 'Active Days', value: num(yr.activeDays) },
         ...(traded && yr.volumeUsd > 0 ? [{ label: '12m Volume', value: fmtCompactUsd(yr.volumeUsd) }] : []),
@@ -697,15 +704,15 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     const top = yr.topTokens[0];
     slides.set('top', {
       kicker: 'TOP TOKENS',
-      title: `${ticker(top.symbol)} was your #1 this year.`,
+      title: `${ticker(top.symbol)} led your swaps.`,
       heroValue: plural(top.trades, 'swap'),
-      heroSub: `${fmtCompactUsd(top.volumeUsd)} of ${ticker(top.symbol)} traded`,
+      heroSub: `Swaps involving ${ticker(top.symbol)}`,
       note: '',
       accent: 'teal',
       palette: PALETTES.podium,
       layout: 'podium',
       visualKind: 'bars',
-      bars: relativeBars(yr.topTokens.slice(0, 4).map((t, i) => ({ label: ticker(t.symbol), value: t.trades, valueText: plural(t.trades, 'swap'), accent: BAR_ACCENTS[i] }))),
+      bars: relativeBars(yr.topTokens.slice(0, 4).map((t, i) => ({ label: ticker(t.symbol), value: t.volumeUsd, valueText: fmtCompactUsd(t.volumeUsd), accent: BAR_ACCENTS[i] }))),
       stats: [
         { label: 'Tokens Tried', value: num(yr.uniqueTokensTraded) },
         { label: 'Top Sector', value: shortHabitat(yr.primaryHabitatName) },
@@ -738,11 +745,12 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     const dayPoint = closeOn(yearDaily, big.date);
     const pinI = dayPoint ? yearDaily.indexOf(dayPoint) : -1;
     const callbackLine = callbackFor([big.date, intro?.date]);
+    const dayVolume = fmtCompactUsd(big.volumeUsd);
     slides.set('day', {
       kicker: `${kickerDate(big.date)} · YOUR PEAK`,
       title: 'Your loudest day on Solana.',
-      heroValue: plural(big.trades, 'swap'),
-      heroSub: dayPoint ? `SOL closed at ${fmtUsd(dayPoint.price, 2)} that day` : `${fmtCompactUsd(big.volumeUsd)} swapped that day`,
+      heroValue: big.trades === trades ? dayVolume : plural(big.trades, 'swap'),
+      heroSub: dayPoint ? `SOL closed at ${fmtUsd(dayPoint.price, 2)} that day` : big.trades === trades ? 'Swapped on your biggest day' : `${dayVolume} swapped that day`,
       note: '',
       accent: 'coral',
       palette: PALETTES.alpenglow,
@@ -751,11 +759,11 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       chart: momentChart(
         'line',
         pricePoints(yearDaily),
-        pinI >= 0 ? [{ index: pinI, label: `You · ${fmtShortDate(big.date)}`, accent: 'coral' }] : [],
+        pinI >= 0 ? [{ index: pinI, label: 'Your peak', accent: 'coral' }] : [],
         axisUsd,
         { start: monthYear(window.from), end: monthYear(window.to) },
       ),
-      stats: big.volumeUsd > 0 && dayPoint ? [{ label: 'Day Volume', value: fmtCompactUsd(big.volumeUsd) }] : [],
+      stats: big.volumeUsd > 0 && dayPoint && big.trades !== trades ? [{ label: 'Day Volume', value: fmtCompactUsd(big.volumeUsd) }] : [],
       ...(callbackLine ? { callbackLine } : {}),
       source: SRC_CG,
     });
@@ -780,7 +788,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         { label: home.dex, valueText: plural(home.swaps, 'swap'), pct: clampPct(share), accent: 'teal' },
         { label: 'Everywhere else', valueText: `${100 - share}%`, pct: clampPct(100 - share), accent: 'sky' },
       ],
-      stats: [{ label: '12m Swaps', value: num(trades) }],
+      stats: [],
       source: SRC_CG,
     });
   }
@@ -841,7 +849,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       kicker: `HALL OF FAME · SINCE ${hof.sinceYear}`,
       title: hof.isStakingHold ? 'Your best staking hold.' : 'Your best matched trade.',
       heroValue: hofProfit,
-      heroSub: `${ticker(hof.symbol)} · ${fmtPrice(hof.avgBuyUsd)} → ${fmtPrice(hof.avgSellUsd)}`,
+      heroSub: `Matched profit on ${ticker(hof.symbol)}`,
       note: '',
       accent: 'gold',
       palette: PALETTES.hallOfFame,
@@ -865,21 +873,26 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   // Species finale: always last. Four personal facts, one per slot, never a placeholder.
   const traits = life.persona.traits.slice(0, 2).map((t) => t.label);
   const topToken = yr?.topTokens[0];
+  const hasRhythm = kept.includes('rhythm');
+  const hasBag = kept.includes('top') && (yr?.topTokens.length ?? 0) < 2;
   const pick = (...options: Array<WrappedStat | null | false | undefined>): WrappedStat | null => options.find((o): o is WrappedStat => !!o) ?? null;
   const finaleStats = [
     pick(
       topToken && { label: 'Top Token', value: ticker(topToken.symbol) },
       anchor && { label: 'Top Holding', value: ticker(anchor.symbol) },
-      life.daysAlive > 0 && { label: 'Days Alive', value: num(life.daysAlive) },
+      { label: 'Hatch Chapter', value: life.hatchEraName },
     ),
     pick(home && hasHome && { label: 'Home DEX', value: home.dex }, { label: 'Hatched', value: monthYear(life.hatchDate) }),
     pick(
       trades > 0 && { label: '12m Swaps', value: num(trades) },
-      yr && yr.activeMonths > 0 && { label: 'Active Months', value: yr.activeMonths === 12 ? 'Every month' : `${yr.activeMonths}/12` },
+      hasRhythm && transfers > 0 && { label: '12m Moves', value: num(transfers) },
+      activeMonths > 0 && { label: 'Active Months', value: num(activeMonths) },
       life.erasSurvived.length > 0 && { label: 'Eras Lived', value: num(life.erasSurvived.length) },
+      { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
     ),
     pick(
-      hofProfit !== null && { label: 'Best Trade', value: hofProfit, tone: 'up' },
+      hof && { label: 'Best Trade', value: ticker(hof.symbol), tone: 'up' },
+      hasBag && { label: 'Hatch Chapter', value: life.hatchEraName },
       portfolio > 0 && { label: 'Portfolio', value: fmtCompactUsd(portfolio) },
       { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
     ),
@@ -911,7 +924,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     `My Solana Wrapped ${year} (last 12 months): ${life.persona.primary.name}, graded ${tier}.`,
     [
       trades > 0 ? plural(trades, 'swap') : transfers > 0 ? plural(transfers, 'move') : null,
-      yr && yr.activeMonths > 0 ? `active ${yr.activeMonths}/12 months` : null,
+      activeMonths > 0 ? `active in ${plural(activeMonths, 'calendar month')}` : null,
       topToken ? `top token ${ticker(topToken.symbol)}` : null,
       home && hasHome ? `home DEX ${home.dex}` : null,
     ]
@@ -1038,7 +1051,7 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
     : null;
   const alpenglow = newsIn('alpenglow-oct21', window.from, window.to);
   const solanaOne = newsIn('solana-1-nov16', window.from, window.to);
-  const speedup = `${Math.round(FINALITY_BEFORE_MS / FINALITY_AFTER_MS)}×`;
+  const speedup = `${Math.round(FINALITY_BEFORE_MS / FINALITY_AFTER_MS)}× target speedup`;
 
   // 01 — Summit: the year's highest close on the full 365-day line.
   if (yearHigh) {
@@ -1059,8 +1072,7 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
       visualKind: 'chart',
       chart: momentChart('line', pricePoints(yearDaily), [{ index: yearDaily.indexOf(yearHigh), label: fmtShortDate(date), accent: 'gold' }], axisUsd, yearAxis),
       stats: [
-        ...(yearLow ? [{ label: 'Year Low', value: fmtUsd(yearLow.price, 2), tone: 'down' as const }] : []),
-        { label: '12m Move', value: signedPct(yearReturnPct), tone: yearReturnPct >= 0 ? ('up' as const) : ('down' as const) },
+        { label: 'Opened At', value: fmtUsd(startPrice, 2) },
       ],
       source: news ? `${SRC_CG} · ${news.source}` : SRC_CG,
     });
@@ -1077,13 +1089,12 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
     const lo = Math.max(0, worstDay.index - 15);
     const hi = Math.min(yearDaily.length - 1, worstDay.index + 15);
     const zoom = yearDaily.slice(lo, hi + 1);
-    const drop = `${Math.abs(worstDay.pct).toFixed(1)}%`;
     cards.push({
       id: 'impact',
       kicker: `${kickerDate(date)} · ${sameDay ? 'CRASH & FRENZY' : 'IMPACT'}`,
       title: sameDay ? `${fmtMonDay(date)}: worst day, busiest day.` : `${fmtMonDay(date)}: the year's worst day.`,
-      heroValue: sameDay ? fmtCompactUsd(peakDexDay!.dexVolumeUsd ?? 0) : signedPct(worstDay.pct),
-      heroSub: sameDay ? `Swapped as SOL fell ${drop}` : 'SOL\'s sharpest daily close',
+      heroValue: signedPct(worstDay.pct),
+      heroSub: sameDay ? 'SOL on peak DEX day' : 'SOL’s sharpest daily close',
       ...(news ? { newsTag: news.line } : {}),
       note: '',
       accent: 'coral',
@@ -1137,7 +1148,6 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
         ),
         stats: [
           { label: 'Daily Avg', value: fmtCompactUsd(total / volDays.length) },
-          ...(endTvl ? [{ label: 'DeFi TVL', value: fmtCompactUsd(endTvl) }] : []),
         ],
         source: haveDex ? SRC_LLAMA_CG : SRC_CG,
       });
@@ -1269,7 +1279,7 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
       title: `${fmtMonDay(alpenglow.date)}: Alpenglow went live.`,
       // ~150 ms is Solana's target for Alpenglow finality, not a measured figure: the tilde and "Target" say so.
       heroValue: `~${FINALITY_AFTER_MS}ms`,
-      heroSub: `Target finality · ${speedup} faster`,
+      heroSub: `Finality · ${speedup}`,
       newsTag: 'Replaced TowerBFT at epoch 1064',
       note: '',
       accent: 'coral',
@@ -1277,13 +1287,7 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
       layout: 'dial',
       visualKind: 'clock-rings',
       ringCompare: { outerLabel: 'Before · TowerBFT', outerValue: '12.8s', innerLabel: 'Target · Alpenglow', innerValue: `~${FINALITY_AFTER_MS}ms`, multiplier: speedup },
-      bars: [
-        { label: 'TowerBFT', valueText: '12.8s', pct: 100, accent: 'sky' },
-        { label: 'Alpenglow target', valueText: `~${FINALITY_AFTER_MS}ms`, pct: Math.max(2, (FINALITY_AFTER_MS / FINALITY_BEFORE_MS) * 100), accent: 'coral' },
-      ],
-      stats: [
-        { label: 'Slot Time', value: '200ms' },
-      ],
+      stats: [],
       source: alpenglow.source,
     });
   }
@@ -1319,27 +1323,25 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
 
   // 09 — Holo finale: the year's thesis.
   const volLine = haveDex ? `${bigUsd(totalDexVolUsd)} swapped` : null;
-  const shareLine = [`SOL ${signedPct(yearReturnPct, 0)}`, volLine, alpenglow ? `${speedup} faster finality target` : null].filter(Boolean).join(' · ');
+  const shareLine = [`SOL ${signedPct(yearReturnPct, 0)}`, volLine, alpenglow ? `Finality: ${speedup}` : null].filter(Boolean).join(' · ');
   const finaleStats = [
-    haveDex ? { label: 'DEX Year', value: bigUsd(totalDexVolUsd) } : null,
-    alpenglow ? { label: 'Alpenglow', value: `~${FINALITY_AFTER_MS}ms target` } : null,
-    catalog ? { label: 'Solana RWAs', value: num(catalog.totalCount) } : null,
+    haveDex ? { label: 'DEX Coverage', value: plural(dexDays.length, 'day') } : null,
+    alpenglow ? { label: 'Finality Upgrade', value: 'Alpenglow' } : null,
+    solanaOne ? { label: 'Production Clients', value: 'Agave + Firedancer' } : null,
     endTvl ? { label: 'DeFi TVL', value: fmtCompactUsd(endTvl) } : null,
-    yearHigh ? { label: 'Year High', value: fmtUsd(yearHigh.price, 2) } : null,
     { label: 'SOL Today', value: fmtUsd(endPrice, 2) },
   ].filter((s): s is WrappedStat => s !== null);
   const move = signedPct(yearReturnPct, 0);
   const priceWords = yearReturnPct <= -40 && yearReturnPct >= -60 ? 'Price halved.' : yearReturnPct < 0 ? 'Price cooled.' : 'Price climbed.';
-  const thesis = !!alpenglow && yearReturnPct < 0;
   cards.push({
     id: 'finale',
     rarity: 'holo',
     rarityLabel: 'SOLANA MASTER',
     kicker: `SOLANA ${year} WRAPPED`,
-    title: alpenglow ? `${priceWords} The machine got faster.` : `Solana's ${year}, wrapped.`,
-    heroValue: alpenglow ? `${move} / ${speedup}` : move,
+    title: alpenglow ? `${priceWords} Finality got a faster target.` : `Solana's ${year}, wrapped.`,
+    heroValue: move,
     countUp: undefined,
-    heroSub: thesis ? 'SOL cooled while finality leaped' : alpenglow ? 'SOL and finality, both up' : `SOL over the last 12 months`,
+    heroSub: 'SOL over the rolling year',
     note: '',
     accent: 'gold',
     palette: PALETTES.finale,
@@ -1348,7 +1350,6 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
     creature: 'gecko',
     showTerrain: true,
     terrainDays: WRAPPED_YEAR_DAYS,
-    traits: [alpenglow ? 'Alpenglow' : null, solanaOne ? 'Solana 1.0' : null].filter((t): t is string => !!t),
     stats: finaleStats.slice(0, 4),
     source: SRC_CG_LLAMA,
   });

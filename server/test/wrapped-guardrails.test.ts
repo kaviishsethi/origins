@@ -92,7 +92,7 @@ function makeWorld(lastDate = '2026-12-02'): WorldData {
 }
 
 function months(fill: (i: number) => { trades: number; transfers: number }): WalletYearInReview['monthlyActivity'] {
-  const labels = ['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
+  const labels = ["Dec '25", 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', "Dec '26"];
   return labels.map((label, i) => ({ month: `${i === 0 ? '2025-12' : `2026-${String(i).padStart(2, '0')}`}`, label, volumeUsd: 0, ...fill(i) }));
 }
 
@@ -158,9 +158,9 @@ const ACTIVE = makeLife(
     transfersCount: 1573,
     volumeUsd: 9_400,
     activeDays: 140,
-    activeMonths: 12,
-    monthlyActivity: months((i) => ({ trades: i === 1 ? 148 : 21, transfers: 100 })),
-    busiestMonth: { month: '2026-01', label: 'Jan', trades: 148, transfers: 403, volumeUsd: 2562 },
+    activeMonths: 13,
+    monthlyActivity: months((i) => ({ trades: i === 1 ? 148 : 19, transfers: i === 1 ? 373 : 100 })),
+    busiestMonth: { month: '2026-01', label: 'Jan', trades: 148, transfers: 373, volumeUsd: 0 },
     biggestDay: { date: '2026-02-05', trades: 16, volumeUsd: 99.98 },
     topTokens: [token('PAYAI', 40, 900), token('BONK', 22, 300), token('WIF', 10, 120)],
     uniqueTokensTraded: 61,
@@ -181,7 +181,7 @@ const HOLDER = makeLife(
     transfersCount: 72,
     activeDays: 30,
     activeMonths: 9,
-    monthlyActivity: months((i) => ({ trades: 0, transfers: i % 4 === 0 ? 0 : 8 })),
+    monthlyActivity: months((i) => ({ trades: 0, transfers: i % 4 === 0 ? 0 : i === 11 ? 18 : i === 1 ? 5 : 7 })),
     busiestMonth: { month: '2026-11', label: 'Nov', trades: 0, transfers: 18, volumeUsd: 0 },
     hourlyBuckets: Array.from({ length: 24 }, (_, h) => (h % 3 === 0 ? 8 : 1)),
     spamPingsBlocked: 2433,
@@ -283,8 +283,8 @@ test('the Solana pack is nine news + chart cards on the true close dates', () =>
   assert.equal(summit.heroSub, 'Yearly SOL high');
   assert.equal(summit.newsTag, 'PumpSwap hit $1.2B in a day');
   assert.equal(impact.title, 'Feb 5: worst day, busiest day.', 'the crash close and the DeFiLlama DEX peak land on the same day');
-  assert.equal(impact.heroValue, '$8.4B');
-  assert.match(impact.heroSub, /14\.8%/);
+  assert.equal(impact.heroValue, '−14.8%');
+  assert.match(impact.heroSub, /peak DEX day/);
   assert.ok(impact.stats.some((s) => s.label === 'Worst Week' && s.value === '−33.5%'));
   assert.equal(impact.newsTag, "BTC's −6σ crash day");
   assert.equal(velocity.chart?.kind, 'spikes');
@@ -309,19 +309,20 @@ test('the Solana pack is nine news + chart cards on the true close dates', () =>
   assert.ok((wallSt.chart?.points.length ?? 0) > 30, 'a 12-month tokenized-gold line, not a 7-day snapshot');
   assert.deepEqual(wallSt.stats.map((s) => `${s.label} ${s.value}`), ['Tokenized Gold $5.1B', 'Issuers 34']);
   assert.equal(alpenglow.heroValue, '~150ms', 'a target, marked as one');
-  assert.match(alpenglow.heroSub, /^Target finality/);
+  assert.match(alpenglow.heroSub, /85× target speedup/);
   assert.equal(alpenglow.layout, 'dial');
-  assert.equal(alpenglow.ringCompare?.multiplier, '85×');
+  assert.equal(alpenglow.ringCompare?.multiplier, '85× target speedup');
   assert.equal(solanaOne.heroValue, 'Solana 1.0');
   assert.equal(solanaOne.title, 'Mainnet-Beta retired.');
   assert.ok(solanaOne.stats.some((s) => s.label === 'Slot Time' && s.value === '400→200ms · Oct 9'));
   assert.equal(alpenglow.id, 'alpenglow');
   assert.ok(!cardText(solanaOne).some((t) => /fee/i.test(t)), 'no 24h launchpad-fee snapshot on the Solana 1.0 card');
   assert.equal(finale.rarity, 'holo');
-  assert.equal(finale.title, 'Price halved. The machine got faster.');
-  assert.equal(finale.heroValue, '−48% / 85×');
+  assert.equal(finale.title, 'Price halved. Finality got a faster target.');
+  assert.equal(finale.heroValue, '−48%');
+  assert.match(solana.shareText, /85× target speedup/);
   assert.equal(finale.stats.length, 4);
-  assert.equal(finale.stats.find((s) => s.label === 'Alpenglow')?.value, '~150ms target');
+  assert.ok(finale.stats.some((s) => s.label === 'Finality Upgrade' && s.value === 'Alpenglow'));
   const text = solana.cards.flatMap(cardText).join(' ');
   for (const must of ['Feb 5', 'Alpenglow', '150ms', 'Solana 1.0', 'Firedancer']) assert.ok(text.includes(must), `missing "${must}"`);
 });
@@ -355,7 +356,12 @@ test('the wallet pack is adaptive: ineligible slides are omitted and the rest nu
   assert.equal(active.cards[0].layout, 'dial');
   assert.deepEqual(active.cards[0].firstSwapVisual, { symbol: '$PAYAI', hourUtc: 14, minuteUtc: 8, dateLabel: '3 Dec', valueText: '$12.27' });
   assert.ok(!active.cards.some((c) => c.kicker === 'SPAM SHIELD'), '718 pings against 376 swaps is not a spam story');
-  assert.ok(active.cards.some((c) => c.kicker === '12-MONTH RHYTHM') && active.cards.some((c) => c.kicker === 'THE SOLANA CLOCK'), 'rhythm and clock outrank spam');
+  const rhythm = active.cards.find((c) => c.id === 'rhythm');
+  assert.ok(rhythm?.rhythm && active.cards.some((c) => c.id === 'clock'), 'rhythm and clock outrank spam');
+  assert.equal(rhythm.rhythm.reduce((sum, bar) => sum + bar.value, 0), ACTIVE.yearInReview?.tradesCount);
+  assert.equal(rhythm.heroValue, '13 months');
+  assert.deepEqual(rhythm.rhythm.filter((bar) => bar.partial).map((bar) => bar.label), ["Dec '25", "Dec '26"]);
+  assert.deepEqual(rhythm.rhythm.filter((bar) => bar.highlight).map((bar) => bar.valueText), ['148 swaps']);
   assert.equal(active.cards.find((c) => c.kicker?.endsWith('YOUR PEAK'))?.callbackLine, 'You traded the Feb 5 crash.');
   const hof = active.cards.find((c) => c.kicker?.startsWith('HALL OF FAME'));
   assert.equal(hof?.layout, 'ladder');
@@ -364,7 +370,7 @@ test('the wallet pack is adaptive: ineligible slides are omitted and the rest nu
   assert.equal(activeFinale.title, 'Survivor');
   assert.deepEqual(activeFinale.stats.map((s) => s.label), ['Top Token', 'Home DEX', '12m Swaps', 'Best Trade']);
   assert.ok(active.cards.some((c) => c.title === 'Your loudest day on Solana.' && c.chart?.pins.length === 1));
-  assert.ok(active.cards.some((c) => c.heroValue === '+$1.8K' && c.heroSub.includes('$0.000266')));
+  assert.ok(active.cards.some((c) => c.heroValue === '+$1.8K' && c.heroSub.includes('$STORE')));
   assert.ok(holder.cards.length >= 5 && holder.cards.length <= 8, `holder: ${holder.cards.length}`);
   assert.ok(holder.cards.some((c) => c.title === '$BERN anchored your bag.'));
   assert.ok(!holder.cards.some((c) => c.kicker === 'FIRST SWAP' || c.kicker === 'HOME BASE'), 'a holder gets no swap slides');
@@ -372,7 +378,7 @@ test('the wallet pack is adaptive: ineligible slides are omitted and the rest nu
   const shield = holder.cards.find((c) => c.kicker === 'SPAM SHIELD');
   assert.equal(shield?.layout, 'shield');
   assert.deepEqual(shield?.shieldVisual, { blockedCount: 2433, sendersCount: 66 });
-  assert.deepEqual(holder.cards[holder.cards.length - 1].stats.map((s) => s.label), ['Top Holding', 'Hatched', 'Active Months', 'Portfolio']);
+  assert.deepEqual(holder.cards[holder.cards.length - 1].stats.map((s) => s.label), ['Top Holding', 'Hatched', '12m Moves', 'Hatch Chapter']);
   assert.deepEqual(dormant.cards.map((c) => c.kicker?.split(' ')[0]), ['HATCHED', 'YOUR'], 'a dormant wallet keeps only what is true: its age and its species');
   assert.ok(legacy.cards.length >= 2);
 });
@@ -411,32 +417,52 @@ test('every news link points at a primary source', () => {
   assert.ok(!NEWS_2026_LIST.some((n) => /faster than FTX/i.test(n.line)));
 });
 
-/** Compare printed figures without directional signs or trailing zeros. */
+/** Dates and chart axes locate observations. Figures are the data values printed about them. */
 function metrics(text: string): string[] {
-  const figures = text.match(/\d{1,2}:\d{2}|\$?\d[\d,]*(?:\.\d+)?(?:[KMBT](?![a-z])|%|×|ms(?![a-z])|s(?![a-z])|σ)?/g) ?? [];
-  return figures.map((figure) => figure.replaceAll(',', '').replace(/(\.\d*?[1-9])0+(?=\D|$)|\.0+(?=\D|$)/, '$1'));
+  const month = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*';
+  const date = new RegExp(`\\b(?:${month} (?:20\\d{2}|'\\d{2}|\\d{1,2}(?!\\d|:\\d))|\\d{1,2} ${month}(?: '[0-9]{2})?)\\b`, 'gi');
+  const factual = text.replace(date, '').replace(/Solana 1\.0/g, 'Solana');
+  return (factual.match(/(?<![\p{L}\d])(?:\d{1,2}:\d{2}|\$?\d[\d,]*(?:\.\d+)?(?:[KMBT](?![a-z])|%|×|ms(?![a-z])|[sdhY](?![a-z])|σ)?)/gu) ?? [])
+    .map((figure) => figure.replaceAll(',', '').replace(/(\.\d*?[1-9])0+(?=\D|$)|\.0+(?=\D|$)/, '$1'));
 }
 
-test('formatted figures are unique across headings, stats, pins and Y ticks, except for the hatch close', () => {
-  const decks: Array<[string, WrappedDeck]> = [...allDecks, ['solana-no-rwa', buildSolanaWrappedDeck(world)]];
-  for (const [name, deck] of decks) {
-    for (const c of deck.cards) {
-      const slots: Array<[string, string]> = [
-        ['title', c.title], ['hero', c.heroValue], ['sub line', c.heroSub], ['news', c.newsTag ?? ''],
-        ...c.stats.map((s): [string, string] => [s.label, s.value]),
-        ...(c.chart?.pins.map((pin): [string, string] => ['pin', pin.label]) ?? []),
-        ['lower tick', c.chart?.yMinLabel ?? ''], ['upper tick', c.chart?.yMaxLabel ?? ''],
-      ];
-      const seen = new Map<string, string>();
-      for (const [slot, text] of slots) {
-        for (const m of metrics(text)) {
-          const previous = seen.get(m);
-          const hatch = c.id === 'age' && previous === 'title' && slot === 'pin' && m === metrics(priceIn(c.title) ?? '')[0];
-          assert.ok(!previous || hatch, `${name} ${c.serial}: "${m}" in ${previous} and ${slot}`);
-          seen.set(m, slot);
-        }
+function figureSlots(c: WrappedCard): Array<[string, string]> {
+  const slots: Array<[string, string]> = [
+    ['title', c.title], ['hero', c.heroValue], ['sub line', c.heroSub], ['news', c.newsTag ?? ''],
+    ['callback', c.callbackLine ?? ''],
+    ...c.stats.map((s): [string, string] => [s.label, s.value]),
+    ...(c.traits?.map((trait): [string, string] => ['trait', trait]) ?? []),
+    ...(c.chart?.pins.map((pin): [string, string] => ['pin', pin.label]) ?? []),
+    ...(c.rhythm?.filter((bar) => bar.highlight && c.visualKind === 'rhythm').map((bar): [string, string] => ['peak bar', bar.valueText]) ?? []),
+  ];
+  if (c.ringCompare) slots.push(['baseline ring', c.ringCompare.outerValue]);
+  if (c.ladderVisual) slots.push(['buy price', c.ladderVisual.buyPrice], ['sell price', c.ladderVisual.sellPrice]);
+  for (const bar of c.podium ?? c.bars ?? []) {
+    // The podium's lead figure and the hero are alternative presentations of the same slot.
+    if (c.podium && bar.valueText === c.heroValue && bar === c.podium[0]) continue;
+    slots.push(['ranking bar', bar.valueText]);
+  }
+  return slots;
+}
+
+function assertUniqueFigures(name: string, deck: WrappedDeck) {
+  const seen = new Map<string, { card: string; slot: string }>();
+  for (const c of deck.cards) {
+    for (const [slot, text] of figureSlots(c)) {
+      for (const m of metrics(text)) {
+        const previous = seen.get(m);
+        const hatch = c.id === 'age' && previous?.card === c.id && previous.slot === 'title' && slot === 'pin'
+          && m === metrics(priceIn(c.title) ?? '')[0];
+        assert.ok(!previous || hatch, `${name}: "${m}" in ${previous?.card} ${previous?.slot} and ${c.id} ${slot}`);
+        seen.set(m, { card: c.id, slot });
       }
     }
+  }
+}
+
+test('printed figures are unique within and across Solana and wallet moments, except for the hatch close', () => {
+  for (const [name, deck] of [...allDecks, ['solana-no-rwa', buildSolanaWrappedDeck(world)]] as Array<[string, WrappedDeck]>) {
+    assertUniqueFigures(name, deck);
   }
 });
 

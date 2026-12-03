@@ -316,6 +316,7 @@ export function activateOnKey(fn: () => void) {
  */
 export function useDataBoard(reducedMotion: boolean) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLElement | SVGElement | null>(null);
   const armed = useRef(true);
   const first = useRef(true);
   const timer = useRef(0);
@@ -330,6 +331,8 @@ export function useDataBoard(reducedMotion: boolean) {
     timer.current = window.setTimeout(() => setOpen(true), wait);
   }, [reducedMotion]);
   const arm = useCallback(() => {
+    const active = document.activeElement;
+    trigger.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
     armed.current = true;
   }, []);
   const close = useCallback(() => {
@@ -338,11 +341,13 @@ export function useDataBoard(reducedMotion: boolean) {
     setOpen(false);
   }, []);
   const show = useCallback(() => {
+    const active = document.activeElement;
+    trigger.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
     armed.current = false;
     window.clearTimeout(timer.current);
     setOpen(true);
   }, []);
-  return { open, arrive, arm, close, show };
+  return { open, arrive, arm, close, show, trigger };
 }
 
 // --- Deep links ---------------------------------------------------------------------------------
@@ -441,6 +446,8 @@ export function ObservatorySheet({
   index,
   onTab,
   narrow,
+  dock,
+  trigger,
   csvHref,
   csvDownload,
   boardExport,
@@ -461,6 +468,8 @@ export function ObservatorySheet({
   index: number;
   onTab: (i: number) => void;
   narrow: boolean;
+  dock?: ReactNode;
+  trigger: RefObject<HTMLElement | SVGElement | null>;
   csvHref?: string;
   csvDownload?: () => void;
   boardExport?: { csvHref?: string; csvDownload?: () => void; png?: boolean };
@@ -477,6 +486,8 @@ export function ObservatorySheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
   const [pngError, setPngError] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
   const open = detailsOpen ?? localOpen;
@@ -484,23 +495,50 @@ export function ObservatorySheet({
   const touch = useRef<{ x: number; y: number } | null>(null);
   const tab = tabs[index];
   const next = (index + 1) % tabs.length;
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    ref.current?.focus({ preventScroll: true });
-    return () => before?.focus({ preventScroll: true });
-  }, []);
+  useLayoutEffect(() => {
+    const node = wrap.current;
+    const world = node?.closest('.lab-world');
+    const before = trigger.current;
+    const topbars = [...document.querySelectorAll<HTMLElement>('.origins-topbar, .lab-topbar')].filter((el) => !el.inert);
+    topbars.forEach((el) => { el.inert = true; });
+    if (!node?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
+    const onTabKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && node && !document.querySelector('dialog:modal')) keepDialogFocus(e, node, ref.current);
+    };
+    document.addEventListener('keydown', onTabKey);
+    return () => {
+      document.removeEventListener('keydown', onTabKey);
+      topbars.forEach((el) => { el.inert = false; });
+      queueMicrotask(() => {
+        if (node?.isConnected || !world?.isConnected) return;
+        if (before && before !== document.body) before.focus({ preventScroll: true });
+        if (document.activeElement === document.body) {
+          const dataButton = before?.matches('.rwa-data-pill, .lab-data-pill');
+          world.querySelector<HTMLElement>(dataButton ? '.rwa-data-pill, .lab-data-pill' : '.lab-dock-chip.is-on, .lab-steppers button:enabled')?.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [trigger]);
   const downloadPng = () => {
     const chart = ref.current?.querySelector<SVGSVGElement>('.obs-body svg[data-chart]');
     if (chart) return exportSvgPng(chart, `origins-${tab.id}`);
     return onPng?.() ?? Promise.reject(new Error('Chart unavailable'));
   };
   return (
-    <div className="obs-wrap" onClick={(e) => { if (e.currentTarget === e.target) onClose(); }} style={{ ['--hab' as string]: accent } as CSSProperties}>
-      <section ref={ref} className="obs-sheet" role="dialog" aria-label={`${title} Data Board`} tabIndex={-1}>
+    <div ref={wrap} className="obs-wrap" role="dialog" aria-modal="true" aria-label={`${title} Data Board`}
+      onClick={(e) => { if (e.currentTarget === e.target) onClose(); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open && !e.defaultPrevented) {
+          e.preventDefault();
+          setOpen(false);
+        }
+      }}
+      style={{ ['--hab' as string]: accent } as CSSProperties}>
+      <section ref={ref} className="obs-sheet" tabIndex={-1} inert={open && narrow || undefined}>
         <header className="obs-head">
           <h2 className="obs-title">{title}</h2>
           <div className="obs-tools">
-            <button type="button" className="obs-tool" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            <button ref={detailsButton} type="button" className="obs-tool" aria-haspopup="dialog" onClick={() => setOpen(true)}>
               {detailsLabel}
             </button>
             <button type="button" className="obs-close" onClick={onClose}>View world</button>
@@ -539,10 +577,15 @@ export function ObservatorySheet({
         </footer>
       </section>
       {open && (
-        <BoardDetails title={title} source={source} csvHref={csvHref} csvDownload={csvDownload} onPng={drawerPng ? downloadPng : undefined} embed={embed} onClose={() => setOpen(false)}>
-          {method}
-        </BoardDetails>
+        <>
+          <div className="obs-details-scrim" aria-hidden="true" onClick={() => setOpen(false)} />
+          <BoardDetails title={title} source={source} csvHref={csvHref} csvDownload={csvDownload} onPng={drawerPng ? downloadPng : undefined} embed={embed}
+            trigger={detailsButton} onClose={() => setOpen(false)}>
+            {method}
+          </BoardDetails>
+        </>
       )}
+      {dock}
     </div>
   );
 }
@@ -552,7 +595,7 @@ function CsvControl({ href, download, label }: { href?: string; download?: () =>
   return download ? <button type="button" className="obs-tool" onClick={download}>{label}</button> : null;
 }
 
-function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClose, children }: {
+function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClose, trigger, children }: {
   title: string;
   source: string;
   csvHref?: string;
@@ -560,6 +603,7 @@ function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClo
   onPng?: () => Promise<void>;
   embed: string;
   onClose: () => void;
+  trigger: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -567,21 +611,17 @@ function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClo
   const [saving, setSaving] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
   useLayoutEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
+    dialog?.querySelector('button')?.focus({ preventScroll: true });
+    return () => queueMicrotask(() => {
+      if (!dialog?.isConnected) trigger.current?.focus({ preventScroll: true });
+    });
+  }, [trigger]);
   return (
     <dialog
       ref={ref}
+      open
       className="obs-details"
       aria-labelledby="obs-details-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div className="obs-details-panel">
         <header className="obs-details-head">
@@ -620,6 +660,21 @@ function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClo
   );
 }
 
+function keepDialogFocus(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'defaultPrevented' | 'preventDefault'>, root: HTMLElement, fallback?: HTMLElement | null) {
+  if (e.key !== 'Tab' || e.defaultPrevented) return;
+  const controls = [...root.querySelectorAll<HTMLElement>(
+    'a[href], button:enabled, input:enabled:not([type="hidden"]), select:enabled, textarea:enabled, summary, [tabindex]',
+  )].filter((el) =>
+    el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') &&
+    (el.matches('summary') || !el.closest('details:not([open])')) &&
+    el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible',
+  );
+  const active = document.activeElement;
+  if (controls.some((el) => el === active) && active !== (e.shiftKey ? controls[0] : controls.at(-1))) return;
+  e.preventDefault();
+  (e.shiftKey ? controls.at(-1) ?? fallback : controls[0] ?? fallback)?.focus();
+}
+
 // --- Drawer -----------------------------------------------------------------------------------
 
 /** A slide-over panel on the right (a bottom sheet on phones). Escape closes it and returns focus. */
@@ -630,26 +685,12 @@ export function LabDrawer({ title, onClose, children }: { title: string; onClose
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
-  function keepFocus(e: ReactKeyboardEvent<HTMLDialogElement>) {
-    if (e.key !== 'Tab') return;
-    const controls = [...e.currentTarget.querySelectorAll<HTMLElement>(
-      'a[href], button:enabled, summary, [tabindex="0"]',
-    )].filter((el) =>
-      el.getClientRects().length > 0 &&
-      getComputedStyle(el).visibility === 'visible' &&
-      (el.matches('summary') || !el.closest('details:not([open])')),
-    );
-    const edge = e.shiftKey ? controls[0] : controls.at(-1);
-    if (document.activeElement !== edge) return;
-    e.preventDefault();
-    (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
-  }
   return (
     <dialog
       ref={ref}
       className="lab-drawer"
       aria-label={title}
-      onKeyDown={keepFocus}
+      onKeyDown={(e) => keepDialogFocus(e, e.currentTarget, ref.current)}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => {
         if (e.target !== e.currentTarget) return;

@@ -1189,10 +1189,8 @@ export function computeMatchedBestTrade(pnlTokens: RawPnlToken[], hatchDate: str
 }
 
 /**
- * The wallet's rolling year (today and the 364 days before it): totals, a 12-month rhythm ending in
- * today's UTC month, its busiest month and day, top tokens, habitats and its daily rhythm. Pure: trades and
- * transfers in, token metadata through `resolveToken`. Activity in the window's partial oldest month counts
- * in the totals but has no bar, because the rhythm is exactly 12 calendar months.
+ * The wallet's rolling year (today and the 364 days before it): totals, every UTC calendar
+ * month the window touches, its busiest month and day, top tokens, habitats and daily rhythm.
  *
  * A swap is one transaction: routed legs sharing a tx_hash count once, at the largest leg's volume.
  * Inbound dust transfers are spam and count only in `spamPingsBlocked`. The all-time `pnlTokens` ledger
@@ -1212,21 +1210,27 @@ export function buildWalletYearInReview(opts: {
   const windowTo = today;
   const inWindow = (date: string | null): date is string => date !== null && date >= windowFrom && date <= windowTo;
 
-  const year = Number(today.slice(0, 4));
-  const month = Number(today.slice(5, 7)) - 1;
   const monthlyActivity: WalletYearMonth[] = [];
   const monthIndex = new Map<string, WalletYearMonth>();
-  for (let i = 11; i >= 0; i--) {
-    const d = new Date(Date.UTC(year, month - i, 1));
+  const firstMonth = windowFrom.slice(0, 7);
+  const lastMonth = windowTo.slice(0, 7);
+  const monthStart = new Date(`${firstMonth}-01T00:00:00Z`);
+  for (; monthStart.toISOString().slice(0, 7) <= lastMonth; monthStart.setUTCMonth(monthStart.getUTCMonth() + 1)) {
+    const month = monthStart.toISOString().slice(0, 7);
+    const partial = (month === firstMonth && !windowFrom.endsWith('-01'))
+      || (month === lastMonth && addDays(windowTo, 1).startsWith(month));
+    const label = MONTH_LABELS[monthStart.getUTCMonth()];
     const entry: WalletYearMonth = {
-      month: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`,
-      label: MONTH_LABELS[d.getUTCMonth()],
+      month,
+      label: partial || ((month === firstMonth || month === lastMonth) && firstMonth.slice(5) === lastMonth.slice(5))
+        ? `${label} '${month.slice(2, 4)}`
+        : label,
       trades: 0,
       transfers: 0,
       volumeUsd: 0,
     };
     monthlyActivity.push(entry);
-    monthIndex.set(entry.month, entry);
+    monthIndex.set(month, entry);
   }
 
   const activeDates = new Set<string>();
@@ -1270,11 +1274,9 @@ export function buildWalletYearInReview(opts: {
     volumeUsd += volume;
     activeDates.add(date);
     addRhythm(swap.key, swap.ts);
-    const m = monthIndex.get(date.slice(0, 7));
-    if (m) {
-      m.trades++;
-      m.volumeUsd += volume;
-    }
+    const m = monthIndex.get(date.slice(0, 7))!;
+    m.trades++;
+    m.volumeUsd += volume;
     const day = days.get(date) ?? { date, trades: 0, volumeUsd: 0 };
     day.trades++;
     day.volumeUsd += volume;
@@ -1327,8 +1329,7 @@ export function buildWalletYearInReview(opts: {
     transfersCount++;
     activeDates.add(date);
     addRhythm(a?.tx_hash || transfer.id || `transfer:${transfersCount}`, Date.parse(a!.block_timestamp!));
-    const m = monthIndex.get(date.slice(0, 7));
-    if (m) m.transfers++;
+    monthIndex.get(date.slice(0, 7))!.transfers++;
   }
 
   for (const m of monthlyActivity) m.volumeUsd = round2(m.volumeUsd);
@@ -1983,6 +1984,8 @@ async function measureHatchlingShare(cfg: CoinGeckoConfig, trades: RawTrade[]): 
 
 // --- Public entry point ---
 
+const WALLET_CACHE_VERSION = 15;
+
 /**
  * The wallet's whole life (stops 01–11), cached 15 minutes per address. Progress is emitted while the
  * hatch scan runs so the incubating scene can show real work, not a fake spinner.
@@ -1995,7 +1998,7 @@ export async function getWalletLife(
 ): Promise<WalletLife> {
   if (!isValidSolanaAddress(address)) throw new InvalidWalletAddressError(address);
 
-  const key = `origins:wallet:v14:${address}:${todayIso()}`;
+  const key = `origins:wallet:v${WALLET_CACHE_VERSION}:${address}:${todayIso()}`;
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });

@@ -3684,6 +3684,7 @@
 }
 .obs-details {
   position: fixed;
+  z-index: 10;
   inset: 0 0 0 auto;
   box-sizing: border-box;
   width: min(100%, 620px);
@@ -3699,7 +3700,10 @@
   font: 500 14px/1.55 var(--font);
   pointer-events: auto;
 }
-.obs-details::backdrop {
+.obs-details-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
   background: rgba(8, 6, 24, 0.68);
 }
 .obs-details-panel {

@@ -76,7 +76,7 @@ test('parseSolanaRwaRegistry reduces the API envelope and normalizes invalid fie
   assert.throws(() => parseSolanaRwaRegistry({ items: [{}] }), /no readable registry rows/);
 });
 
-test('merge joins by mint and retains the full catalog behind the world leaderboard', async () => {
+test('merge joins by mint and catalog queries and CSV export use every merged row', () => {
   const registry = [
     registryItem('joined', { rwaValueUsd: 1000 }),
     registryItem(' joined ', { category: 'Equities', rwaValueUsd: 2000, alliumValueUsd: 8000 }),
@@ -106,7 +106,7 @@ test('merge joins by mint and retains the full catalog behind the world leaderbo
   assert.deepEqual(result.countsByBucket, { stocks: 2, treasuries: 100, gold: 2, creditFunds: 1 });
   assert.equal(result.solanaMarketCapTotalUsd, 3822);
   assert.equal(result.solanaScopedCount, 104);
-  assert.equal(result.items.length, 100);
+  assert.equal(result.items.length, 105);
   assert.deepEqual(result.items.slice(0, 5).map((item) => item.mint), ['registry-cap', 'joined', 'cg-only', 'allium', 'cg-cap']);
   assert.equal(new Set(result.items.map((item) => item.mint)).size, result.items.length);
   const [unmatched, joined, cgRetained, allium, cgCap] = result.items;
@@ -122,13 +122,16 @@ test('merge joins by mint and retains the full catalog behind the world leaderbo
   assert.deepEqual(cgRetained, cgOnly);
   assert.deepEqual([allium.marketCapUsd, allium.marketCapScope], [800, 'solana']);
   assert.deepEqual([cgCap.marketCapUsd, cgCap.marketCapScope], [22, 'solana']);
-  const last = await querySolanaRwaCatalog({ q: 'bond', bucket: 'treasuries', sort: 'symbol', dir: 'asc', limit: 25, offset: 75 });
+  const last = querySolanaRwaCatalog({ q: 'bond', bucket: 'treasuries', sort: 'symbol', dir: 'asc', limit: 25, offset: 75 }, result);
   assert.equal(last.totalCatalogCount, 105);
   assert.equal(last.filteredCount, 100);
   assert.equal(last.items.length, 25);
   assert.equal(last.items.at(-1)?.mint, 'bond-99');
-  const all = await querySolanaRwaCatalog({ limit: Infinity });
-  assert.equal(formatRwaCatalogCsv(all.items).split('\r\n').length, 106);
+  const all = querySolanaRwaCatalog({ limit: Infinity }, result);
+  const csv = formatRwaCatalogCsv(all.items).split('\r\n').slice(1);
+  assert.equal(all.totalCatalogCount, result.totalCount);
+  assert.equal(csv.length, result.totalCount);
+  assert.ok(csv.some((row) => row.includes(',cg-only,')));
 });
 
 test('fetchSolanaRwaRegistry returns null without network access for a missing or blank API key', async (t) => {

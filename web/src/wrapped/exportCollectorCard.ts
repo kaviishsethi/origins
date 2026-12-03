@@ -1,13 +1,6 @@
-// Solana Wrapped collector card export: the Holo finale (the deck's last card) as a PNG, in 4:5
-// (1080×1350, the X feed) or 9:16 (1080×1920, Stories and the mobile share sheet). The taller format keeps
-// the same header and spreads its extra 570 px over every band (room above the art, a taller art window, the
-// gaps around the title and traits, and taller stat rows), so no band is left empty.
-//
-// Same pipeline as the wallet share card (wallet/exportCard.ts): one self-contained SVG string with the
-// real master creature from ART, a mini terrain of the Wrapped year (the trailing 365 days of world.daily),
-// and Outfit inlined as data:
-// URIs, rasterised client-side through <img> → <canvas>. Nothing external is referenced, so the canvas is
-// never CORS-tainted. Flat editorial palette only; the foil is white stripes at low opacity.
+// Solana Wrapped exports 4:5 feed PNGs and 9:16 story PNGs. Moments draw directly to
+// Canvas 2D. The Holo finale rasterizes a self-contained SVG with its creature, terrain,
+// foil and embedded Outfit font.
 
 import { ART, type ArtKey } from '../art/registry.ts';
 import { INK } from '../world/palettes.ts';
@@ -15,7 +8,7 @@ import { buildPriceSampler, computeLogBounds } from '../world/terrain.ts';
 import type { WorldData } from '../../../shared/types.ts';
 import { embeddedOutfitCss } from '../wallet/exportCard.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
-import { WRAPPED_YEAR_DAYS, wrappedYearDaily, type WrappedDeck, type WrappedHoloTier } from './wrappedDeck.ts';
+import { WRAPPED_YEAR_DAYS, wrappedYearDaily, type CardAccent, type WrappedCard, type WrappedChart, type WrappedDeck, type WrappedHoloTier } from './wrappedDeck.ts';
 
 export type CardExportFormat = '4:5' | '9:16';
 
@@ -202,7 +195,9 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   const title = holo.title;
   const titleSize = fitSize(title, 66, 860, -1);
   // One line under the title: the card's own sub line (the persona's share line on a wallet), never the title.
-  const shareLine = [holo.heroSub, deck.shareLine].find((s) => !!s && s !== title) ?? '';
+  const shareLine = deck.kind === 'solana'
+    ? `${holo.heroValue} · ${holo.heroSub}`
+    : [holo.heroSub, deck.shareLine].find((s) => !!s && s !== title) ?? '';
   const traits = (holo.traits ?? []).slice(0, 2);
   // A wallet card prints its four personal facts (top token, home DEX, swaps, best trade or their fallbacks).
   const stats = holo.stats.slice(0, 4);
@@ -268,49 +263,413 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
 </svg>`;
 }
 
-/**
- * Rasterise the collector card to a PNG blob at exactly its format's size. Wrap it in a File for
- * `navigator.share({ files })`, or hand it to `downloadCollectorCard`.
- */
-export async function renderCollectorCardBlob(deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5'): Promise<Blob> {
-  const { width, height } = COLLECTOR_CARD_SIZES[format];
-  const svg = buildCollectorCardSvg(deck, world, await embeddedOutfitCss(), format);
-  const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('The collector card image could not be drawn.'));
-      img.src = svgUrl;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('This browser cannot export images.');
-    ctx.drawImage(image, 0, 0, width, height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The collector card PNG could not be encoded.'))), 'image/png');
-    });
-  } finally {
-    URL.revokeObjectURL(svgUrl);
+const MOMENT_ACCENT: Record<CardAccent, string> = {
+  amber: '#f4b942', gold: '#f4b942', teal: '#4fd1a5', sky: '#9cdfff', coral: '#f99c92',
+};
+
+function canvasText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color = IVORY, weight = 700, maxWidth = 904) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  const measured = ctx.measureText(text).width;
+  if (measured > maxWidth) ctx.font = `${weight} ${size * maxWidth / measured}px ${FONT}`;
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+function canvasPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number, color: string | CanvasGradient, border?: string) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.fillStyle = color;
+  ctx.fill();
+  if (border) {
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 }
 
-/** The PNG's file name: `solana-wrapped-<address8|edition year>[-story].png`. */
-export function collectorCardFileName(deck: WrappedDeck, format: CardExportFormat = '4:5'): string {
+function circle(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, color: string, width = 0, start = 0, end = Math.PI * 2) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, start, end);
+  if (width) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+}
+
+function strokeLine(ctx: CanvasRenderingContext2D, color: string, width: number, points: ReadonlyArray<readonly [number, number]>) {
+  ctx.beginPath();
+  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+/** Data and artwork use the same chart points and pins as the reveal. */
+function drawMomentChart(ctx: CanvasRenderingContext2D, chart: WrappedChart, accent: string) {
+  const left = 108, top = 65, right = 842, bottom = 343;
+  const step = (right - left) / Math.max(chart.points.length - 1, 1);
+  const points = chart.points.map(({ value }, i) => [
+    left + step * i, bottom - (bottom - top) * (value - chart.yMin) / (chart.yMax - chart.yMin),
+  ] as const);
+  chart.points.forEach((p, i) => {
+    if (!p.shaded) return;
+    const x = points[i][0];
+    ctx.fillStyle = accent + '24';
+    ctx.fillRect(Math.max(left, x - step / 2), top, Math.min(right, x + step / 2) - Math.max(left, x - step / 2), bottom - top);
+  });
+  for (const y of [top, (top + bottom) / 2, bottom]) strokeLine(ctx, '#ffffff2b', 1, [[left, y], [right, y]]);
+  canvasText(ctx, chart.yMaxLabel, 15, top + 7, 22, MUTED, 600, 82);
+  canvasText(ctx, chart.yMinLabel, 15, bottom + 7, 22, MUTED, 600, 82);
+  if (chart.kind === 'spikes') {
+    for (const [x, y] of points) strokeLine(ctx, accent + 'bb', Math.max(2, step * 0.62), [[x, bottom], [x, y]]);
+  } else {
+    const trace = () => {
+      ctx.moveTo(points[0][0], points[0][1]);
+      points.slice(1).forEach(([x, y], i) => {
+        const [px, py] = points[i];
+        const mid = (px + x) / 2;
+        ctx.bezierCurveTo(mid, py, mid, y, x, y);
+      });
+    };
+    const fill = ctx.createLinearGradient(0, top, 0, bottom);
+    fill.addColorStop(0, accent + '60');
+    fill.addColorStop(1, accent + '06');
+    ctx.beginPath();
+    trace();
+    ctx.lineTo(right, bottom);
+    ctx.lineTo(left, bottom);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.beginPath();
+    trace();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+  for (const pin of chart.pins) {
+    const [x, y] = points[pin.index];
+    const color = pin.accent ? MOMENT_ACCENT[pin.accent] : accent;
+    const labelX = Math.max(left, Math.min(x - 112, right - 224));
+    const labelY = y < 118 ? y + 28 : y - 55;
+    strokeLine(ctx, color, 2, [[x, y], [x, y < 118 ? labelY : labelY + 40]]);
+    circle(ctx, x, y, 8, color);
+    canvasPanel(ctx, labelX, labelY, 224, 40, 10, OBSIDIAN, color);
+    ctx.textAlign = 'center';
+    canvasText(ctx, pin.label, labelX + 112, labelY + 27, 22, IVORY, 700, 202);
+    ctx.textAlign = 'left';
+  }
+  canvasText(ctx, chart.xStartLabel, left, bottom + 35, 22, MUTED);
+  ctx.textAlign = 'right';
+  canvasText(ctx, chart.xEndLabel, right, bottom + 35, 22, MUTED);
+  ctx.textAlign = 'left';
+}
+
+function drawMomentVisual(ctx: CanvasRenderingContext2D, card: WrappedCard, accent: string) {
+  const { ringCompare, firstSwapVisual, shieldVisual, ladderVisual, clockHours, chart, podium, bars, rhythm } = card;
+  const tau = Math.PI * 2;
+  const polar = (x: number, y: number, r: number, turn: number): [number, number] =>
+    [x + r * Math.sin(tau * turn), y - r * Math.cos(tau * turn)];
+  const ticks = (x: number, y: number, radius: number, count: number, major: number) => {
+    for (let i = 0; i < count; i++) {
+      strokeLine(ctx, i % major === 0 ? '#ffffffaa' : '#ffffff42', 2,
+        [polar(x, y, radius, i / count), polar(x, y, radius - (i % major === 0 ? 13 : 6), i / count)]);
+    }
+  };
+
+  if (ringCompare) {
+    const x = 235, y = 200;
+    const outer = MOMENT_ACCENT.sky;
+    const ratio = parseFloat(ringCompare.innerValue.replace('~', '')) / (parseFloat(ringCompare.outerValue) * 1000);
+    ticks(x, y, 169, 64, 8);
+    ctx.shadowBlur = 22;
+    ctx.shadowColor = outer;
+    circle(ctx, x, y, 138, outer, 8);
+    ctx.shadowColor = accent;
+    circle(ctx, x, y, 101, accent, 9, -Math.PI / 2, -Math.PI / 2 + tau * ratio);
+    ctx.shadowBlur = 0;
+    circle(ctx, x, y, 101, accent + '55', 3);
+    strokeLine(ctx, accent + '88', 2, [[x, y - 101], [424, y - 101], [424, 252], [448, 252]]);
+    canvasText(ctx, ringCompare.outerValue, 469, 136, 72, outer);
+    canvasText(ctx, ringCompare.outerLabel, 472, 174, 25, IVORY, 600);
+    canvasText(ctx, card.heroValue, 469, 273, 80, accent);
+    canvasText(ctx, ringCompare.innerLabel, 472, 312, 25, IVORY, 600);
+    return;
+  }
+
+  if (card.visualKind === 'dual-client' && bars) {
+    for (const [i, engine] of bars.entries()) {
+      const x = 30 + i * 426;
+      const color = MOMENT_ACCENT[engine.accent];
+      const glass = ctx.createLinearGradient(x, 49, x + 394, 351);
+      glass.addColorStop(0, color + '26');
+      glass.addColorStop(1, '#111020');
+      canvasPanel(ctx, x, 49, 394, 302, 26, glass, color + '77');
+      const cx = x + 77, cy = 127;
+      circle(ctx, cx, cy, 44, color, 4);
+      circle(ctx, cx, cy, 12, color, 4);
+      for (let spoke = 0; spoke < 6; spoke++) {
+        strokeLine(ctx, color, 4, [polar(cx, cy, 13, spoke / 6), polar(cx, cy, 44, spoke / 6)]);
+      }
+      canvasText(ctx, engine.label, x + 31, 221, 37);
+      canvasText(ctx, engine.valueText, x + 31, 264, 27, MUTED, 600);
+      circle(ctx, x + 39, 306, 6, color);
+      canvasText(ctx, 'Production', x + 55, 313, 22, IVORY, 600);
+    }
+    return;
+  }
+
+  if (firstSwapVisual || clockHours) {
+    const x = 440, y = 200, radius = 178;
+    circle(ctx, x, y, radius, accent + '15');
+    circle(ctx, x, y, radius, accent, 3);
+    ticks(x, y, radius - 11, 48, 4);
+    circle(ctx, x, y, 115, accent + '55', 2);
+    if (firstSwapVisual) {
+      const { hourUtc, minuteUtc, symbol } = firstSwapVisual;
+      strokeLine(ctx, MOMENT_ACCENT.gold, 8, [[x, y], polar(x, y, 96, (hourUtc + minuteUtc / 60) / 24)]);
+      strokeLine(ctx, accent, 4, [[x, y], polar(x, y, 132, minuteUtc / 60)]);
+      circle(ctx, x, y, 8, IVORY);
+      canvasPanel(ctx, x - 94, 265, 188, 48, 24, OBSIDIAN, accent);
+      ctx.textAlign = 'center';
+      canvasText(ctx, symbol, x, 298, 28, IVORY, 700, 160);
+      ctx.textAlign = 'left';
+    } else if (clockHours) {
+      const max = Math.max(1, ...clockHours);
+      const peak = clockHours.indexOf(max);
+      clockHours.forEach((value, hour) => {
+        strokeLine(ctx, hour === peak ? MOMENT_ACCENT.gold : accent, 6,
+          [polar(x, y, 62, hour / 24), polar(x, y, 68 + 70 * value / max, hour / 24)]);
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      if (clockHours && i * 6 === clockHours.indexOf(Math.max(...clockHours))) continue;
+      const [tx, ty] = polar(x, y, 133, i / 4);
+      ctx.textAlign = 'center';
+      canvasText(ctx, String(i * 6).padStart(2, '0'), tx, ty + 8, 23, MUTED);
+    }
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  if (ladderVisual) {
+    const { buyPrice, sellPrice, sinceYear } = ladderVisual;
+    const ladder = ctx.createLinearGradient(0, 286, 840, 110);
+    ladder.addColorStop(0, MOMENT_ACCENT.gold);
+    ladder.addColorStop(1, MOMENT_ACCENT.teal);
+    const path = [[46, 285], [318, 285], [561, 113], [834, 113]] as const;
+    ctx.beginPath();
+    path.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = ladder;
+    ctx.stroke();
+    for (const [x, y, label, price, color] of [
+      [60, 255, 'Average buy', buyPrice, MOMENT_ACCENT.gold],
+      [581, 85, 'Average sell', sellPrice, MOMENT_ACCENT.teal],
+    ] as const) {
+      canvasText(ctx, label, x, y - 51, 24, MUTED, 600);
+      canvasText(ctx, price, x, y, 44, color, 800, 245);
+    }
+    canvasText(ctx, `Since ${sinceYear}`, 60, 354, 24, MUTED, 600);
+    const roi = card.stats.find((stat) => stat.label === 'Return');
+    if (roi) {
+      canvasPanel(ctx, 640, 251, 194, 63, 13, '#10362f', MOMENT_ACCENT.teal + 'aa');
+      ctx.textAlign = 'center';
+      canvasText(ctx, `${roi.value} ${roi.label.toLowerCase()}`, 737, 291, 28, IVORY, 700, 168);
+      ctx.textAlign = 'left';
+    }
+    return;
+  }
+
+  if (shieldVisual) {
+    const x = 440, y = 200;
+    const green = MOMENT_ACCENT.teal;
+    circle(ctx, x, y, 160, green + '55', 2);
+    circle(ctx, x, y, 134, green + '25', 2);
+    const dots = Math.min(36, shieldVisual.sendersCount);
+    for (let i = 0; i < dots; i++) {
+      const [dx, dy] = polar(x, y, 160, i / dots);
+      circle(ctx, dx, dy, 4, green);
+    }
+    const shield = new Path2D('M440 87 534 118v72c0 55-34 94-94 126-60-32-94-71-94-126v-72Z');
+    ctx.shadowColor = green;
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = '#134c3f';
+    ctx.fill(shield);
+    ctx.strokeStyle = green;
+    ctx.lineWidth = 5;
+    ctx.stroke(shield);
+    ctx.shadowBlur = 0;
+    strokeLine(ctx, IVORY, 9, [[404, 196], [431, 224], [481, 170]]);
+    return;
+  }
+
+  if (chart) {
+    drawMomentChart(ctx, chart, accent);
+    return;
+  }
+
+  if (rhythm?.length) {
+    const max = Math.max(1, ...rhythm.map((b) => b.value));
+    const step = 816 / rhythm.length;
+    rhythm.forEach((bar, i) => {
+      const x = 32 + i * step, h = 244 * bar.value / max;
+      const color = bar.highlight ? MOMENT_ACCENT.gold : accent;
+      if (h > 0) canvasPanel(ctx, x + 9, 318 - h, step - 18, h, 6, color + (bar.partial ? '99' : ''));
+      ctx.textAlign = 'center';
+      canvasText(ctx, bar.label, x + step / 2, 352, 23, MUTED, 600, step - 4);
+      if (bar.highlight) canvasText(ctx, bar.valueText, Math.max(74, Math.min(806, x + step / 2)), 58, 23, IVORY, 700, 140);
+      ctx.textAlign = 'left';
+    });
+    if (card.rhythmCaption) canvasText(ctx, card.rhythmCaption, 32, 382, 22, MUTED, 600);
+    return;
+  }
+
+  if (podium?.length || bars?.length) {
+    const items = podium?.length ? podium.map((p) => ({
+      label: p.symbol, pct: p.pct, valueText: p.valueText, accent: p.pct >= 0 ? 'teal' as const : 'coral' as const,
+    })) : bars!;
+    const positive = Math.max(0, ...items.map((b) => b.pct));
+    const negative = Math.max(0, ...items.map((b) => -b.pct));
+    const range = positive + negative || 1;
+    const zero = 206 + 450 * negative / range;
+    const row = Math.min(80, 334 / items.length);
+    items.forEach((b, i) => {
+      const y = (400 - row * items.length) / 2 + i * row;
+      const dx = 450 * b.pct / range;
+      const color = MOMENT_ACCENT[b.accent];
+      canvasText(ctx, b.label, 32, y + 40, 28, IVORY, 700, 152);
+      canvasPanel(ctx, 206, y + 16, 450, 28, 14, '#ffffff1c');
+      if (dx) canvasPanel(ctx, Math.min(zero, zero + dx), y + 16, Math.abs(dx), 28, 10, color);
+      canvasText(ctx, b.valueText === card.heroValue ? 'Leader' : b.valueText, 682, y + 40, 24, IVORY, 700, 158);
+    });
+    return;
+  }
+
+  if (card.split) {
+    for (const [i, side] of [card.split.left, card.split.right].entries()) {
+      const x = 32 + i * 420;
+      canvasPanel(ctx, x, 93, 396, 214, 20, PANEL, accent + '77');
+      canvasText(ctx, side.label, x + 32, 157, 25, MUTED);
+      canvasText(ctx, side.value, x + 32, 223, 54, accent, 800, 332);
+      if (side.sub) canvasText(ctx, side.sub, x + 32, 266, 25, IVORY, 600, 332);
+    }
+  }
+}
+
+function drawMomentCard(ctx: CanvasRenderingContext2D, card: WrappedCard, height: number) {
+  const { width } = COLLECTOR_CARD_SIZES['4:5'];
+  const [light, mid, deep] = card.palette ?? [MOMENT_ACCENT[card.accent], PANEL, OBSIDIAN];
+  const extra = height - COLLECTOR_CARD_HEIGHT;
+  const tritone = ctx.createLinearGradient(0, height, width, 0);
+  tritone.addColorStop(0, deep);
+  tritone.addColorStop(0.56, mid);
+  tritone.addColorStop(1, light);
+  ctx.fillStyle = OBSIDIAN;
+  ctx.fillRect(0, 0, width, height);
+  canvasPanel(ctx, 23, 23, width - 46, height - 46, 53, tritone);
+  const shade = ctx.createLinearGradient(0, 23, 0, height - 23);
+  shade.addColorStop(0, '#0c0a1ad9');
+  shade.addColorStop(0.54, '#0c0a1a80');
+  shade.addColorStop(1, '#0c0a1ae8');
+  canvasPanel(ctx, 23, 23, width - 46, height - 46, 53, shade, light);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const x = 86, right = width - x;
+  canvasText(ctx, card.serial, x, 117, 26, IVORY, 600);
+  const badgeWidth = card.rarityLabel.length * 16 + 48;
+  canvasPanel(ctx, right - badgeWidth, 79, badgeWidth, 55, 28, light);
+  ctx.textAlign = 'center';
+  canvasText(ctx, card.rarityLabel, right - badgeWidth / 2, 115, 23, OBSIDIAN, 800);
+  ctx.textAlign = 'left';
+  strokeLine(ctx, '#ffffff48', 2, [[x, 159], [right, 159]]);
+
+  const copyShift = extra * 0.20;
+  const heroInArt = !!card.ringCompare;
+  canvasText(ctx, card.title, x, 253 + copyShift, 66, IVORY, 800);
+  if (!heroInArt) canvasText(ctx, card.heroValue, x, 380 + copyShift, 120, IVORY, 800);
+  const subY = (heroInArt ? 321 : 433) + copyShift;
+  canvasText(ctx, card.heroSub, x, subY, 35, IVORY, 500);
+  if (card.newsTag) {
+    const w = Math.min(904, card.newsTag.length * 15 + 50);
+    canvasPanel(ctx, x, subY + 36, w, 51, 25, '#0c0a1ad9', light + 'aa');
+    canvasText(ctx, card.newsTag, x + 22, subY + 70, 25, IVORY, 600, w - 44);
+  }
+
+  const hasVisual = !!(card.chart || card.bars?.length || card.rhythm?.length || card.podium?.length
+    || card.firstSwapVisual || card.ladderVisual || card.shieldVisual || card.ringCompare || card.clockHours || card.split);
+  const artTop = subY + (card.newsTag ? 125 : 73);
+  const stats = card.stats.filter((stat) => !card.ladderVisual || stat.label !== 'Return');
+  const artHeight = height - artTop - (stats.length ? 238 : 179) - extra * 0.19;
+  if (hasVisual) {
+    canvasPanel(ctx, x, artTop, right - x, artHeight, 29, '#0c0a1ac9', light + '7a');
+    const scale = Math.min(1, artHeight / 420);
+    ctx.save();
+    ctx.translate((width - 880 * scale) / 2, artTop + (artHeight - 400 * scale) / 2);
+    ctx.scale(scale, scale);
+    drawMomentVisual(ctx, card, light);
+    ctx.restore();
+  }
+
+  const statWidth = (right - x) / Math.max(1, stats.length);
+  stats.forEach((stat, i) => {
+    const sx = x + statWidth * i;
+    canvasText(ctx, stat.label, sx, height - 164, 24, IVORY, 600, statWidth - 24);
+    canvasText(ctx, stat.value, sx, height - 111, 43, TONE_FILL[stat.tone ?? 'default'], 800, statWidth - 24);
+  });
+  strokeLine(ctx, '#ffffff48', 2, [[x, height - 88], [right, height - 88]]);
+  canvasText(ctx, card.source, x, height - 54, 22, IVORY, 500);
+}
+
+/** Render the selected moment, or the full Holo collector card for a pack share. */
+export async function renderCollectorCardBlob(
+  deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5', card?: WrappedCard,
+): Promise<Blob> {
+  const { width, height } = COLLECTOR_CARD_SIZES[format];
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('This browser cannot export images.');
+
+  if (card && card.rarity !== 'holo') {
+    await document.fonts.ready;
+    drawMomentCard(ctx, card, height);
+  } else {
+    const svg = buildCollectorCardSvg(deck, world, await embeddedOutfitCss(), format);
+    const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    try {
+      const image = new Image();
+      image.src = svgUrl;
+      await image.decode();
+      ctx.drawImage(image, 0, 0, width, height);
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+    }
+  }
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The collector card PNG could not be encoded.'))), 'image/png');
+  });
+}
+
+/** The PNG's file name includes the edition or wallet and, for moments, the selected card. */
+export function collectorCardFileName(deck: WrappedDeck, format: CardExportFormat = '4:5', card?: WrappedCard): string {
   const tag = deck.kind === 'wallet' ? deck.address?.slice(0, 8) ?? 'wallet' : deck.packEdition.slice(-4);
-  return `solana-wrapped-${tag}${format === '9:16' ? '-story' : ''}.png`;
+  return `solana-wrapped-${tag}${card && card.rarity !== 'holo' ? `-${card.id}` : ''}${format === '9:16' ? '-story' : ''}.png`;
 }
 
 /** Render and download the collector card PNG. */
-export async function downloadCollectorCard(deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5'): Promise<void> {
-  const blob = await renderCollectorCardBlob(deck, world, format);
+export async function downloadCollectorCard(deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5', card?: WrappedCard): Promise<void> {
+  const blob = await renderCollectorCardBlob(deck, world, format, card);
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement('a');
     a.href = url;
-    a.download = collectorCardFileName(deck, format);
+    a.download = collectorCardFileName(deck, format, card);
     document.body.appendChild(a);
     a.click();
     a.remove();

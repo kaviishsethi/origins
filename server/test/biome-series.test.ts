@@ -239,6 +239,31 @@ test('withDailyVenueSeries attaches the series once and cites it once', () => {
   assert.equal(withDailyVenueSeries(lab(), []).dailyVenueSeries, undefined);
 });
 
+test('Dispatch headline, chart, prose and thread use the same dated DEX snapshot and Wilson bounds', () => {
+  const snapshot = lab();
+  snapshot.economicsHeadline = economicsHeadline(snapshot)!;
+  snapshot.dexes[0].day30RatePct = 0;
+  snapshot.dailyVenueSeries = Array.from({ length: 30 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 10, i + 1)).toISOString().slice(0, 10),
+    volumeByDex: { 'pump-fun': 10e6, pumpswap: 40e6, raydium: 30e6, meteora: 10e6, orca: 10e6 },
+    feesByDex: { 'pump-fun': 1e6, pumpswap: 2e6, raydium: 0.5e6, meteora: 0.25e6, orca: 0.25e6 },
+  }));
+  const world = { eras: [], livePrice: { usd: 142.5, change24hPct: -2.3 } } as unknown as WorldData;
+  const dispatch = buildFieldDispatch(world, snapshot, [], NOW);
+  const chart = dispatch.dexChart!;
+  const pump = chart.venues.filter((v) => v.dexId === 'pump-fun' || v.dexId === 'pumpswap');
+  const sum = (field: 'fees30dUsd' | 'feeShare30dPct' | 'volumeShare30dPct') =>
+    pump.reduce((total, venue) => total + venue[field], 0);
+  const finding = `Pump.fun + PumpSwap took ${sum('feeShare30dPct')}% of 5-venue 30d fees ($${sum('fees30dUsd') / M}M) on ${sum('volumeShare30dPct')}% of volume`;
+  assert.equal(chart.through, '2026-11-30');
+  assert.equal(dispatch.headline, finding);
+  assert.ok(dispatch.xThread[0].includes(finding));
+  assert.ok(dispatch.summaryParagraph.includes(finding));
+  assert.match(dispatch.summaryParagraph, /0% on Pump\.fun \(95% CI 0\.0–6\.0%, n=60\)/);
+  assert.match(dispatch.xThread.join('\n'), /Pump\.fun 0% \(95% CI 0\.0–6\.0%, n=60\)/);
+  assert.doesNotMatch([dispatch.summaryParagraph, ...dispatch.bullets, ...dispatch.xThread].join('\n'), /±/);
+});
+
 test('formatDexEconomicsCsv: RFC 4180, one row per venue, the same numbers as the board and headline', () => {
   const l = withUsage(lab(false), Object.fromEntries(lab().dexes.map((d) => [d.dexId, d.usage24h!])));
   l.dexes = l.dexes.map((d) => (d.dexId === 'meteora' ? { ...d, name: 'Meteora, "DLMM"' } : d));

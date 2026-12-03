@@ -11,7 +11,7 @@
 //   4 · Top products (bond hall): a colonnade whose marquee names the top tokenized products.
 //   5 · Tokenized gold (gold mint): the landmark keeps the 90-day strata art; the board reads the 1-year series.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OffHoursPoint, RwaBiomeData, SolanaRwaAsset, TradFiScaleItem } from '../../../shared/types.ts';
 import { ART, ArtSharedDefs, ArtSprite } from '../art/registry.ts';
 import { AnimatedCreature, ParticleCanvas, type GeckoPose } from '../anim/index.ts';
@@ -211,7 +211,7 @@ export function FirstCitiesWorld({
         <h1 className="lab-world-title">RWAs vs. Wall Street</h1>
       </header>
 
-      {!(board.open && narrow) && (
+      {!board.open && (
         <div className="lab-world-hud rwa-hud" role="group" aria-label="Milestones">
           {split ? (
             <div className="lab-steppers">
@@ -223,7 +223,7 @@ export function FirstCitiesWorld({
               </button>
             </div>
           ) : (
-            <TabDock tabs={tabs} index={index} onPick={go} reading={board.open} label={board.open ? 'Data boards' : 'Walk to a milestone'} />
+            <TabDock tabs={tabs} index={index} onPick={go} reading={false} label="Walk to a milestone" />
           )}
           {!board.open && (
             <button type="button" className="rwa-data-pill" onClick={board.show} aria-label={`Open the ${district.title} Data Board`}>
@@ -241,6 +241,12 @@ export function FirstCitiesWorld({
           index={index}
           onTab={go}
           narrow={narrow}
+          trigger={board.trigger}
+          dock={!narrow && (
+            <div className="lab-world-hud rwa-hud">
+              <TabDock tabs={tabs} index={index} onPick={go} reading label="Data boards" />
+            </div>
+          )}
           csvHref={district.id === 'plaza' ? catalog.csvHref : district.id === 'mint' ? undefined : '/api/rwa.csv'}
           csvDownload={district.id === 'mint' && data ? () => exportGoldCsv(data) : undefined}
           boardExport={district.id === 'plaza' ? { csvHref: catalog.csvHref } : undefined}
@@ -356,6 +362,15 @@ function CityStage(p: StageProps) {
     return { openR, worldW, gap, stops, k, flats, terrain, skyBase, towers, far, ceil };
   }, [w, h, n, split]);
 
+  const zoom = reducedMotion ? 1 : 1.05;
+  const [ax, ay] = geo?.stops[index] ?? [0, 0];
+  const tx = !geo ? 0 : split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : (geo.openR / 2 - ax) * 0.08;
+  // Convert the viewport gutters into the camera's SVG coordinates.
+  const gutter = split ? 24 : 56;
+  const offset = tx + ax * (1 - zoom);
+  const labelLeft = (gutter + 2 - offset) / zoom;
+  const labelRight = (w - gutter - 2 - offset) / zoom;
+
   const { data, citizens, scaleId, assetId, clockTs } = p;
   const districts = useMemo(() => {
     if (!geo) return null;
@@ -363,7 +378,7 @@ function CityStage(p: StageProps) {
       const [x, y] = geo.stops[i];
       return (
         <District key={d.id} i={i} x={x} y={y} k={geo.k} flat={geo.flats[i]} profile={geo.terrain.profile} active={i === index} onPick={() => cb.current.onPick(i)} label={split && i !== index ? '' : districtStat(d.id, data)}>
-          {d.id === 'stack' && data && <VaultTowers x={x} y={y} k={geo.k} ceil={geo.ceil} items={data.tradfiScale} selected={scaleId} onSelect={(id) => cb.current.onScale(id)} compact={split} />}
+          {d.id === 'stack' && data && <VaultTowers x={x} y={y} k={geo.k} ceil={geo.ceil} items={data.tradfiScale} selected={scaleId} onSelect={(id) => cb.current.onScale(id)} compact={split} labelLeft={index === 0 ? labelLeft : undefined} labelRight={labelRight} />}
           {d.id === 'clock' && <ClockTower x={x} y={y} k={geo.k} ceil={geo.ceil} day={day} ts={clockTs} onSky={() => cb.current.onSky()} compact={split} />}
           {d.id === 'plaza' && <Plaza x={x + geo.flats[i] * 0.16} y={y} k={geo.k} width={geo.flats[i] * 1.62} citizens={citizens} selected={assetId} onSelect={(id) => cb.current.onAsset(id)} reducedMotion={reducedMotion} />}
           {d.id === 'hall' && data && <BondHall x={x} y={y} k={geo.k} ceil={geo.ceil} data={data} />}
@@ -372,16 +387,10 @@ function CityStage(p: StageProps) {
       );
     });
     // clockTs is minute-resolution for the face; while no hour is scrubbed it is "now", so key it to the minute.
-  }, [geo, index, data, citizens, scaleId, assetId, day, Math.floor(clockTs / 60000), split, reducedMotion]);
+  }, [geo, index, data, citizens, scaleId, assetId, day, Math.floor(clockTs / 60000), split, reducedMotion, labelLeft, labelRight]);
 
-  let cam = '';
-  let farShift = 0;
-  if (geo) {
-    const [ax, ay] = geo.stops[index];
-    const tx = split ? Math.max(w - geo.worldW, Math.min(0, w / 2 - ax)) : (geo.openR / 2 - ax) * 0.08;
-    cam = cameraTransform(tx, 0, ax, ay, reducedMotion ? 1 : 1.05);
-    farShift = tx * 0.35;
-  }
+  const cam = cameraTransform(tx, 0, ax, ay, zoom);
+  const farShift = tx * 0.35;
 
   return (
     <div ref={ref} inert={reading || undefined} aria-hidden={reading || undefined} className={`lab-stage${reducedMotion ? ' is-still' : ''}`}>
@@ -598,6 +607,8 @@ function VaultTowers({
   selected,
   onSelect,
   compact,
+  labelLeft,
+  labelRight,
 }: {
   x: number;
   y: number;
@@ -607,6 +618,8 @@ function VaultTowers({
   selected: TradFiScaleItem['id'];
   onSelect: (id: TradFiScaleItem['id']) => void;
   compact: boolean;
+  labelLeft?: number;
+  labelRight: number;
 }) {
   const list = stackClasses(items);
   // The tallest tower's three stacked labels (share, value, name: ~50 px) stay under `ceil`.
@@ -641,24 +654,42 @@ function VaultTowers({
             <rect x={mx + mw * 0.12} y={y - mh + 6} width={mw * 0.1} height={Math.max(0, mh - 12)} rx={2} fill="#fff" opacity=".22" />
             <rect x={mx + mw - 11 * k} y={y - bh} width={9 * k} height={bh} rx={1.5} fill="#f4b942" />
             <circle cx={mx + mw - 6.5 * k} cy={y - bh} r={9 * k} fill="#f4b942" opacity=".3" className="lab-vault-spark" />
-            {speak && (
-              <>
-                {on && (
-                  <text className="lab-vault-share" x={mx + mw / 2} y={y - mh - 36} textAnchor="middle">
-                    {fmtShare(s.sharePct)} onchain
-                  </text>
-                )}
-                <text className="lab-vault-value" x={mx + mw / 2} y={y - mh - 21} textAnchor="middle">
-                  {fmtCompactUsd(s.tradfiUsd)}
-                </text>
-                <text className="lab-vault-name" x={mx + mw / 2} y={y - mh - 8} textAnchor="middle">
-                  {TOWER_NAME[s.id]}
-                </text>
-              </>
-            )}
+            {speak && <VaultLabel x={mx + mw / 2} y={y - mh}
+              share={on ? `${fmtShare(s.sharePct)} onchain` : null}
+              value={fmtCompactUsd(s.tradfiUsd)} name={TOWER_NAME[s.id]}
+              left={i === 0 || compact ? labelLeft : undefined} right={labelRight} />}
           </g>
         );
       })}
+    </g>
+  );
+}
+
+function VaultLabel({ x, y, share, value, name, left, right }: {
+  x: number; y: number; share: string | null; value: string; name: string; left?: number; right: number;
+}) {
+  const ref = useRef<SVGGElement>(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const label = ref.current;
+    if (!label || left === undefined) {
+      setShift(0);
+      return;
+    }
+    const measure = () => {
+      const box = label.getBBox();
+      setShift(Math.max(left - box.x, Math.min(0, right - box.x - box.width)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [x, share, value, name, left, right]);
+  return (
+    <g ref={ref} transform={`translate(${shift} 0)`} textAnchor="middle" pointerEvents="none">
+      {share && <text className="lab-vault-share" x={x} y={y - 36}>{share}</text>}
+      <text className="lab-vault-value" x={x} y={y - 21}>{value}</text>
+      <text className="lab-vault-name" x={x} y={y - 8}>{name}</text>
     </g>
   );
 }

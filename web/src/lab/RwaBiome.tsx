@@ -541,8 +541,8 @@ export function SolanaBoard({ data, selected, query }: { data: RwaBiomeData; sel
         <div className="obs-catalog-page">
           <span className="obs-note" role="status">{error ? 'Catalog unavailable.' : !page ? 'Loading assets…' : count ? `Showing ${catalogNumber(offset + 1)}–${catalogNumber(offset + page.items.length)} of ${catalogNumber(count)} ${q.trim() ? 'matches' : 'assets'}` : 'No matching assets'}</span>
           {error ? <button className="obs-tool" type="button" onClick={query.retry}>Retry</button> : <div className="obs-board-export" aria-label="Catalog pagination">
-            <button className="obs-tool" type="button" disabled={!page || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Prev</button>
-            <button className="obs-tool" type="button" disabled={!page || offset + PAGE_SIZE >= count} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button>
+            <button className="obs-tool" type="button" disabled={!page || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Prev page</button>
+            <button className="obs-tool" type="button" disabled={!page || offset + PAGE_SIZE >= count} onClick={() => setOffset(offset + PAGE_SIZE)}>Next page</button>
           </div>}
         </div>
         <div className="obs-scroll obs-fit" tabIndex={0} aria-label="Solana RWA tokens">

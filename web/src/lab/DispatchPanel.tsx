@@ -7,15 +7,21 @@ import type { Resource } from './useExtinctionLab.ts';
 import { numberedThread, useCopy } from './share.ts';
 import { Attribution } from '../components/Attribution.tsx';
 import { ChartTip, FONT, INK, METRIC, useChartSize } from './chartKit.tsx';
-import { dexWindow, economicsHeadline, fmtUsdAxis, fmtUsdShort, humanDates, rankBy30d } from './labData.ts';
+import { fmtUsdAxis, fmtUsdShort, humanDates } from './labData.ts';
 
 import { TimeChart } from './TimeChart.tsx';
 import { activateOnKey } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
+type DexChart = {
+  through?: string;
+  venues: { name: string; feeShare30dPct: number; volumeShare30dPct: number }[];
+};
+type DispatchSnapshot = FieldDispatchData & { dexChart?: DexChart | null };
+
 /** The dispatch as it reads inside the Lab's drawer (the drawer carries the title). */
-export function DispatchPanel({ dispatch, lab, rwa }: { dispatch: Resource<FieldDispatchData>; lab?: Resource<ExtinctionLabData>; rwa?: Resource<RwaBiomeData> }) {
+export function DispatchPanel({ dispatch, rwa }: { dispatch: Resource<DispatchSnapshot>; lab?: Resource<ExtinctionLabData>; rwa?: Resource<RwaBiomeData> }) {
   const { copied, failed, copy } = useCopy();
   const d = dispatch.data;
 
@@ -35,7 +41,7 @@ export function DispatchPanel({ dispatch, lab, rwa }: { dispatch: Resource<Field
           </div>
         )
       ) : (
-        <DispatchBody d={d} lab={lab?.data ?? null} rwa={rwa?.data ?? null} copied={copied} failed={failed} copy={copy} />
+        <DispatchBody d={d} rwa={rwa?.data ?? null} copied={copied} failed={failed} copy={copy} />
       )}
     </section>
   );
@@ -43,14 +49,12 @@ export function DispatchPanel({ dispatch, lab, rwa }: { dispatch: Resource<Field
 
 function DispatchBody({
   d,
-  lab,
   rwa,
   copied,
   failed,
   copy,
 }: {
-  d: FieldDispatchData;
-  lab: ExtinctionLabData | null;
+  d: DispatchSnapshot;
   rwa: RwaBiomeData | null;
   copied: string | null;
   failed: string | null;
@@ -61,9 +65,9 @@ function DispatchBody({
   return (
     <>
       <h2 id="lab-dispatch-title" className="lab-dispatch-headline">
-        {lab ? economicsHeadline(lab) : d.headline}
+        {humanDates(d.headline)}
       </h2>
-      {lab && <ShareMini lab={lab} asOf={d.generatedAt} />}
+      {d.dexChart && <ShareMini chart={d.dexChart} />}
       <button type="button" className="origins-btn origins-btn-primary lab-btn lab-dispatch-copy" onClick={() => copy('thread', thread.join('\n\n'))}>
         {copied === 'thread' ? 'Copied!' : failed === 'thread' ? 'Copy blocked' : 'Copy X thread'}
       </button>
@@ -94,7 +98,7 @@ function DispatchBody({
             DEX economics CSV
           </a>
           <a className="origins-pill origins-pill-sm" href="/api/survival.csv" download>
-            Survival CSV
+            All cohorts CSV
           </a>
           <a className="origins-pill origins-pill-sm" href="/api/rwa.csv" download>
             RWA CSV
@@ -112,14 +116,10 @@ function DispatchBody({
 }
 
 /** Each venue's share of the five venues' 30-day volume (blue) beside its share of their fees (amber). */
-function ShareMini({ lab, asOf }: { lab: ExtinctionLabData; asOf: string }) {
+function ShareMini({ chart }: { chart: DexChart }) {
   const [hot, setHot] = useState<string | null>(null);
   const [ref, w] = useChartSize<HTMLDivElement>();
-  const rows = rankBy30d(lab).map((x) => ({ x, ...dexWindow(x, '30d') }));
-  const tv = rows.reduce((s, r) => s + (r.vol ?? 0), 0);
-  const tf = rows.reduce((s, r) => s + (r.fees ?? 0), 0);
-  if (!tv || !tf) return null;
-  const share = rows.map((r) => ({ name: r.x.name, v: ((r.vol ?? 0) / tv) * 100, f: ((r.fees ?? 0) / tf) * 100 }));
+  const share = chart.venues.map((r) => ({ name: r.name, v: r.volumeShare30dPct, f: r.feeShare30dPct }));
   const top = Math.max(...share.map((s) => Math.max(s.v, s.f)));
   const labW = 74;
   const rowH = 44;
@@ -129,7 +129,7 @@ function ShareMini({ lab, asOf }: { lab: ExtinctionLabData; asOf: string }) {
   return (
     <figure className="lab-brief-chart">
       <figcaption>
-        <span>30 days through {humanDates(asOf.slice(0, 10))} UTC</span>
+        <span>{chart.through ? `30 days through ${humanDates(chart.through)} UTC` : 'Rolling 30 days'}</span>
         <span><i style={{ background: METRIC.volume }} /> Volume share <i style={{ background: METRIC.fees }} /> Fee share</span>
       </figcaption>
       <div ref={ref}>

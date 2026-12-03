@@ -36,7 +36,7 @@ const CHART_TTL_MS = 60 * 60_000;
 const ONCHAIN_TTL_MS = 30 * 60_000;
 const GOLD_TTL_MS = 6 * 60 * 60_000;
 const ISSUERS_TTL_MS = 24 * 60 * 60_000;
-const RWA_KEY = 'origins:rwa:v7';
+const RWA_KEY = 'origins:rwa:v8';
 const POOL_VOLUME_TTL_MS = 60 * 60_000;
 const SUPPLY_TTL_MS = 60 * 60_000;
 /** CoinGecko onchain `tokens/multi` takes at most 30 addresses per call. */
@@ -1102,7 +1102,7 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
   const topProducts = [...productLeaders(treasuryRows, 'treasuries'), ...productLeaders(stockRows, 'stocks')];
   const catalogInput = [...catalogSources, { bucket: 'stocks' as const, rows: xstocks }];
   const mintStats = await solanaMintStats(cfg, catalogMints(catalogInput, platforms.addresses));
-  const cgCatalog = buildSolanaRwaCatalog(catalogInput, platforms.addresses, mintStats, hasRegistry ? Infinity : SOLANA_CATALOG_MAX_ITEMS);
+  const cgCatalog = buildSolanaRwaCatalog(catalogInput, platforms.addresses, mintStats, Infinity);
   const solanaCatalog = registry?.items.length ? mergeRegistryWithCoinGeckoCatalog(registry.items, cgCatalog) : cgCatalog;
   const nvdax = [...xstocks, ...stockRows].find((c) => c.id === SPOT_REFERENCE.coinId);
   const spread = spotSpread(SPOT_REFERENCE.symbol, SPOT_REFERENCE.referenceName, referencePrice, nvdax?.current_price);
@@ -1128,8 +1128,20 @@ async function buildRwa(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
   };
 }
 
-/** The First Cities biome, cached 1 h (each part keeps its own cache underneath). */
-export async function getRwaData(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
+/** One complete First Cities snapshot, cached for 1 h. */
+function getRwaSnapshot(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
   const key = process.env.TOKENS_XYZ_API_KEY?.trim() ? RWA_KEY : `${RWA_KEY}:coingecko`;
   return rwaCache().getOrFetch(key, RWA_TTL_MS, () => buildRwa(cfg), { allowStaleOnError: true });
+}
+
+export async function getRwaData(cfg: CoinGeckoConfig): Promise<RwaBiomeData> {
+  const snapshot = await getRwaSnapshot(cfg);
+  const catalog = snapshot.solanaCatalog;
+  if (!catalog) return snapshot;
+  const limit = catalog.note === REGISTRY_CATALOG_NOTE ? 100 : SOLANA_CATALOG_MAX_ITEMS;
+  return { ...snapshot, solanaCatalog: { ...catalog, items: catalog.items.slice(0, limit) } };
+}
+
+export async function getRwaCatalog(cfg: CoinGeckoConfig): Promise<SolanaRwaCatalogSummary | undefined> {
+  return (await getRwaSnapshot(cfg)).solanaCatalog;
 }

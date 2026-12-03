@@ -1,5 +1,6 @@
-/* Origins first-person walk (solana/SolanaFirstPerson.tsx) and the 3D Walk | 2D Film switch.
-   Minimal glass HUD over the 3D world: top bar, one readout, the milestone trail, Learn more.
+/* Origins 3D world (solana/SolanaFirstPerson.tsx) and the 3D Walk | 2D Film switch.
+   Minimal frosted HUD over the world: top bar, arrival banner, minimap, one readout, the milestone
+   trail, Auto-glide and Learn more; a thumbstick and Jump on touch screens.
    Flat editorial accents only (tokens from origins.css); no Solana purple-to-green anywhere. */
 
 .fp-app {
@@ -35,8 +36,11 @@
 /* Shared glass surface. */
 .fp-readout,
 .fp-auto,
-.fp-pad-btn,
-.fp-trail {
+.fp-trail,
+.fp-minimap,
+.fp-area-banner,
+.fp-stick,
+.fp-jump {
   -webkit-backdrop-filter: blur(var(--glass-blur));
   backdrop-filter: blur(var(--glass-blur));
 }
@@ -346,48 +350,239 @@
 }
 .fp-auto:focus-visible,
 .fp-learn:focus-visible,
-.fp-pad-btn:focus-visible {
+.fp-jump:focus-visible,
+.fp-map-pin:focus-visible {
   outline: 2px solid var(--ivory);
   outline-offset: 2px;
 }
 
-/* Touch walk pad: ▲ / ◀ ▶ / ▼, every button 48px. */
-.fp-pad {
-  display: grid;
-  grid-template-columns: repeat(3, 48px);
-  grid-template-rows: repeat(3, 48px);
-  gap: 4px;
+/* Pointer-lock reticle: a 6px dot, only while the mouse is captured. */
+.fp-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--ivory);
+  box-shadow: 0 0 0 1.5px rgba(21, 18, 42, 0.55);
+  pointer-events: none;
+  z-index: 3;
 }
-.fp-pad-btn {
-  appearance: none;
-  display: grid;
-  place-items: center;
+
+/* Era arrival banner: in for 2.8 s under the top bar, then gone. */
+.fp-area-banner {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  padding: 12px 26px 13px;
+  border-radius: 18px;
+  border: 1px solid var(--glass-brd);
+  background: rgba(20, 16, 40, 0.38);
+  text-align: center;
+  pointer-events: none;
+  z-index: 4;
+  animation: fp-banner 2.8s ease both;
+}
+.fp-area-kicker {
+  font: 700 13px/1.2 var(--font);
+  letter-spacing: 0.22em;
+  color: var(--ivory);
+}
+.fp-area-sub {
+  font: 600 20px/1.15 var(--font);
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@keyframes fp-banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  16%,
+  78% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
+}
+
+/* Right column under the top bar: the minimap (and, on a phone, the camera switch). */
+.fp-side {
+  position: absolute;
+  top: 76px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 4;
+}
+.fp-minimap {
+  position: relative;
+  width: 152px;
+  height: 152px;
+  border-radius: 22px;
+  border: 1px solid var(--glass-brd);
+  background: rgba(20, 16, 40, 0.34);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  transition: width 0.2s ease, height 0.2s ease;
+}
+.fp-minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fp-map-valley {
+  fill: rgba(244, 241, 234, 0.07);
+}
+.fp-map-trail,
+.fp-map-passed {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fp-map-trail {
+  stroke: rgba(244, 241, 234, 0.42);
+  stroke-width: 2.4;
+}
+.fp-map-passed {
+  stroke: var(--amber);
+  stroke-width: 2.6;
+}
+.fp-map-me {
+  transition: transform 0.11s linear;
+}
+.fp-map-cone {
+  fill: rgba(244, 185, 66, 0.3);
+}
+.fp-map-dot {
+  fill: var(--ivory);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+.fp-map-pin {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.fp-map-pin::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 2px solid var(--amber);
+  transition: transform 0.15s ease;
+}
+.fp-map-pin:hover::before,
+.fp-map-pin:focus-visible::before {
+  transform: scale(1.35);
+  background: var(--amber);
+}
+.fp-map-pin:disabled {
+  cursor: default;
+}
+.fp-map-pin-tip {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(21, 18, 42, 0.92);
+  border: 1px solid var(--glass-brd);
+  color: var(--ivory);
+  font: 600 12px/1.2 var(--font);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.fp-map-pin:hover .fp-map-pin-tip,
+.fp-map-pin:focus-visible .fp-map-pin-tip {
+  opacity: 1;
+}
+.fp-minimap-open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+  z-index: 1;
+}
+.fp-minimap-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
   width: 48px;
   height: 48px;
-  padding: 0;
-  border-radius: 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ivory);
+  font: 500 24px/1 var(--font);
+  cursor: pointer;
+}
+
+/* Touch: the analog stick (left thumb) and Jump (right thumb). */
+.fp-stick {
+  position: relative;
+  flex: none;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
   border: 1px solid var(--glass-brd);
+  background: radial-gradient(circle, rgba(20, 16, 40, 0.2) 0 34%, rgba(20, 16, 40, 0.46) 35%);
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.fp-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: rgba(244, 241, 234, 0.9);
+  box-shadow: 0 4px 16px rgba(10, 5, 32, 0.35);
+  pointer-events: none;
+}
+.fp-jump {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(244, 241, 234, 0.3);
   background: rgba(20, 16, 40, 0.5);
   color: var(--ivory);
-  font: 600 16px/1 var(--font);
   touch-action: none;
   -webkit-touch-callout: none;
   cursor: pointer;
 }
-.fp-pad-btn:active {
-  background: rgba(244, 241, 234, 0.22);
-}
-.fp-pad-up {
-  grid-area: 1 / 2;
-}
-.fp-pad-left {
-  grid-area: 2 / 1;
-}
-.fp-pad-right {
-  grid-area: 2 / 3;
-}
-.fp-pad-down {
-  grid-area: 3 / 2;
+.fp-jump:active {
+  background: rgba(244, 241, 234, 0.24);
 }
 
 /* Tablets and short screens: the trail spans the width above the readout and actions. */
@@ -409,7 +604,7 @@
   }
 }
 
-/* Phones: readout under the top bar; trail across; pad bottom-left, actions bottom-right. */
+/* Phones: readout and compact map under the top bar; trail across; stick left, actions and Jump right. */
 @media (max-width: 760px) {
   .fp-top {
     top: max(12px, env(safe-area-inset-top));
@@ -424,19 +619,62 @@
   .fp-top-right {
     gap: 6px;
   }
+  /* Every phone touch target is at least 48px. */
   .fp-view-switch button {
+    min-height: 48px;
+    min-width: 48px;
     padding: 0 10px;
   }
+  .fp-top .origins-switch .origins-worlds-back,
+  .fp-top .origins-icon-btn {
+    min-height: 48px;
+    min-width: 48px;
+  }
   .fp-readout {
-    top: 68px;
+    top: 76px;
     bottom: auto;
     left: 16px;
-    right: 16px;
+    right: 132px;
     max-width: none;
     padding: 10px 14px;
   }
   .fp-readout-era {
     font-size: 14px;
+  }
+  .fp-side {
+    top: 76px;
+    right: 16px;
+  }
+  .fp-minimap {
+    width: 104px;
+    height: 104px;
+    border-radius: 18px;
+  }
+  .fp-minimap.is-open {
+    width: min(260px, calc(100vw - 32px));
+    height: min(260px, calc(100vw - 32px));
+  }
+  .fp-minimap.is-open .fp-map-pin {
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+  }
+  .fp-minimap.is-open .fp-map-pin::before {
+    inset: 10px;
+  }
+  .fp-map-pin-tip {
+    display: none;
+  }
+  .fp-area-banner {
+    top: 252px;
+    padding: 10px 18px 11px;
+  }
+  .fp-area-kicker {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+  }
+  .fp-area-sub {
+    font-size: 17px;
   }
   .fp-bottom {
     left: 16px;
@@ -446,17 +684,25 @@
   .fp-bottom-row {
     justify-content: space-between;
     align-items: flex-end;
+    gap: 10px;
   }
   .fp-actions {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
+    margin-left: auto;
   }
   .fp-auto,
   .fp-learn {
     justify-content: center;
+    min-height: 48px;
+    padding: 0 16px;
   }
   .fp-hint {
-    bottom: 236px;
+    bottom: 222px;
+    white-space: normal;
+    text-align: center;
+    max-width: calc(100% - 32px);
   }
   .fp-pip-tip {
     display: none;
@@ -469,7 +715,13 @@
   .fp-pip-tip,
   .fp-auto,
   .fp-learn,
-  .fp-view-switch button {
+  .fp-view-switch button,
+  .fp-map-me,
+  .fp-minimap {
     transition: none;
+  }
+  .fp-area-banner {
+    animation-duration: 0.01s;
+    animation-delay: 0s;
   }
 }

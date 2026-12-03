@@ -5,7 +5,7 @@
 
 import { cgGetUncached } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
-import { economicsHeadline, extinctionCache, mondayOf, rankDexes } from './extinction.ts';
+import { economicsHeadline, extinctionCache, mondayOf, rankDexes, venueEconomics30d, wilson95 } from './extinction.ts';
 import { getRwaData, rwaHeadline } from './rwa.ts';
 import { WORLD_CACHE_VERSION } from './world.ts';
 import type {
@@ -122,6 +122,41 @@ export function fitTweet(text: string, max = TWEET_MAX): string {
 
 const r0 = (v: number): string => `${Math.round(v)}%`;
 
+function day30Interval(d: DexSurvivalReport): string {
+  const checkpoint = d.checkpoints.find((c) => c.day === 30);
+  const n = checkpoint?.sampledPools ?? d.sampleSize;
+  const { ciLowPct, ciHighPct } = wilson95(checkpoint?.alivePools ?? Math.round(n * d.day30RatePct / 100), n);
+  return ciLowPct === null || ciHighPct === null
+    ? `n=${n}`
+    : `95% CI ${ciLowPct.toFixed(1)}–${ciHighPct.toFixed(1)}%, n=${n}`;
+}
+
+function dispatchEconomics(lab: ExtinctionLabData & { fetchedAt?: string }) {
+  const days = lab.dailyVenueSeries?.slice(-30) ?? [];
+  const end = days.at(-1)?.date;
+  const complete = end && days.length === 30
+    && lab.dexes.every((d) => d.usage24h)
+    && Date.parse(end) - Date.parse(days[0].date) === 29 * 86_400_000;
+  const measured = complete ? {
+    ...lab,
+    dexes: lab.dexes.map((d) => ({
+      ...d,
+      usage24h: d.usage24h && {
+        ...d.usage24h,
+        protocolVolume30dUsd: days.reduce((sum, day) => sum + day.volumeByDex[d.dexId], 0),
+        protocolFees30dUsd: days.reduce((sum, day) => sum + day.feesByDex[d.dexId], 0),
+      },
+    })),
+  } : lab;
+  const venues = venueEconomics30d(measured);
+  return {
+    headline: economicsHeadline(measured),
+    chart: venues ? { through: complete ? end : lab.fetchedAt?.slice(0, 10), venues } : null,
+  };
+}
+
+type DispatchSnapshot = FieldDispatchData & { dexChart: ReturnType<typeof dispatchEconomics>['chart'] };
+
 /** End a sentence with exactly one period (keeps '?', '!' and '…'). */
 export function endSentence(text: string): string {
   const t = text.trimEnd();
@@ -135,7 +170,7 @@ export function buildFieldDispatch(
   sectors: SectorPulse[],
   nowMs: number,
   rwa?: RwaBiomeData | null,
-): FieldDispatchData {
+): DispatchSnapshot {
   const weekOf = mondayOf(nowMs);
   const weekLabel = `Week of ${weekOf}`;
   const era = world.eras[world.eras.length - 1];
@@ -150,8 +185,7 @@ export function buildFieldDispatch(
   const eraName = era ? era.earthEra : 'Unknown';
   // The market phase in plain words ('long drawdown'), never the app's chapter name.
   const phase = era ? era.regime.toLowerCase() : '';
-  // The DEX world's own finding (one helper), so the brief never contradicts the board.
-  const economics = lab.economicsHeadline ?? economicsHeadline(lab);
+  const { headline: economics, chart: dexChart } = dispatchEconomics(lab);
   // The lab's own thresholds, so the dispatch can never quote a different rule than the one measured.
   const perDay = `${compactUsd(lab.activeVolumeThresholdUsd).replace('.0', '')}+/day`;
   const established = ranked.filter((r) => (r.establishedAssetPools ?? 0) > 0);
@@ -177,8 +211,8 @@ export function buildFieldDispatch(
 
   const survivalBullet =
     hi && lo
-      ? `Launchpads: ${hi.name} kept ${r0(hi.day30RatePct)} of ${hi.sampleSize} indexed pools trading ${perDay} at day 30 (±${hi.day30MarginPct} pts); ` +
-        `${lo.name} kept ${r0(lo.day30RatePct)} of ${lo.sampleSize} (±${lo.day30MarginPct} pts); ` +
+      ? `Launchpads: ${hi.name} kept ${r0(hi.day30RatePct)} of indexed pools trading ${perDay} at day 30 (${day30Interval(hi)}). ` +
+        (lo !== hi ? `${lo.name} kept ${r0(lo.day30RatePct)} (${day30Interval(lo)}). ` : '') +
         (aliveToday ? `${aliveToday} ` : '') +
         secondaryNote +
         `Cohort launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}.`
@@ -213,20 +247,20 @@ export function buildFieldDispatch(
     economics ? endSentence(`DEX economics: ${economics}`) : '',
     hi && lo && hi !== lo
       ? `Across ${lab.totalSampledPools} indexed Solana pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo} on ${ranked.length} venues, ` +
-        `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} to ${r0(hi.day30RatePct)} on ${hi.name}; ${aliveToday}`
+        `day-30 survival ranged from ${r0(lo.day30RatePct)} on ${lo.name} (${day30Interval(lo)}) to ${r0(hi.day30RatePct)} on ${hi.name} (${day30Interval(hi)}); ${aliveToday}`
       : '',
     mover ? `${mover.name} had the largest organic 24 h move of the tracked sectors (${signedPct(mover.change24hPct)}).` : '',
   ]
     .filter(Boolean)
     .join(' ');
 
-  const venueLines = ranked.map((r) => `${r.name} ${r0(r.day30RatePct)} (±${r.day30MarginPct}, n=${r.sampleSize})`);
+  const venueLines = ranked.map((r) => `${r.name} ${r0(r.day30RatePct)} (${day30Interval(r)})`);
   const xThread = [
     fitTweet(`Solana Field Dispatch, ${weekLabel.toLowerCase()} 🧵\n\n${headline}.\n\nSOL ${priceUsd(sol.usd)} (${signedPct(sol.change24hPct)} 24h).`),
     fitTweet(era ? `1/ Today: ${era.regime}, since ${era.startDate}.\n\n${era.triggerReason}` : '1/ Today: no market phase detected.'),
     fitTweet(
       venueLines.length
-        ? `2/ Of indexed pools launched ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}, still trading ${perDay} at day 30 (±95% margin):\n\n${venueLines.join('\n')}`
+        ? `2/ Day 30 · ${perDay} · ${lab.cohortLaunchedFrom} to ${lab.cohortLaunchedTo}\n\n${venueLines.join('\n')}`
         : '2/ No pools could be sampled this week.',
     ),
     `${fitTweet(
@@ -247,6 +281,7 @@ export function buildFieldDispatch(
     solPriceUsd: sol.usd,
     solChange24hPct: round1(sol.change24hPct),
     headline,
+    dexChart,
     summaryParagraph,
     bullets: [eraBullet, survivalBullet, ...(cities ? [cities] : []), sectorBullet, deltaBullet],
     sectorPulse: sectors,
@@ -264,22 +299,22 @@ async function getSectorPulse(cfg: CoinGeckoConfig): Promise<SectorPulse[]> {
   );
 }
 
-let dispatchMemo: { key: string; at: number; value: FieldDispatchData } | null = null;
+let dispatchMemo: { key: string; at: number; value: DispatchSnapshot } | null = null;
 
 /** The dispatch, cached 1 h in memory and rebuilt sooner when a new lab run lands. */
 export async function getFieldDispatch(
   cfg: CoinGeckoConfig,
   world: WorldData,
   lab: ExtinctionLabData,
-): Promise<FieldDispatchData> {
+): Promise<DispatchSnapshot> {
   const now = Date.now();
   const [sectors, rwa] = await Promise.all([
     getSectorPulse(cfg).catch((): SectorPulse[] => []), // the dispatch still reads true without sectors
     getRwaData(cfg).catch(() => null), // ...and without First Cities
   ]);
-  const key = `origins:dispatch:v5|${WORLD_CACHE_VERSION}|${world.generatedAt}|${lab.generatedAt}|${rwa?.generatedAt ?? ''}`;
-  if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
   const value = buildFieldDispatch(world, lab, sectors, now, rwa);
+  const key = JSON.stringify([WORLD_CACHE_VERSION, world.generatedAt, lab.generatedAt, rwa?.generatedAt, value.dexChart]);
+  if (dispatchMemo && dispatchMemo.key === key && now - dispatchMemo.at < DISPATCH_TTL_MS) return dispatchMemo.value;
   dispatchMemo = { key, at: now, value };
   return value;
 }

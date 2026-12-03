@@ -1,9 +1,13 @@
-// Origins SolanaFirstPerson — Solana's life as a first-person walk (lazy-loaded with Three.js).
+// Origins SolanaFirstPerson: Solana's life as a playable 3D world (lazy-loaded with Three.js).
 //
-// Walk the real price ridge from Genesis (Mar 2020) to today with WASD / arrows, drag to look, Space
-// to auto-walk, or the touch pad on a phone. The HUD stays minimal: the top bar (brand, All Worlds,
-// 3D | 2D and sound), one live readout, a clickable milestone trail, and one Learn more button that
-// opens the Chapter Data Board for the stop you stand at. Nothing else pops over the world.
+// You run the real price ridge from Genesis (Mar 2020) to today as a gecko: WASD / arrows move
+// relative to the camera, Space jumps, Shift sprints, drag (or click for pointer lock) to look, the
+// wheel zooms from a wide vista down to first person (V toggles), G auto-glides. On a phone, a
+// left-thumb analog stick, right-side drag to look and a Jump button.
+//
+// The HUD stays minimal: the top bar (All Worlds, 3D | 2D, 3rd | 1st, sound), a frosted minimap with
+// clickable landmarks, one era readout, the milestone trail, Auto-glide and one Learn more button that
+// opens the Chapter Data Board. A short banner names each era as you cross into it.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { EraId } from '../../../shared/eras.ts';
@@ -16,13 +20,16 @@ import { Attribution } from '../components/Attribution.tsx';
 import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { useRwaData } from '../lab/useExtinctionLab.ts';
 import {
+  ROAM,
   TRAIL_LEN,
   buildTrailHeights,
   createFirstPersonScene,
+  trailCenterX,
   type Beacon,
   type FirstPersonScene,
   type Landmark,
   type SceneInput,
+  type ScenePose,
   type TrailEra,
 } from './firstPersonScene.ts';
 
@@ -56,6 +63,18 @@ const titleWhen = (title: string) => title.split(':')[0].toUpperCase();
 
 const BEACON_COLORS = { teal: '#4fd1a5', sky: '#6ea8fe', gold: '#f4b942', coral: '#f07167' } as const;
 
+/** The arrival banner's name for each chapter (its years come from the chapter's market name). */
+const BANNER_TITLE: Partial<Record<EraId, string>> = {
+  hadean: 'Genesis',
+  'first-life': 'Early DeFi',
+  cambrian: 'Solana Summer',
+  giants: 'Cycle Peak',
+  asteroid: 'Terra & FTX Crash',
+  mammals: 'Revival',
+  'first-cities': 'All-Time High',
+  'ice-age': 'Solana 1.0 & RWAs',
+};
+
 function useMedia(query: string): boolean {
   const [on, setOn] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
@@ -68,14 +87,43 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-/** Blur a button after a pointer click, so Space keeps meaning auto-walk instead of re-pressing it. */
+/** Blur a button after a pointer click, so Space keeps meaning jump instead of re-pressing it. */
 const pointerBlur = (e: ReactMouseEvent<HTMLElement>) => {
   if (e.detail > 0) e.currentTarget.blur();
 };
-/** Space on these buttons is the walk's own key, never a button press. */
-const spaceIsWalk = (e: ReactKeyboardEvent) => {
+/** Space on these buttons is the game's jump key, never a button press. */
+const spaceIsJump = (e: ReactKeyboardEvent) => {
   if (e.key === ' ') e.preventDefault();
 };
+const hudButton = { onKeyDown: spaceIsJump, onKeyUp: spaceIsJump };
+
+// --- Minimap geometry: today at the top, Genesis at the bottom, sideways stretched to read. ---
+const MAP = 152;
+const MAP_PAD = 14;
+const MAP_D0 = -8;
+const MAP_D1 = TRAIL_LEN + 28;
+const MAP_X = 80; // ± world x shown
+const mapX = (x: number) => MAP / 2 + (x / MAP_X) * (MAP / 2 - MAP_PAD);
+const mapY = (d: number) => MAP - MAP_PAD - ((d - MAP_D0) / (MAP_D1 - MAP_D0)) * (MAP - MAP_PAD * 2);
+const trailPoints = (d0: number, d1: number) => {
+  const pts: string[] = [];
+  for (let d = d0; d < d1; d += 6) pts.push(`${mapX(trailCenterX(d)).toFixed(1)},${mapY(d).toFixed(1)}`);
+  pts.push(`${mapX(trailCenterX(d1)).toFixed(1)},${mapY(d1).toFixed(1)}`);
+  return pts.join(' ');
+};
+const TRAIL_ALL = trailPoints(0, TRAIL_LEN);
+const valleyEdge = (side: number) => {
+  const pts: string[] = [];
+  for (let d = MAP_D0; d <= MAP_D1; d += 12) pts.push(`${mapX(trailCenterX(d) + side * ROAM).toFixed(1)},${mapY(d).toFixed(1)}`);
+  return pts.join(' ');
+};
+const VALLEY = `${valleyEdge(-1)} ${valleyEdge(1).split(' ').reverse().join(' ')}`;
+
+interface Pin {
+  key: string;
+  name: string;
+  d: number;
+}
 
 export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const { world, stops } = p;
@@ -86,7 +134,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const tsAt = useCallback((d: number) => t0 + (d / TRAIL_LEN) * (t1 - t0), [t0, t1]);
   const priceAt = useMemo(() => buildPriceSampler(world.daily), [world.daily]);
 
-  // ---- the world plan: trail heights, eras, monuments and beacons, all from the live data ----
+  // ---- the world plan: trail heights, eras, monuments, beacons and map pins, all from live data ----
   const plan = useMemo(() => {
     const priceAtD = (d: number) => {
       const ts = tsAt(d);
@@ -104,14 +152,17 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
     };
     const landmarks: Landmark[] = [];
     const beacons: Beacon[] = [];
+    const pins: Pin[] = [];
     const launch = CHAPTER_CATALYSTS.launch;
     landmarks.push({ key: 'genesis', kind: 'genesis', d: 18, span: [-40, 34], label: `${monYear(t0)} · ${launch.short.toUpperCase()}` });
+    pins.push({ key: 'genesis', name: 'Genesis', d: 0 });
 
     const summer = span('cambrian');
     if (summer) {
       const c = CHAPTER_CATALYSTS.summer;
       const d = clamp(c.eventDate ? dOf(tsOf(c.eventDate)) : (summer[0] + summer[1]) / 2, summer[0] + 10, summer[1] - 10);
       landmarks.push({ key: 'summer', kind: 'summer', d, span: summer, label: `${titleWhen(c.title)} · ${c.short.toUpperCase()}` });
+      pins.push({ key: 'summer', name: 'Solana Summer', d });
       const w = summer[1] - summer[0];
       beacons.push({ d: summer[0] + w * 0.32, x: -10, ticker: '$RAY', color: BEACON_COLORS.teal });
       beacons.push({ d: summer[0] + w * 0.62, x: 10, ticker: '$ORCA', color: BEACON_COLORS.sky });
@@ -133,41 +184,50 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
         scale: n === 1 ? 1.4 : 1,
         label: `${titleWhen(c.title)} · ${c.short.toUpperCase()}${Number.isFinite(fall) ? ` · −${fall}%` : ''}`,
       });
+      pins.push({ key: `crater-${n}`, name: c.short, d });
     });
 
     const revival = span('mammals');
     if (revival) {
       const c = CHAPTER_CATALYSTS.revival;
       const s: [number, number] = [revival[0] + 12, revival[1] - 12];
-      landmarks.push({ key: 'revival', kind: 'revival', d: (s[0] + s[1]) / 2, span: s, label: c.title.replace(': ', ' · ').toUpperCase() });
+      const d = (s[0] + s[1]) / 2;
+      landmarks.push({ key: 'revival', kind: 'revival', d, span: s, label: c.title.replace(': ', ' · ').toUpperCase() });
+      pins.push({ key: 'revival', name: 'Revival', d });
       const w = s[1] - s[0];
       beacons.push({ d: s[0] + w * 0.22, x: -10, ticker: '$BONK', color: BEACON_COLORS.gold });
       beacons.push({ d: s[0] + w * 0.5, x: 10, ticker: '$JUP', color: BEACON_COLORS.teal });
       beacons.push({ d: s[0] + w * 0.78, x: -10, ticker: '$WIF', color: BEACON_COLORS.coral });
     }
 
-    // The summit spire stands on the ATH day, the top of the smoothed ridge.
-    landmarks.push({ key: 'summit', kind: 'summit', d: dOf(tsOf(world.ath.date)), label: `${monYear(tsOf(world.ath.date))} · ALL-TIME HIGH · ${fmtUsd(world.ath.price)}` });
+    // The summit observatory stands on the ATH day, the top of the smoothed ridge.
+    const athD = dOf(tsOf(world.ath.date));
+    landmarks.push({ key: 'summit', kind: 'summit', d: athD, label: `${monYear(tsOf(world.ath.date))} · ALL-TIME HIGH · ${fmtUsd(world.ath.price)}` });
+    pins.push({ key: 'summit', name: `All-time high ${fmtUsd(world.ath.price)}`, d: athD });
 
-    // Today's sign hangs just past the end of the trail, over the road ahead.
+    // Today's sign hangs just past the end of the trail, over the glass plaza.
     landmarks.push({ key: 'today', kind: 'today', d: TRAIL_LEN + 40, span: [TRAIL_LEN - 70, TRAIL_LEN + 60], label: todayLabel(t1, 0) });
+    pins.push({ key: 'today', name: 'Today', d: TRAIL_LEN });
 
     const input: Omit<SceneInput, 'startD'> = { heights, eras, landmarks, beacons };
-    return { input, eras };
+    return { input, eras, pins };
   }, [world, dOf, tsAt, priceAt, firstDailyTs, t0, t1]);
 
   const stopD = useMemo(() => stops.map((s) => dOf(s.ts)), [stops, dOf]);
-  const startD = p.startStop !== null && stopD[p.startStop] !== undefined ? stopD[p.startStop] : 0;
+  const startD = p.startStop !== null && stopD[p.startStop] !== undefined ? stopD[p.startStop] : 2;
 
   // ---- the scene ----
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<FirstPersonScene | null>(null);
   const fallbackRef = useRef(p.onFallback);
   fallbackRef.current = p.onFallback;
-  const [d, setD] = useState(startD);
+  const [pose, setPose] = useState<ScenePose>(() => ({ d: startD, x: trailCenterX(startD), yaw: 0, speed: 0 }));
   const [auto, setAuto] = useState(false);
   const [moved, setMoved] = useState(false);
+  const [firstPerson, setFirstPerson] = useState(false);
+  const [locked, setLocked] = useState(false);
   const startRef = useRef(startD);
+  const d = pose.d;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -179,12 +239,14 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
         { ...plan.input, startD: startRef.current },
         {
           onTick: (s) => {
-            startRef.current = s.d; // a re-created scene resumes where the walker stands
-            setD(s.d);
+            startRef.current = s.d; // a re-created scene resumes where the gecko stands
+            setPose(s);
             sound.setScrollSpeed(Math.min(1, s.speed / 18));
           },
           onAuto: setAuto,
           onFirstMove: () => setMoved(true),
+          onView: setFirstPerson,
+          onLock: setLocked,
           onContextLost: () => fallbackRef.current(),
         },
       );
@@ -207,7 +269,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
     sceneRef.current?.setLabel('today', todayLabel(t1, rwaCount));
   }, [rwaCount, plan, t1]);
 
-  // ---- where the walker stands ----
+  // ---- where the gecko stands ----
   const eraIdx = Math.max(0, plan.eras.findIndex((e) => d < e.d1));
   const era = world.eras[eraIdx] ?? world.eras[world.eras.length - 1];
   useEffect(() => {
@@ -219,7 +281,23 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const price = atToday ? world.livePrice.usd : isoDay === world.ath.date ? world.ath.price : ts < firstDailyTs ? NaN : priceAt(ts);
   const date = atToday ? fmtDate(t1) : fmtDate(ts);
 
-  /** The stop last glided to, while the walker stays near it (a glide may stand back to face a monument). */
+  // ---- the arrival banner: once per era crossing, 2.8 s ----
+  const [banner, setBanner] = useState<{ n: number; kicker: string; sub: string } | null>(null);
+  const bannerN = useRef(0);
+  useEffect(() => {
+    if (!era) return;
+    const years = /\((\d{4}(?:–\d{2})?)\)|^(\d{4}(?:–\d{2})?)/.exec(ERA_CRYPTO_META[era.id].marketName);
+    const year = years?.[1] ?? years?.[2] ?? String(new Date(era.startTs).getUTCFullYear());
+    const title = BANNER_TITLE[era.id] ?? ERA_CRYPTO_META[era.id].shortLabel;
+    const kicker = era.id === 'ice-age' && rwaCount > 0 ? `${year} · SOLANA 1.0 & ${rwaCount.toLocaleString('en-US')} RWAs` : `${year} · ${title.toUpperCase().replace('RWAS', 'RWAs')}`;
+    bannerN.current += 1;
+    setBanner({ n: bannerN.current, kicker, sub: eraSwing(world, era.startTs, era.endTs) ?? CHAPTER_CATALYSTS.launch.short });
+    const id = window.setTimeout(() => setBanner(null), 2800);
+    return () => window.clearTimeout(id);
+    // The banner fires on an era change only; the RWA count may arrive later without re-firing it.
+  }, [era]);
+
+  /** The stop last glided to, while the gecko stays near it (a glide may frame a monument off-trail). */
   const [aimed, setAimed] = useState<number | null>(null);
   /** The stop you stand at: the one just glided to, else the latest passed in this era, else the era's first. */
   const stopHere = useMemo(() => {
@@ -233,7 +311,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
     return any.length ? any[any.length - 1].i : 0;
   }, [stops, stopD, era, d, aimed]);
 
-  // ---- Learn more: the Chapter Data Board, movement paused while it is open ----
+  // ---- Learn more: the Chapter Data Board, controls paused while it is open ----
   const [boardOpen, setBoardOpen] = useState(false);
   const [boardStop, setBoardStop] = useState(0);
   const openBoard = () => {
@@ -254,24 +332,34 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
     },
     [stops.length, stopD],
   );
+  const goPin = (pin: Pin) => {
+    setAimed(null);
+    sceneRef.current?.glideTo(pin.d);
+    setMapOpen(false);
+  };
 
-  // ---- phone touch pad ----
   const compact = useMedia('(max-width: 760px)');
   const coarse = useMedia('(pointer: coarse)');
-  const showPad = compact || coarse;
-  const padPress = (move: number, turn: number) => (e: ReactPointerEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    sceneRef.current?.setPad({ move, turn });
-  };
-  const padRelease = () => sceneRef.current?.setPad({ move: 0, turn: 0 });
+  const touch = compact || coarse;
+  const [mapOpen, setMapOpen] = useState(false);
 
   const meta = ERA_CRYPTO_META[era?.id ?? 'hadean'];
   const progress = (d / TRAIL_LEN) * 100;
+  const camSwitch = (
+    <div className="fp-view-switch fp-cam-switch" role="group" aria-label="Camera">
+      <button type="button" aria-pressed={!firstPerson} onClick={(e) => { pointerBlur(e); sceneRef.current?.setFirstPerson(false); }} {...hudButton}>
+        3rd
+      </button>
+      <button type="button" aria-pressed={firstPerson} onClick={(e) => { pointerBlur(e); sceneRef.current?.setFirstPerson(true); }} {...hudButton}>
+        1st
+      </button>
+    </div>
+  );
 
   return (
     <div className="fp-app">
       <div ref={hostRef} className="fp-stage" />
+      {locked && <span className="fp-reticle" aria-hidden />}
 
       <header className="fp-top">
         <div className="fp-brand">
@@ -288,10 +376,25 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
         <div className="fp-top-center">
           <ModeSwitch mode="solana" onNavigate={p.onNavigate} compact={compact} />
         </div>
-        <div className="fp-top-right">{p.controls(compact)}</div>
+        <div className="fp-top-right">
+          {!compact && camSwitch}
+          {p.controls(compact)}
+        </div>
       </header>
 
-      <div className="fp-readout" aria-live="polite">
+      {banner && (
+        <div key={banner.n} className="fp-area-banner" aria-live="polite">
+          <span className="fp-area-kicker">{banner.kicker}</span>
+          <span className="fp-area-sub">{banner.sub}</span>
+        </div>
+      )}
+
+      <div className="fp-side">
+        <Minimap pins={plan.pins} pose={pose} open={mapOpen} compact={compact} onToggle={() => setMapOpen((o) => !o)} onPin={goPin} />
+        {compact && camSwitch}
+      </div>
+
+      <div className="fp-readout">
         <span className="fp-readout-era">{meta.marketName}</span>
         <span className="fp-readout-meta">
           {date} · SOL {Number.isFinite(price) ? fmtUsd(price) : '—'}
@@ -299,65 +402,39 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
       </div>
 
       <p className={`fp-hint${moved ? ' is-gone' : ''}`} aria-hidden={moved}>
-        {showPad ? 'Hold ▲ to walk · Drag to look' : 'WASD / Arrows to walk · Drag to look · Space to auto-walk'}
+        {touch ? 'Left stick move · Drag look · Jump' : 'WASD move · Space jump · Shift sprint · Drag look · Scroll zoom'}
       </p>
 
       <footer className="fp-bottom">
         <nav className="fp-trail" aria-label="Solana’s life milestones">
           <div className="fp-trail-rail">
-          <span className="fp-trail-track" aria-hidden>
-            <span className="fp-trail-fill" style={{ width: `${progress}%` }} />
-          </span>
-          {stops.map((s, i) => (
-            <button
-              key={s.key}
-              type="button"
-              className={`fp-pip${stopD[i] <= d + 0.5 ? ' is-passed' : ''}${i === stopHere ? ' is-here' : ''}`}
-              style={{ left: `${(stopD[i] / TRAIL_LEN) * 100}%` }}
-              aria-label={`Go to ${s.name} (${ERA_CRYPTO_META[s.eraId].marketName})`}
-              onClick={(e) => {
-                pointerBlur(e);
-                goStop(i);
-              }}
-              onKeyDown={spaceIsWalk}
-              onKeyUp={spaceIsWalk}
-            >
-              <span className="fp-pip-tip" aria-hidden>
-                <strong>{s.name}</strong>
-                {ERA_CRYPTO_META[s.eraId].marketName}
-              </span>
-            </button>
-          ))}
+            <span className="fp-trail-track" aria-hidden>
+              <span className="fp-trail-fill" style={{ width: `${progress}%` }} />
+            </span>
+            {stops.map((s, i) => (
+              <button
+                key={s.key}
+                type="button"
+                className={`fp-pip${stopD[i] <= d + 0.5 ? ' is-passed' : ''}${i === stopHere ? ' is-here' : ''}`}
+                style={{ left: `${(stopD[i] / TRAIL_LEN) * 100}%` }}
+                aria-label={`Go to ${s.name} (${ERA_CRYPTO_META[s.eraId].marketName})`}
+                onClick={(e) => {
+                  pointerBlur(e);
+                  goStop(i);
+                }}
+                {...hudButton}
+              >
+                <span className="fp-pip-tip" aria-hidden>
+                  <strong>{s.name}</strong>
+                  {ERA_CRYPTO_META[s.eraId].marketName}
+                </span>
+              </button>
+            ))}
           </div>
         </nav>
 
         <div className="fp-bottom-row">
-          {showPad && (
-            <div className="fp-pad" role="group" aria-label="Walk pad">
-              {(
-                [
-                  ['up', 1, 0, '▲', 'Walk forward'],
-                  ['left', 0, -1, '◀', 'Turn left'],
-                  ['right', 0, 1, '▶', 'Turn right'],
-                  ['down', -1, 0, '▼', 'Walk back'],
-                ] as const
-              ).map(([id, move, turn, glyph, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`fp-pad-btn fp-pad-${id}`}
-                  aria-label={label}
-                  onPointerDown={padPress(move, turn)}
-                  onPointerUp={padRelease}
-                  onPointerCancel={padRelease}
-                  onLostPointerCapture={padRelease}
-                  onContextMenu={(e) => e.preventDefault()}
-                >
-                  {glyph}
-                </button>
-              ))}
-            </div>
-          )}
+          {touch && <Thumbstick scene={sceneRef} />}
           <div className="fp-actions">
             <button
               type="button"
@@ -367,11 +444,10 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
                 pointerBlur(e);
                 sceneRef.current?.toggleAuto();
               }}
-              onKeyDown={spaceIsWalk}
-              onKeyUp={spaceIsWalk}
+              {...hudButton}
             >
-              {auto ? 'Pause walk' : 'Auto-walk'}
-              {!showPad && <kbd>Space</kbd>}
+              {auto ? 'Stop glide' : 'Auto-glide'}
+              {!touch && <kbd>G</kbd>}
             </button>
             <button
               type="button"
@@ -380,18 +456,146 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
                 pointerBlur(e);
                 openBoard();
               }}
-              onKeyDown={spaceIsWalk}
-              onKeyUp={spaceIsWalk}
+              {...hudButton}
             >
               Learn more
             </button>
           </div>
+          {touch && (
+            <button
+              type="button"
+              className="fp-jump"
+              aria-label="Jump"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                sceneRef.current?.jump();
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+              {...hudButton}
+            >
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 19V6M6 11l6-6 6 6" />
+              </svg>
+            </button>
+          )}
         </div>
       </footer>
 
       {p.renderBoard(boardStop, boardOpen, closeBoard, goStop)}
     </div>
   );
+}
+
+/** The frosted radar: valley, trail, landmark pins, the gecko and its view cone. */
+function Minimap({ pins, pose, open, compact, onToggle, onPin }: { pins: Pin[]; pose: ScenePose; open: boolean; compact: boolean; onToggle: () => void; onPin: (p: Pin) => void }) {
+  // On a phone the map is a compact glance; a tap opens it large enough to pick a landmark.
+  const interactive = !compact || open;
+  const gx = mapX(pose.x);
+  const gy = mapY(pose.d);
+  return (
+    <div className={`fp-minimap${open ? ' is-open' : ''}`}>
+      <svg viewBox={`0 0 ${MAP} ${MAP}`} aria-hidden className="fp-minimap-svg">
+        <polygon points={VALLEY} className="fp-map-valley" />
+        <polyline points={TRAIL_ALL} className="fp-map-trail" />
+        {pose.d > 1 && <polyline points={trailPoints(0, pose.d)} className="fp-map-passed" />}
+        <g className="fp-map-me" style={{ transform: `translate(${gx}px, ${gy}px) rotate(${(-pose.yaw * 180) / Math.PI}deg)` }}>
+          <path d="M0 0 L-10 -24 A26 26 0 0 1 10 -24 Z" className="fp-map-cone" />
+          <circle r="4.2" className="fp-map-dot" />
+        </g>
+      </svg>
+      {compact && !open && <button type="button" className="fp-minimap-open" aria-label="Open map" onClick={onToggle} />}
+      {pins.map((pin) => (
+        <button
+          key={pin.key}
+          type="button"
+          className="fp-map-pin"
+          style={{ left: `${(mapX(trailCenterX(pin.d)) / MAP) * 100}%`, top: `${(mapY(pin.d) / MAP) * 100}%` }}
+          aria-label={`Fly to ${pin.name}`}
+          tabIndex={interactive ? 0 : -1}
+          disabled={!interactive}
+          onClick={(e) => {
+            pointerBlur(e);
+            onPin(pin);
+          }}
+          {...hudButton}
+        >
+          <span className="fp-map-pin-tip" aria-hidden>
+            {pin.name}
+          </span>
+        </button>
+      ))}
+      {compact && open && (
+        <button type="button" className="fp-minimap-close" aria-label="Close map" onClick={onToggle}>
+          ×
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A left-thumb analog stick: drag anywhere in the ring for full 360° speed control. */
+function Thumbstick({ scene }: { scene: { current: FirstPersonScene | null } }) {
+  const ringRef = useRef<HTMLDivElement>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const active = useRef<number | null>(null);
+  const R = 44;
+  const update = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const ring = ringRef.current;
+    if (!ring) return;
+    const b = ring.getBoundingClientRect();
+    let x = e.clientX - (b.left + b.width / 2);
+    let y = e.clientY - (b.top + b.height / 2);
+    const n = Math.hypot(x, y);
+    if (n > R) {
+      x = (x / n) * R;
+      y = (y / n) * R;
+    }
+    setKnob({ x, y });
+    scene.current?.setStick({ x: x / R, y: -y / R });
+  };
+  const release = () => {
+    active.current = null;
+    setKnob({ x: 0, y: 0 });
+    scene.current?.setStick({ x: 0, y: 0 });
+  };
+  return (
+    <div
+      ref={ringRef}
+      className={`fp-stick${active.current !== null ? ' is-active' : ''}`}
+      role="application"
+      aria-label="Move stick"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        active.current = e.pointerId;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        update(e);
+      }}
+      onPointerMove={(e) => {
+        if (e.pointerId === active.current) update(e);
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span className="fp-stick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
+    </div>
+  );
+}
+
+/** "$13.66 → $259.96": the chapter's opening price and its biggest swing (peak, or trough in a crash). */
+function eraSwing(world: WorldData, startTs: number, endTs: number): string | null {
+  const days = world.daily.filter((x) => x.ts >= startTs && x.ts <= endTs && x.price > 0);
+  if (!days.length) return null;
+  const open = days[0].price;
+  let hi = days[0];
+  let lo = days[0];
+  for (const x of days) {
+    if (x.price > hi.price) hi = x;
+    if (x.price < lo.price) lo = x;
+  }
+  const to = hi.price / open >= open / lo.price ? hi.price : lo.price;
+  return `${fmtUsd(open)} → ${fmtUsd(to)}`;
 }
 
 /** "2026 · SOLANA 1.0 & 2,701 RWAs" once the live catalogue count is known. */

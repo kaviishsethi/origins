@@ -10,10 +10,10 @@ import type { CoinGeckoConfig } from './coingecko.ts';
 import { getSolLivePrice, getWorldData } from './world.ts';
 import { formatWalletCsv, getWalletLife, InvalidWalletAddressError, isValidSolanaAddress, WalletNotFoundError } from './wallet.ts';
 import { SAMPLE_WALLETS } from './samples.ts';
-import { formatDexEconomicsCsv, formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
+import { CHECKPOINT_RULES, formatDexEconomicsCsv, formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
 import { getFieldDispatch } from './dispatch.ts';
 import { formatRwaCatalogCsv, querySolanaRwaCatalog } from './tokensXyz.ts';
-import { formatRwaCsv, getRwaData } from './rwa.ts';
+import { formatRwaCsv, getRwaCatalog, getRwaData } from './rwa.ts';
 import type { SampleWalletMeta } from '../../shared/types.ts';
 
 export function createApp(cfg: CoinGeckoConfig): express.Express {
@@ -42,10 +42,10 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
     }
   });
 
-  // The Extinction Lab: one launch cohort per DEX, Day 1 → Today, with 95% margins and weekly history.
+  // The Extinction Lab: one launch cohort per DEX, Day 1 → Today, with Wilson intervals and weekly history.
   app.get('/api/extinction-lab', async (_req, res) => {
     try {
-      res.json(await getExtinctionLab(cfg));
+      res.json({ ...(await getExtinctionLab(cfg)), checkpointRules: CHECKPOINT_RULES });
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }
@@ -64,14 +64,15 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
     const param = (key: string) => typeof req.query[key] === 'string' ? req.query[key] : undefined;
     const csv = req.path.endsWith('.csv');
     try {
-      const result = await querySolanaRwaCatalog({
+      const solanaCatalog = await getRwaCatalog(cfg);
+      const result = querySolanaRwaCatalog({
         q: param('q'),
         bucket: param('bucket'),
         sort: param('sort'),
         dir: param('dir'),
         limit: csv ? Infinity : Math.min(100, Math.max(1, Number.parseInt(param('limit') ?? '', 10) || 25)),
         offset: csv ? 0 : Math.max(0, Number.parseInt(param('offset') ?? '', 10) || 0),
-      }, async () => (await getRwaData(cfg)).solanaCatalog);
+      }, solanaCatalog);
       if (csv) {
         res.type('text/csv').attachment('solana-rwa-catalog.csv').send(formatRwaCatalogCsv(result.items));
       } else {

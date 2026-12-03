@@ -333,26 +333,32 @@ export function venueLead(d: DexSurvivalReport): string {
 
 const topPools = (d: DexSurvivalReport) => (d.usage24h?.topPools ?? []).slice(0, 5);
 
-export function poolCsvRows(d: DexSurvivalReport) {
-  return [['pool', 'address', 'volume_24h_usd', 'liquidity_usd', 'price_usd'],
-    ...topPools(d).map((p) => [p.name, p.address, p.volume24hUsd, p.liquidityUsd, p.priceUsd])];
+export interface PoolSort {
+  key: 'name' | 'volume24hUsd' | 'liquidityUsd' | 'priceUsd';
+  dir: number;
 }
 
-type PoolSort = 'name' | 'volume24hUsd' | 'liquidityUsd' | 'priceUsd';
-
-export function VenueView({ d }: { d: DexSurvivalReport }) {
-  const [sort, setSort] = useState<{ key: PoolSort; dir: number }>({ key: 'volume24hUsd', dir: -1 });
-  const [ref, w] = useChartSize<HTMLDivElement>();
-  const pools = topPools(d);
-  const max = Math.max(1, ...pools.map((p) => p.volume24hUsd));
-  const rows = [...pools].sort((a, b) => {
+function sortedPools(d: DexSurvivalReport, sort: PoolSort) {
+  return topPools(d).sort((a, b) => {
     const x = a[sort.key];
     const y = b[sort.key];
     if (x == null) return y == null ? 0 : 1;
     if (y == null) return -1;
     return (typeof x === 'string' ? x.localeCompare(String(y)) : x - Number(y)) * sort.dir;
   });
-  const head = (key: PoolSort, label: string) => (
+}
+
+export function poolCsvRows(d: DexSurvivalReport, sort: PoolSort) {
+  return [['pool', 'address', 'volume_24h_usd', 'liquidity_usd', 'price_usd'],
+    ...sortedPools(d, sort).map((p) => [p.name, p.address, p.volume24hUsd, p.liquidityUsd, p.priceUsd])];
+}
+
+export function VenueView({ d, sort, setSort }: { d: DexSurvivalReport; sort: PoolSort; setSort: (sort: PoolSort) => void }) {
+  const [ref, w] = useChartSize<HTMLDivElement>();
+  const pools = topPools(d);
+  const max = Math.max(1, ...pools.map((p) => p.volume24hUsd));
+  const rows = sortedPools(d, sort);
+  const head = (key: PoolSort['key'], label: string) => (
     <th scope="col" className={key === 'name' ? undefined : 'num'} aria-sort={sort.key === key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => setSort({ key, dir: sort.key === key ? -sort.dir : key === 'name' ? 1 : -1 })}>
         {label}{sort.key === key && <span className="obs-sort" aria-hidden>{sort.dir > 0 ? '↑' : '↓'}</span>}
@@ -393,6 +399,27 @@ export function VenueView({ d }: { d: DexSurvivalReport }) {
 
 const CHECKS = ['Day 1', 'Day 7', 'Day 30', 'Today'] as const;
 const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+export function survivalCsvRows(
+  lab: ExtinctionLabData & { checkpointRules?: Record<number, { from: number; to: number; minActiveDays: number }> },
+  ranked: DexSurvivalReport[],
+) {
+  const active = `${usd(lab.activeVolumeThresholdUsd)}+ daily volume`;
+  return [
+    ['dex', 'checkpoint', 'surviving', 'sample_size', 'survival_rate_pct', 'ci_low_pct', 'ci_high_pct', 'rule'],
+    ...ranked.flatMap((dex) => CHECKS.map((label) => {
+      const c = checkpoint(dex, label);
+      const historical = c?.day == null ? undefined : lab.checkpointRules?.[c.day];
+      const rule = label === 'Today'
+        ? `${usd(lab.liquidityThresholdUsd)}+ liquidity and ${usd(lab.activeVolumeThresholdUsd)}+ rolling 24h volume`
+        : historical
+          ? `${active} on a day in days ${historical.from}–${historical.to} and on ${historical.minActiveDays}+ days since launch`
+          : active;
+      return [dex.name, label, c?.alivePools, c?.sampledPools, c?.sampledPools ? c.survivalRatePct : null,
+        c?.ciLowPct, c?.ciHighPct, rule];
+    })),
+  ];
+}
 
 export function SampleView({ d, lab, ranked, onPick }: { d: DexSurvivalReport; lab: ExtinctionLabData; ranked: DexSurvivalReport[]; onPick: (i: number) => void }) {
   const series: Series[] = ranked.map((x) => {

@@ -73,24 +73,32 @@ test('only the rolling 365 days count: older trades and transfers are excluded',
   assert.equal(yr.activeDays, 3);
 });
 
-test('monthlyActivity is 12 ordered months ending in today’s UTC month', () => {
+test('monthlyActivity accounts for every swap and move across two Decembers', () => {
   const yr = buildWalletYearInReview({
-    today: '2026-02-15',
-    trades: [buy('2026-02-01', BONK, 5), buy('2025-03-10', BONK, 7), buy('2025-03-11', BONK, 3)],
-    transfers: [],
+    today: TODAY,
+    trades: [
+      buy('2025-12-02', BONK, 999),
+      buy('2025-12-03', BONK, 5),
+      buy('2025-12-31', BONK, 7),
+      buy('2026-01-01', BONK, 3),
+      buy(TODAY, WIF, 20),
+      buy('2026-12-03', WIF, 999),
+    ],
+    transfers: [transfer('2025-12-03'), transfer(TODAY)],
     resolveToken,
   });
-  assert.equal(yr.monthlyActivity.length, 12);
   assert.deepEqual(
     yr.monthlyActivity.map((m) => m.month),
-    ['2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02'],
+    ['2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'],
   );
-  assert.equal(yr.monthlyActivity[0].label, 'Mar');
-  assert.equal(yr.monthlyActivity[11].label, 'Feb');
-  // The window is 2025-02-16 → 2026-02-15, so March 2025 is the oldest full bar.
-  assert.equal(yr.monthlyActivity[0].trades, 2);
-  assert.equal(yr.busiestMonth?.month, '2025-03');
-  assert.equal(yr.activeMonths, 2);
+  assert.equal(yr.monthlyActivity[0].label, "Dec '25");
+  assert.equal(yr.monthlyActivity.at(-1)?.label, "Dec '26");
+  assert.equal(yr.busiestMonth, yr.monthlyActivity[0]);
+  assert.equal(yr.busiestMonth.trades, 2);
+  assert.equal(yr.activeMonths, 3);
+  assert.equal(yr.tradesCount, 4);
+  assert.equal(yr.monthlyActivity.reduce((sum, m) => sum + m.trades, 0), yr.tradesCount);
+  assert.equal(yr.monthlyActivity.reduce((sum, m) => sum + m.transfers, 0), yr.transfersCount);
 });
 
 test('topTokens skip SOL and stablecoins, rank by trades then volume, and count dead tokens tried', () => {
@@ -139,7 +147,7 @@ test('a dormant wallet returns clean zeros, and a transfer-only year picks its b
   assert.equal(dormant.busiestMonth, null);
   assert.equal(dormant.biggestDay, null);
   assert.deepEqual(dormant.topTokens, []);
-  assert.equal(dormant.monthlyActivity.length, 12);
+  assert.equal(dormant.monthlyActivity.length, 13);
   assert.equal(dormant.habitats.length, 1);
   assert.equal(dormant.habitats[0].sharePct, 100);
   assert.ok(!JSON.stringify(dormant).includes('NaN'));

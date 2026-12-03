@@ -172,7 +172,7 @@ function auroraTables(palette: CardPalette): { r: string; g: string; b: string }
   };
   const deep = stop(anchor, 0.17, 0.2);
   const mid = stop(highlight, 0.46, 0.53);
-  const bright = stop(accent, 0.69, 0.55);
+  const bright = stop(accent, 0.56, 0.49);
   const row = (i: number) => [deep[i], mid[i], bright[i]].map((c) => c.toFixed(4)).join(' ');
   return { r: row(0), g: row(1), b: row(2) };
 }
@@ -399,8 +399,8 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
         className="origins-world"
         ariaLabel="Solana’s living ground behind Solana Wrapped"
       />
-      <div className="wr-scrim" aria-hidden />
       <MoranAurora palette={activePalette} reducedMotion={reducedMotion} landscape={desktop} veil={stage === 'sealed'} />
+      <div className="wr-scrim" aria-hidden />
 
       <header className="wr-topbar">
         <div className="origins-brand wr-brand">
@@ -1143,11 +1143,9 @@ function RhythmChart({ card, interactive }: { card: WrappedCard; interactive: bo
   const rhythm = card.rhythm ?? [];
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(0, ...rhythm.map((b) => b.value));
-  // The deck marks a partial newest month in its caption ('· Dec to date'); style that bar to match.
-  const partial = /\bto date\b/.test(card.rhythmCaption ?? '');
   const last = rhythm.length - 1;
   const caption =
-    hover !== null && rhythm[hover] ? `${rhythm[hover].label}${partial && hover === last ? ' (to date)' : ''} · ${rhythm[hover].valueText}` : card.rhythmCaption;
+    hover !== null && rhythm[hover] ? `${rhythm[hover].label}${rhythm[hover].partial ? ' (partial month)' : ''} · ${rhythm[hover].valueText}` : card.rhythmCaption;
   return (
     <div className="wr-visual is-rhythm">
       <div className="wr-rhythm" style={{ '--cols': rhythm.length } as CSSProperties} onPointerLeave={() => setHover(null)}>
@@ -1158,7 +1156,7 @@ function RhythmChart({ card, interactive }: { card: WrappedCard; interactive: bo
           return (
             <span
               key={`${b.label}-${i}`}
-              className={`wr-rhythm-col${b.highlight ? ' is-peak' : ''}${partial && i === last ? ' is-partial' : ''}${hover === i ? ' is-hover' : ''}`}
+              className={`wr-rhythm-col${b.highlight ? ' is-peak' : ''}${b.partial ? ' is-partial' : ''}${hover === i ? ' is-hover' : ''}`}
               style={{ '--i': i } as CSSProperties}
               onPointerEnter={() => setHover(i)}
               onFocus={() => setHover(i)}
@@ -1176,7 +1174,7 @@ function RhythmChart({ card, interactive }: { card: WrappedCard; interactive: bo
                   )}
                 </span>
               </span>
-              {rhythm.length <= 12 && <span className="wr-rhythm-label">{b.label}</span>}
+              {rhythm.length <= 13 && <span className={`wr-rhythm-label${i !== 0 && i !== last && i % 2 !== 0 ? ' is-hidden' : ''}`}>{b.label}</span>}
             </span>
           );
         })}
@@ -1336,6 +1334,7 @@ function ClockRings({ card }: { card: WrappedCard }) {
   const rc = card.ringCompare!;
   const sec = (v: string) => (/ms$/.test(v) ? parseFloat(v.replace('~', '')) / 1000 : parseFloat(v));
   const frac = Math.max(0.006, Math.min(1, sec(rc.innerValue) / Math.max(1e-6, sec(rc.outerValue))));
+  const [multiplier, ...qualifier] = rc.multiplier.split(' ');
   const ticks = Array.from({ length: 64 }, (_, i) => i);
   return (
     <div className="wr-visual is-rings">
@@ -1351,7 +1350,7 @@ function ClockRings({ card }: { card: WrappedCard }) {
           <circle cx="60" cy="60" r="31" className="wr-ring-sliver" pathLength={100} strokeDasharray={`${(frac * 100).toFixed(2)} 100`} transform="rotate(-90 60 60)" />
           <circle cx="60" cy="29" r="4" className="wr-ring-pulse" />
         </svg>
-        <span className="wr-dial-badge wr-tab">{rc.multiplier}</span>
+        <span className="wr-dial-badge wr-tab"><strong>{multiplier}</strong><small>{qualifier.join(' ')}</small></span>
       </div>
       <dl className="wr-ring-legend">
         <div className="is-outer">
@@ -1511,10 +1510,10 @@ function SolanaClock({ card }: { card: WrappedCard }) {
           })}
           <circle cx="60" cy="60" r="2.4" fill={GOLD} />
         </svg>
-        <span className="wr-clock-label is-top wr-tab">00:00</span>
-        <span className="wr-clock-label is-right wr-tab">06:00</span>
-        <span className="wr-clock-label is-bottom wr-tab">12:00</span>
-        <span className="wr-clock-label is-left wr-tab">18:00</span>
+        {peak !== 0 && <span className="wr-clock-label is-top wr-tab">00:00</span>}
+        {peak !== 6 && <span className="wr-clock-label is-right wr-tab">06:00</span>}
+        {peak !== 12 && <span className="wr-clock-label is-bottom wr-tab">12:00</span>}
+        {peak !== 18 && <span className="wr-clock-label is-left wr-tab">18:00</span>}
       </div>
     </div>
   );
@@ -1567,7 +1566,14 @@ function DualClient({ card }: { card: WrappedCard }) {
   );
 }
 
-function CardVisual({ card, world, seed, reducedMotion, interactive }: { card: WrappedCard; world: WorldData; seed: string; reducedMotion: boolean; interactive: boolean }) {
+function CardVisual({ card, world, seed, reducedMotion, interactive, sweep }: {
+  card: WrappedCard;
+  world: WorldData;
+  seed: string;
+  reducedMotion: boolean;
+  interactive: boolean;
+  sweep: boolean;
+}) {
   const bright = card.palette?.[0] ?? ACCENT[card.accent];
   if (card.firstSwapVisual) return <FirstSwapDial data={card.firstSwapVisual} />;
   if (card.ladderVisual) return <PriceLadder data={card.ladderVisual} />;
@@ -1617,6 +1623,9 @@ function CardVisual({ card, world, seed, reducedMotion, interactive }: { card: W
     <div className="wr-visual is-terrain">
       <MiniTerrain world={world} days={card.terrainDays ?? WRAPPED_YEAR_DAYS} sinceDate={card.highlightSinceDate} />
       {card.creature && <CardCreature name={card.creature} seed={seed} reducedMotion={reducedMotion} />}
+      <div className={`wr-card-foil${reducedMotion ? ' is-static' : ''}`} aria-hidden />
+      {!reducedMotion && <div className="wr-card-lattice" aria-hidden />}
+      {sweep && <div className="wr-holo-autosweep" aria-hidden><i /><i /></div>}
     </div>
   );
 }
@@ -1771,7 +1780,7 @@ function CollectorCard({
   const titleNode = <CardTitle text={title} kinetic={run} />;
   const chartFirst = !mini && card.layout === 'chart-first';
   const heroFirst = !mini && card.layout === 'giant-number';
-  const visual = <CardVisual card={card} world={world} seed={deck.packStamp} reducedMotion={reducedMotion} interactive={interactive} />;
+  const visual = <CardVisual card={card} world={world} seed={deck.packStamp} reducedMotion={reducedMotion} interactive={interactive} sweep={run} />;
   const hero = (!visualHasHero || card.newsTag) && (
     <div className="wr-card-hero">
       {!visualHasHero && <HeroValue card={card} run={run} delayMs={kineticDelay} />}
@@ -1836,15 +1845,6 @@ function CollectorCard({
                 <p className="wr-card-source">{card.source}</p>
               </div>
             </div>
-            {holo && !reducedMotion && <div className="wr-card-foil" aria-hidden />}
-            {holo && !reducedMotion && <div className="wr-card-lattice" aria-hidden />}
-            {holo && reducedMotion && <div className="wr-card-foil is-static" aria-hidden />}
-            {holo && run && (
-              <div className="wr-holo-autosweep" aria-hidden>
-                <i />
-                <i />
-              </div>
-            )}
           </div>
           {flip !== 'none' && <CardBack holo={holo} />}
         </div>
@@ -1911,10 +1911,10 @@ function useShareActions(
   useEffect(() => {
     story.current = null;
     if (!active || !canShareFiles) return;
-    const p = renderCollectorCardBlob(deck, world, '9:16');
+    const p = renderCollectorCardBlob(deck, world, '9:16', card);
     p.catch(() => undefined);
     story.current = p;
-  }, [active, canShareFiles, deck, world]);
+  }, [active, canShareFiles, card, deck, world]);
 
   const flash = (n: ShareNote) => {
     setNote(n);
@@ -1933,13 +1933,13 @@ function useShareActions(
       ? [card.title, card.title.includes(card.heroValue) ? '' : card.heroValue, card.heroSub].filter(Boolean).join(' ')
       : deck.shareText;
     try {
-      if (typeof navigator.share === 'function' && (card || canShareFiles)) {
+      if (typeof navigator.share === 'function' && canShareFiles) {
         try {
-          const files = card ? undefined : [
-            new File([await (story.current ?? renderCollectorCardBlob(deck, world, '9:16'))],
-              collectorCardFileName(deck, '9:16'), { type: 'image/png' }),
+          const files = [
+            new File([await (story.current ?? renderCollectorCardBlob(deck, world, '9:16', card))],
+              collectorCardFileName(deck, '9:16', card), { type: 'image/png' }),
           ];
-          await navigator.share({ ...(files && { files }), title: deck.packTitle, text, url });
+          await navigator.share({ files, title: deck.packTitle, text, url });
           flash({ ok: true, text: 'Shared!' });
           return;
         } catch (err) {
@@ -1947,14 +1947,8 @@ function useShareActions(
         }
       }
       const copying = copyShareText(url);
-      const exportDeck = card ? {
-        ...deck,
-        cards: [{
-          ...card,
-          heroSub: [card.title.includes(card.heroValue) ? '' : card.heroValue, card.heroSub].filter(Boolean).join(' · '),
-        }],
-      } : deck;
-      const [saved, copied] = await Promise.allSettled([downloadCollectorCard(exportDeck, world, '4:5'), copying]);
+      const ratio = window.matchMedia('(pointer: coarse)').matches ? '9:16' : '4:5';
+      const [saved, copied] = await Promise.allSettled([downloadCollectorCard(deck, world, ratio, card), copying]);
       const didCopy = copied.status === 'fulfilled' && copied.value;
       flash(saved.status === 'fulfilled'
         ? { ok: true, text: didCopy ? 'Saved PNG & copied link!' : 'Saved PNG!' }
@@ -1970,7 +1964,7 @@ function useShareActions(
     if (busy) return;
     setBusy(true);
     try {
-      await downloadCollectorCard(deck, world, ratio);
+      await downloadCollectorCard(deck, world, ratio, card);
       flash({ ok: true, text: `Saved ${ratio} PNG!` });
     } catch (err) {
       flash({ ok: false, text: err instanceof Error ? err.message : 'Could not save the PNG.' });
@@ -2046,7 +2040,7 @@ function MomentShare({ card, deck, world, shareInFlightRef, onSharing }: {
   shareInFlightRef: RefObject<boolean>;
   onSharing: (sharing: boolean) => void;
 }) {
-  const { note, busy, share } = useShareActions(deck, world, false, shareInFlightRef, card, onSharing);
+  const { note, busy, share } = useShareActions(deck, world, true, shareInFlightRef, card, onSharing);
   return (
     <div className="wr-moment-share">
       <span role="status">{note?.text}</span>

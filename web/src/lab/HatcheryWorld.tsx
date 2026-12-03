@@ -13,7 +13,7 @@ import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/
 import { PALETTES } from '../world/palettes.ts';
 import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
 import { Seg, VENUE_COLOR, downloadCsv, useNarrow } from './chartKit.tsx';
-import { MarketView, SampleView, VenueView, marketCsvRows, poolCsvRows, venueLead, type DexView, type MarketState } from './DexBoards.tsx';
+import { MarketView, SampleView, VenueView, marketCsvRows, poolCsvRows, survivalCsvRows, venueLead, type DexView, type MarketState, type PoolSort } from './DexBoards.tsx';
 import { ArrowLeftIcon, ArrowRightIcon, LabIcon } from './LabIcon.tsx';
 import { checkpoint, dexWindow, economicsHeadline, fmtUsdShort, isDexId, pct0, rankBy30d } from './labData.ts';
 import { embedSnippet } from './share.ts';
@@ -83,6 +83,7 @@ export function HatcheryWorld({
     return q === 'pools' || q === 'venue' ? 'pools' : q === 'survival' || q === 'sample' ? 'survival' : null;
   });
   const [lens, setLens] = useState<Lens>('fees');
+  const [poolSort, setPoolSort] = useState<PoolSort>({ key: 'volume24hUsd', dir: -1 });
   const [market, setMarket] = useState<MarketState>(() => {
     const c = labParam('chart');
     const m = labParam('metric');
@@ -152,7 +153,7 @@ export function HatcheryWorld({
         {headline && !board.open && <p className="lab-world-headline">{headline}</p>}
       </header>
 
-      {!(board.open && narrow) && (
+      {!board.open && (
         <div className="lab-world-hud" role="group" aria-label="Venues">
           {!data && !lab.loading && (
             <div className="lab-state lab-hud-state" role="alert">
@@ -186,7 +187,7 @@ export function HatcheryWorld({
                   </button>
                 </div>
               ) : (
-                <TabDock tabs={tabs} index={index} onPick={go} reading={board.open} label={board.open ? 'Venues' : 'Walk to a venue'} />
+                <TabDock tabs={tabs} index={index} onPick={go} reading={false} label="Walk to a venue" />
               )}
             </div>
           )}
@@ -201,8 +202,14 @@ export function HatcheryWorld({
           index={index}
           onTab={go}
           narrow={narrow}
-          csvHref={view === 'survival' ? '/api/survival.csv' : undefined}
-          csvDownload={view === 'pools' ? () => downloadCsv(`origins-${d.dexId}-top-pools`, poolCsvRows(d)) : undefined}
+          trigger={board.trigger}
+          dock={!narrow && (
+            <div className="lab-world-hud">
+              <TabDock tabs={tabs} index={index} onPick={go} reading label="Venues" />
+            </div>
+          )}
+          csvDownload={view === 'pools' ? () => downloadCsv(`origins-${d.dexId}-top-pools`, poolCsvRows(d, poolSort))
+            : view === 'survival' ? () => downloadCsv('origins-launch-survival', survivalCsvRows(data, ranked)) : undefined}
           boardExport={{
             csvDownload: () => downloadCsv(`origins-dex-${market.chart === 'venue' ? d.dexId : market.chart}`, marketCsvRows(data, ranked, d.dexId, market)),
             png: market.chart === 'map'
@@ -218,7 +225,7 @@ export function HatcheryWorld({
           method={
             <>
               <Seg label="DEX analysis" value={view ?? 'pools'} onChange={setView} options={[[ 'pools', 'Top 5 Pools' ], [ 'survival', 'Launch Survival' ]]} />
-              {view === 'pools' && <VenueView d={d} />}
+              {view === 'pools' && <VenueView d={d} sort={poolSort} setSort={setPoolSort} />}
               {view === 'survival' && <SampleView d={d} lab={data} ranked={ranked} onPick={(i) => pick(i, false)} />}
               <h3>Methodology</h3>
               <p>DeFiLlama reports protocol-wide daily volume and fees on complete UTC days. Fee share divides each venue’s fees by the five venues’ daily total. CoinGecko ranks each venue’s top pools by rolling 24-hour volume.</p>
