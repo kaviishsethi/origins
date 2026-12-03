@@ -51,6 +51,8 @@ a plum night for launches. The theme is scoped to the Biome (`web/src/lab/story/
 other page changes. Each home door opens its own story, and each story ends with a link to the other. Every chapter
 has a **See the numbers** button on its graphic that opens a drawer with the tables behind it, and anything the
 pipeline does not measure is an empty state that says so. Data credit sits in the header and footer, not on every chart.
+Each chapter's graphic fills the screen behind its text, over an illustrated landscape that pans as you scroll
+(a city skyline for RWAs, a hatchery valley for launches); bars grow, lines draw and dot fields morph between steps.
 
 **Real-world assets** (`/lab`, also `?biome=rwa`):
 
