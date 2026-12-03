@@ -1,4 +1,4 @@
-# GeckoGraphica
+# Origins
 
 A walk through Solana's life, then your wallet's, in a world built from CoinGecko data. These are the words the product
 and the code share.

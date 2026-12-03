@@ -1,0 +1,296 @@
+<title>Gecko Walk Storyboard</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a storyboard sheet for a Kurzgesagt-style walk, calm page around loud frames
+   IDEA a storyboard sheet: one strip of the whole world, then numbered frames with captions
+   PICTURE the panorama of Solana's ground, era by era, with the wallet's trail and stop pins
+   COLOUR white sheet (night in dark), ink #17142b; the era skies carry all the colour
+   TYPE Outfit 600/700 (geometric, close to the film's titles) for page and frames
+   LAYOUT panorama full width under a modest title; frames 2-up on laptop, 1-up on phone; phone frames 4-up then 2-up */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#100e1f);--ink:light-dark(#17142b,#f2f0fa);--mute:light-dark(#66637a,#a9a6c0);--chip:light-dark(#f3f2f8,#1d1a33)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:500 16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,4.4vw,50px)/1.05 Outfit,sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+h2{font:700 clamp(24px,2.6vw,32px)/1.1 Outfit,sans-serif;letter-spacing:-.01em;margin:0 0 6px}
+.lede{max-width:70ch;margin:0 0 6px;font-size:17px}
+.note{color:var(--mute);font-size:14px;margin:0;max-width:80ch}
+.fig{position:relative;height:clamp(260px,34vw,440px);border-radius:16px;overflow:hidden;margin-top:18px;background:#14082a}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.eras{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:12px}
+.eras span{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;background:var(--chip);border-radius:99px;padding:3px 10px 3px 6px}
+.eras i{width:14px;height:14px;border-radius:99px;display:inline-block}
+.frames{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px;margin-top:16px}
+.phones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 14px;margin-top:16px;max-width:980px}
+@media(max-width:720px){.phones{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.frames{grid-template-columns:minmax(0,1fr)}}
+.c svg{display:block;width:100%;height:auto;border-radius:12px;background:#14082a}
+.c b{display:block;font:700 15px/1.25 Outfit,sans-serif;margin-top:8px}
+.c span{display:block;font-size:13.5px;line-height:1.4;color:var(--mute);margin-top:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px}
+@media(max-width:720px){.two{grid-template-columns:minmax(0,1fr)}}
+.two ul{margin:6px 0 0;padding-left:20px}
+.two li{margin:4px 0}
+.k{font-family:Outfit,sans-serif;font-weight:600;fill:#fff}
+.kb{font-family:Outfit,sans-serif;font-weight:700;fill:#fff}
+</style>
+
+<div class="band"><div class="in">
+  <h1>Your wallet's walk</h1>
+  <p class="lede">Storyboard v2. Your egg lands on Solana's real ground on the day of your first transaction, and your gecko walks the same eras to today. Every ridge, band and far mountain is drawn from SOL's price.</p>
+  <p class="note">Sample wallet with illustrative numbers. Ground: SOL's real daily price from CoinGecko from 2 Dec 2025; the hatched part is an approximate shape for the storyboard only. Era dates follow the HQ table until the rules run on real data.</p>
+  <div class="fig" id="pano"></div>
+  <div class="eras" id="eras"></div>
+</div></div>
+
+<div class="band"><div class="in">
+  <h2>Desktop: scroll, full screen</h2>
+  <p class="note">The camera follows your gecko. Same log price scale in every frame. A marker on the ground shows where a new era begins; the sky wipes to it as you scroll. The strip at the bottom is Solana's whole chart.</p>
+  <div class="frames" id="desk"></div>
+</div></div>
+
+<div class="band"><div class="in">
+  <h2>Phone: tap through</h2>
+  <p class="note">The same stops as story frames: progress bars, brand row and close at the top, the number in the middle, the ground at the bottom (Harmony's Period Recap pattern).</p>
+  <div class="phones" id="phone"></div>
+</div></div>
+
+<div class="band"><div class="in two">
+  <div><h2>What changed from v1</h2><ul>
+    <li>Twelve separate cards became twelve stops on one walk over Solana's ground.</li>
+    <li>Each stop sits at its real date, so the eras you lived through are the sky above you.</li>
+    <li>The share card ends with your gecko joining the main one in Solana's world.</li>
+    <li>The phone keeps the tap feel; the desktop scrolls the same world.</li></ul></div>
+  <div><h2>Questions it raises</h2><ul>
+    <li>This draft uses Solana's price as the wallet's ground. Your own value over time would be more personal but much harder to get right.</li>
+    <li>Stops 04 and 05 can land on nearly the same date; the camera may need to hold still and swap the overlay.</li>
+    <li>The hatch needs the wallet's true first trade, so check how far back the trades endpoint goes.</li></ul></div>
+</div></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="gdefs">
+<g id="gk">
+ <g stroke="#3d7a1f" stroke-width="7" stroke-linecap="round" fill="none"><path d="M-20,-14 Q-28,-6 -32,0"/><path d="M28,-14 Q34,-6 40,0"/></g>
+ <g fill="#3d7a1f"><circle cx="-34" cy="0" r="3.5"/><circle cx="-29" cy="1" r="3.5"/><circle cx="38" cy="0" r="3.5"/><circle cx="43" cy="1" r="3.5"/></g>
+ <path d="M-34,-24 C-62,-26 -92,-20 -104,-34 C-114,-46 -100,-60 -88,-52 C-96,-50 -100,-42 -94,-36 C-84,-26 -62,-14 -32,-12Z" fill="#62b030"/>
+ <path d="M-40,-22 C-64,-22 -88,-18 -100,-33" fill="none" stroke="#9ade55" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+ <path d="M-42,-20 C-42,-40 -10,-46 18,-42 C38,-39 50,-30 48,-20 C46,-11 30,-8 12,-8 L-28,-8 C-38,-8 -42,-13 -42,-20Z" fill="#7cc63a"/>
+ <path d="M-41,-16 C-30,-12 0,-11 46,-19 C44,-11 30,-8 12,-8 L-28,-8 C-36,-8 -40,-11 -41,-16Z" fill="#4f9a26"/>
+ <path d="M-34,-33 C-16,-42 14,-43 34,-36" fill="none" stroke="#c4f07a" stroke-width="4" stroke-linecap="round"/>
+ <g fill="#5aa82c"><ellipse cx="-22" cy="-29" rx="5" ry="3"/><ellipse cx="-4" cy="-32" rx="5.5" ry="3"/><ellipse cx="15" cy="-31" rx="5" ry="3"/></g>
+ <path d="M34,-34 C40,-50 72,-52 78,-38 C82,-28 70,-22 54,-22 C42,-22 32,-26 34,-34Z" fill="#7cc63a"/>
+ <path d="M36,-28 C46,-24 66,-23 79,-34 C78,-26 68,-22 54,-22 C44,-22 37,-24 36,-28Z" fill="#4f9a26"/>
+ <path d="M42,-44 C52,-50 66,-50 74,-44" fill="none" stroke="#c4f07a" stroke-width="3.5" stroke-linecap="round"/>
+ <circle cx="60" cy="-38" r="8.5" fill="#fff"/><circle cx="62" cy="-38" r="5" fill="#15122a"/><circle cx="60" cy="-40.5" r="2" fill="#fff"/>
+ <path d="M51,-45 Q60,-50 69,-45" fill="none" stroke="#4f9a26" stroke-width="2.5" stroke-linecap="round"/>
+ <path d="M67,-28 Q72,-28 76,-31" stroke="#2f6a16" stroke-width="2" fill="none" stroke-linecap="round"/>
+ <ellipse cx="54" cy="-28" rx="4.5" ry="2.5" fill="#ff9a8a" opacity=".55"/>
+ <g stroke="#7cc63a" stroke-width="8" stroke-linecap="round" fill="none"><path d="M-26,-14 Q-36,-6 -40,0"/><path d="M22,-13 Q30,-6 32,0"/></g>
+ <g fill="#7cc63a"><circle cx="-44" cy="0" r="4"/><circle cx="-38" cy="1.5" r="4"/><circle cx="-32" cy="0.5" r="4"/><circle cx="30" cy="0.5" r="4"/><circle cx="36" cy="1.5" r="4"/><circle cx="42" cy="0" r="4"/></g>
+</g>
+<radialGradient id="hot"><stop offset="0" stop-color="#fff1b0" stop-opacity=".95"/><stop offset=".35" stop-color="#ffb347" stop-opacity=".6"/><stop offset="1" stop-color="#ff5a1a" stop-opacity="0"/></radialGradient>
+<radialGradient id="sun"><stop offset="0" stop-color="#fffdf2"/><stop offset=".3" stop-color="#fff0b8"/><stop offset=".55" stop-color="#ffd27a" stop-opacity=".55"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+<radialGradient id="soft"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<radialGradient id="vig" cx=".5" cy=".45" r=".75"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient>
+<linearGradient id="solg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="#14f195"/></linearGradient>
+<linearGradient id="mtr" x1="0" x2="1"><stop offset="0" stop-color="#ff6a2a" stop-opacity="0"/><stop offset=".7" stop-color="#ffb347" stop-opacity=".8"/><stop offset="1" stop-color="#fff6c8"/></linearGradient>
+<linearGradient id="seam" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<pattern id="hatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="14" fill="#fff" opacity=".18"/></pattern>
+<filter id="ts" x="-10%" y="-30%" width="120%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0a0520" flood-opacity=".45"/></filter>
+</defs></svg>
+
+<script>
+{
+const DAY=864e5,T=s=>Date.parse(s+'T00:00:00Z');
+const GENESIS=T('2020-03-16'),REALFROM=T('2025-12-02'),TODAY=T('2026-12-01'),HATCH=T('2021-03-14');
+// Approximate shape before Dec 2025: storyboard only, never shipped (Decisions: real data only).
+const APPROX=[['2020-04-10',.95],['2020-05-11',.5],['2020-06-15',.65],['2020-08-01',1.6],['2020-09-01',4],['2020-10-01',2.5],['2020-11-01',1.6],['2020-12-01',1.9],['2021-01-01',1.5],['2021-02-01',4.5],['2021-02-20',15],['2021-03-14',15.5],['2021-04-01',19],['2021-05-18',50],['2021-06-22',25],['2021-07-20',24],['2021-08-15',50],['2021-09-09',210],['2021-09-14',160],['2021-10-01',150],['2021-11-06',259],['2021-12-01',230],['2022-01-01',170],['2022-01-24',90],['2022-03-29',135],['2022-05-12',50],['2022-06-18',28],['2022-08-14',45],['2022-10-01',33],['2022-11-05',38],['2022-11-09',14],['2022-12-29',8.2],['2023-01-14',23],['2023-02-15',24],['2023-06-10',15],['2023-07-14',28],['2023-09-11',18],['2023-11-01',40],['2023-12-25',120],['2024-01-23',80],['2024-03-18',205],['2024-05-01',130],['2024-06-01',170],['2024-08-05',115],['2024-10-01',150],['2024-11-23',260],['2025-01-19',293.31],['2025-02-28',140],['2025-04-07',100],['2025-05-15',175],['2025-06-22',130],['2025-07-22',200],['2025-09-18',245],['2025-10-10',180],['2025-11-21',128]];
+// Real: CoinGecko /coins/solana/market_chart, weekly samples plus the year's high and low.
+const REAL=[["2025-12-02",126.67],["2025-12-09",133.23],["2025-12-16",127.72],["2025-12-23",125.83],["2025-12-30",123.12],["2026-01-06",138.0],["2026-01-13",139.07],["2026-01-15",146.51],["2026-01-20",133.41],["2026-01-27",124.19],["2026-02-03",104.39],["2026-02-10",86.8],["2026-02-17",86.58],["2026-02-24",78.27],["2026-03-03",86.75],["2026-03-10",85.02],["2026-03-17",95.89],["2026-03-24",91.62],["2026-03-31",82.45],["2026-04-07",80.14],["2026-04-14",86.64],["2026-04-21",85.29],["2026-04-28",84.81],["2026-05-05",84.08],["2026-05-12",97.25],["2026-05-19",85.32],["2026-05-26",84.98],["2026-06-02",81.16],["2026-06-07",62.18],["2026-06-09",66.8],["2026-06-16",73.95],["2026-06-23",71.85],["2026-06-30",75.01],["2026-07-07",81.89],["2026-07-14",74.93],["2026-07-21",77.75],["2026-07-28",74.14],["2026-08-04",73.49],["2026-08-11",75.92],["2026-08-18",75.97],["2026-08-25",98.87],["2026-09-01",103.01],["2026-09-08",103.77],["2026-09-15",102.51],["2026-09-22",118.87],["2026-09-29",118.82],["2026-10-06",120.76],["2026-10-13",105.64],["2026-10-20",104.98],["2026-10-27",100.75],["2026-11-03",91.84],["2026-11-10",86.6],["2026-11-17",71.52],["2026-11-24",71.99],["2026-12-01",72.54]];
+const S=[...APPROX,...REAL].map(([d,p])=>[T(d),p]);
+const LO=Math.log(.4),HI=Math.log(330);
+const price=t=>{if(t<S[0][0])return .5;if(t>=S[S.length-1][0])return S[S.length-1][1];let i=1;while(S[i][0]<t)i++;const[a,pa]=S[i-1],[b,pb]=S[i];const f=(t-a)/(b-a);return Math.exp(Math.log(pa)+(Math.log(pb)-Math.log(pa))*f)};
+const smooth=(t,w)=>{let s=0;for(let k=-4;k<=4;k++)s+=Math.log(price(Math.min(TODAY,t+k*w/4)));return Math.exp(s/9)};
+
+// Palettes. ground = [lip, surface, band, band, deep]
+const PAL={
+ hadean:{sky:['#12061f','#3a0c3a','#ff6a2a'],glow:'#ffb347',far:'#5a1640',mid:'#3a0c30',ground:['#fff0a0','#ffb52a','#ff8a1a','#e0601a','#a8361a'],part:'stars',fg:'lava',cloud:'#5a1a4a',smoke:'#7a2a5a'},
+ first:{sky:['#061a40','#0c4a80','#3fc3c9'],glow:'#a8fff0',far:'#1a5a8a',mid:'#164a78',ground:['#c8fff0','#3fa89f','#2f8f8a','#237070','#164c50'],part:'bubbles',fg:'reef'},
+ cambrian:{sky:['#05235e','#0d5fc0','#3cc0ee'],glow:'#b8f6ff',far:'#2a72c0',mid:'#1f58a8',ground:['#fff6d8','#f2cf92','#ddb072','#bd8c58','#8f6440'],part:'bubbles',fg:'reef',shafts:1},
+ devonian:{sky:['#0a0826','#241e66','#6a5cf0'],glow:'#c8bcff',far:'#2e2878',mid:'#221c5c',ground:['#d8d0ff','#4a3a8a','#3e3078','#322664','#221848'],part:'stars',fg:'grass',cloud:'#3a3290'},
+ jurassic:{sky:['#1f6ab8','#6ab8e0','#e8f6c0'],glow:'#fffbe0',far:'#8ab8b0',mid:'#5a9a7a',ground:['#e2ff9a','#5aa02e','#4a8a26','#3a721e','#2a5a16'],part:'',fg:'grass',cloud:'#ffffff',sun:1},
+ asteroid:{sky:['#120526','#4a1060','#ff5a2a'],glow:'#ffc060',far:'#5a1848',mid:'#3a0e36',ground:['#ff9a4a','#4a1a3a','#3a1230','#2a0c24','#1c0818'],part:'stars',fg:'lava',cracks:1,cloud:'#6a1a4a',smoke:'#8a3a5a'},
+ paleocene:{sky:['#41608e','#9eb2c6','#f2ddb0'],glow:'#fff2d0',far:'#9aa8b0',mid:'#7a8a80',ground:['#fff0c0','#a89660','#928250','#7a6c42','#5e5232'],part:'',fg:'grass',cloud:'#fff6e8',sun:1},
+ stone:{sky:['#1c0f4c','#7a2a78','#ff8a4a'],glow:'#ffd06a',far:'#7e3466',mid:'#5a2050',ground:['#ffc080','#c8582f','#a8462a','#863422','#5e2418'],part:'embers',fg:'grass',cloud:'#c85a7a',sun:1,smoke:'#4a1a3a'},
+ holocene:{sky:['#2a2aa0','#e87a8a','#ffd88a'],glow:'#fff0b0',far:'#b07a9a',mid:'#8a5a7a',ground:['#fff0a0','#c8803a','#b06e30','#965c28','#7a4a20'],part:'',fg:'grass',cloud:'#ffd0c0',sun:1},
+ cities:{sky:['#070c34','#1a2880','#5a78ff'],glow:'#c0ccff',far:'#25358e',mid:'#1a266a',ground:['#c0caff','#3a4aa0','#303e8c','#263276','#1a2254'],part:'stars',fg:'blocks',skyline:1},
+ ice:{sky:['#2f62a0','#79b4de','#eaf8ff'],glow:'#ffffff',far:'#b2d4ec',mid:'#8cbcdc',ground:['#ffffff','#d6ecf8','#b6d8ee','#94c2e2','#6a9ec8'],part:'snow',fg:'ice',cloud:'#ffffff',sun:1},
+ night:{sky:['#06041a','#1a1050','#4a3aa0'],glow:'#b8a8ff',far:'#2a2070',mid:'#1e1858',ground:['#e0e6ff','#5a6ab0','#4a5a9e','#3a4a88','#263468'],part:'stars',fg:'ice'}};
+const ERAS=[['Hadean','2020-03-16','hadean'],['First life','2020-04-10','first'],['Cambrian','2021-01-01','cambrian'],['Devonian','2021-09-01','devonian'],['Jurassic','2021-10-01','jurassic'],['Asteroid','2022-11-01','asteroid'],['Paleocene','2023-01-01','paleocene'],['Stone Age','2024-01-01','stone'],['Holocene','2025-01-01','holocene'],['First Cities','2025-02-01','cities'],['Ice Age','2025-12-01','ice']].map(([n,d,p])=>({n,t:T(d),p:PAL[p]}));
+ERAS.forEach((e,i)=>e.end=i<ERAS.length-1?ERAS[i+1].t:TODAY+400*DAY);
+const eraAt=t=>ERAS.filter(e=>e.t<=t).pop()||ERAS[0];
+const fmt=n=>n.toLocaleString('en-US');
+let sd=7;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+const f1=n=>n.toFixed(1);
+
+// Film grain: one noise tile, made once.
+{const cv=document.createElement('canvas');cv.width=cv.height=180;const g=cv.getContext('2d'),im=g.createImageData(180,180);for(let k=0;k<im.data.length;k+=4){const v=Math.random()*255;im.data[k]=im.data[k+1]=im.data[k+2]=v;im.data[k+3]=22}g.putImageData(im,0,0);
+ document.getElementById('gdefs').insertAdjacentHTML('beforeend',`<pattern id="grain" width="180" height="180" patternUnits="userSpaceOnUse"><image href="${cv.toDataURL()}" width="180" height="180"/></pattern>`)}
+
+// --- drawing kit ---------------------------------------------------------------------------
+const stars=(n,x0,x1,y1)=>{let r='';const cols=['#ffffff','#ffe2b0','#ffb07a','#c8d2ff'];for(let i=0;i<n;i++){const x=x0+rnd()*(x1-x0),y=rnd()*y1,z=rnd();r+=z>.97?`<circle cx="${f1(x)}" cy="${f1(y)}" r="9" fill="url(#soft)" opacity=".5"/><circle cx="${f1(x)}" cy="${f1(y)}" r="2.2" fill="#fff"/>`:`<circle cx="${f1(x)}" cy="${f1(y)}" r="${(.7+z*1.6).toFixed(1)}" fill="${cols[i%4]}" opacity="${(.35+rnd()*.6).toFixed(2)}"/>`}return r};
+const wisp=(x,y,w,h,c,o)=>`<g opacity="${o}"><path d="M${f1(x)},${f1(y)} C${f1(x+w*.22)},${f1(y-h)} ${f1(x+w*.62)},${f1(y-h*1.15)} ${f1(x+w)},${f1(y-h*.15)} C${f1(x+w*.78)},${f1(y+h*.28)} ${f1(x+w*.3)},${f1(y+h*.3)} ${f1(x)},${f1(y)}Z" fill="${c}"/><path d="M${f1(x+w*.12)},${f1(y-h*.35)} C${f1(x+w*.3)},${f1(y-h*.95)} ${f1(x+w*.6)},${f1(y-h*1.02)} ${f1(x+w*.85)},${f1(y-h*.5)} C${f1(x+w*.6)},${f1(y-h*.7)} ${f1(x+w*.3)},${f1(y-h*.6)} ${f1(x+w*.12)},${f1(y-h*.35)}Z" fill="#fff" opacity=".45"/></g>`;
+const plume=(x,y,s,c)=>{let r='';for(let k=0;k<18;k++){const u=k/17;r+=`<circle cx="${f1(x+Math.sin(k*1.3)*30*s*u)}" cy="${f1(y-u*320*s)}" r="${f1((40+u*80)*s)}" fill="${c}" opacity="${(.13-u*.07).toFixed(3)}"/>`}return r};
+const meteor=(x,y,len,ang,w)=>`<g transform="translate(${f1(x)},${f1(y)}) rotate(${ang})"><circle r="${w*3}" fill="url(#hot)" opacity=".7"/><path d="M${-len},0 L0,${-w/2} A${w/2},${w/2} 0 0 1 0,${w/2}Z" fill="url(#mtr)"/><circle r="${w*.55}" fill="#fffbe6"/></g>`;
+const flame=(x,y,s)=>`<ellipse cx="${x}" cy="${y-40*s}" rx="${110*s}" ry="${120*s}" fill="url(#hot)" opacity=".75"/><g transform="translate(${f1(x)},${f1(y)}) scale(${s})"><path d="M-34,0 C-46,-34 -16,-58 -8,-104 C10,-74 44,-58 34,-22 C44,-30 46,-8 34,0Z" fill="#ff4a1a"/><path d="M-24,0 C-30,-26 -8,-44 -2,-76 C12,-52 30,-40 24,-12 C30,-16 30,-4 24,0Z" fill="#ff8a1a"/><path d="M-13,0 C-16,-16 -2,-28 0,-46 C8,-32 17,-22 13,0Z" fill="#ffe24a"/></g>`;
+const egg=(x,y,s)=>`<g transform="translate(${f1(x)},${f1(y)}) scale(${s})"><circle r="70" fill="url(#hot)" opacity=".6"/><ellipse rx="28" ry="36" fill="#fff3df"/><path d="M10,-34 C30,-20 30,20 8,35 C22,22 24,-14 10,-34Z" fill="#f0d2a2"/><ellipse cx="-9" cy="-14" rx="8" ry="13" fill="#fff" opacity=".9"/><circle cx="8" cy="8" r="5" fill="#f5b878"/><circle cx="-5" cy="20" r="3.5" fill="#f5b878"/><circle cx="14" cy="-10" r="3" fill="#f5b878"/></g>`;
+const jelly=(x,y,s,c)=>`<g transform="translate(${f1(x)},${f1(y)}) scale(${s})"><circle cy="-6" r="70" fill="url(#soft)" opacity=".35"/>${[-26,-12,2,16,28].map((v,k)=>`<path d="M${v},2 q${k%2?10:-10},26 0,50 t0,46" fill="none" stroke="${c}" stroke-opacity=".75" stroke-width="4.5" stroke-linecap="round"/>`).join('')}<path d="M-42,2 C-42,-44 42,-44 42,2 Q28,10 14,3 Q0,10 -14,3 Q-28,10 -42,2Z" fill="${c}" opacity=".9"/><path d="M-28,-6 C-28,-30 4,-36 16,-26 C0,-28 -18,-22 -28,-6Z" fill="#fff" opacity=".55"/><circle cx="-8" cy="-14" r="4" fill="#15122a"/><circle cx="10" cy="-14" r="4" fill="#15122a"/></g>`;
+const bone=(x,y,s,r)=>`<g transform="translate(${f1(x)},${f1(y)}) rotate(${f1(r)}) scale(${s})" fill="none" stroke="#fff0d0" stroke-opacity=".8" stroke-width="7" stroke-linecap="round"><path d="M-55,0 L55,0"/><circle cx="-61" cy="-7" r="8"/><circle cx="-61" cy="7" r="8"/><circle cx="61" cy="-7" r="8"/><circle cx="61" cy="7" r="8"/></g>`;
+const ammo=(x,y,r)=>`<g fill="none" stroke="#fff0d0" stroke-opacity=".8" stroke-width="5"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/><path d="M${f1(x+r*.62)},${f1(y)} A${f1(r*.62)},${f1(r*.62)} 0 1 0 ${f1(x-r*.2)},${f1(y+r*.6)}"/><circle cx="${f1(x+r*.25)}" cy="${f1(y)}" r="${f1(r*.28)}"/></g>`;
+const gk=(x,y,s,a=0)=>`<g transform="translate(${f1(x)},${f1(y)}) rotate(${f1(a)}) scale(${s})"><ellipse cy="2" rx="62" ry="7" fill="#000" opacity=".25"/><use href="#gk"/></g>`;
+const tube=(x,y,w,h,c,band,hole)=>`<g><rect x="${f1(x-w/2)}" y="${f1(y-h)}" width="${w}" height="${h+20}" rx="${w*.32}" fill="${c}"/>${[.3,.62].map(v=>`<rect x="${f1(x-w/2)}" y="${f1(y-h+h*v)}" width="${w}" height="${f1(h*.12)}" fill="${band}"/>`).join('')}<rect x="${f1(x-w/2)}" y="${f1(y-h)}" width="${f1(w*.22)}" height="${h+20}" rx="${w*.11}" fill="#fff" opacity=".18"/><ellipse cx="${x}" cy="${f1(y-h)}" rx="${w/2}" ry="${f1(w*.22)}" fill="${band}"/><ellipse cx="${x}" cy="${f1(y-h+2)}" rx="${f1(w*.32)}" ry="${f1(w*.13)}" fill="${hole}"/></g>`;
+const blade=(x,y,h,lean,w,c)=>`<path d="M${f1(x-w)},${f1(y)} C${f1(x-w*.6)},${f1(y-h*.5)} ${f1(x+lean*.5)},${f1(y-h*.85)} ${f1(x+lean)},${f1(y-h)} C${f1(x+lean*.4)},${f1(y-h*.75)} ${f1(x+w*.4)},${f1(y-h*.45)} ${f1(x+w)},${f1(y)}Z" fill="${c}"/>`;
+const shard=(x,y,h,w,lean)=>`<g><path d="M${f1(x-w)},${f1(y)} L${f1(x+lean)},${f1(y-h)} L${f1(x+w)},${f1(y)}Z" fill="#9fd0ee"/><path d="M${f1(x+lean)},${f1(y-h)} L${f1(x+w)},${f1(y)} L${f1(x+w*.15)},${f1(y)}Z" fill="#6aa4d0"/><path d="M${f1(x-w*.55)},${f1(y-h*.12)} L${f1(x+lean*.8)},${f1(y-h*.9)}" stroke="#fff" stroke-width="3" opacity=".7"/></g>`;
+const rock=(x,y,w,h,c,lit)=>`<g><path d="M${f1(x-w)},${f1(y)} C${f1(x-w)},${f1(y-h*.7)} ${f1(x-w*.4)},${f1(y-h)} ${f1(x)},${f1(y-h)} C${f1(x+w*.5)},${f1(y-h)} ${f1(x+w)},${f1(y-h*.6)} ${f1(x+w)},${f1(y)}Z" fill="${c}"/><path d="M${f1(x-w*.8)},${f1(y-h*.55)} C${f1(x-w*.5)},${f1(y-h*.92)} ${f1(x+w*.3)},${f1(y-h*1.02)} ${f1(x+w*.7)},${f1(y-h*.62)} C${f1(x+w*.2)},${f1(y-h*.8)} ${f1(x-w*.4)},${f1(y-h*.75)} ${f1(x-w*.8)},${f1(y-h*.55)}Z" fill="${lit}"/></g>`;
+
+// Foreground framing: big cropped shapes in the bottom corners, by era.
+function fg(kind,W,H,s){sd=91;let r='';const side=(fn)=>{r+=fn(1)+fn(-1)};
+ if(kind==='reef')side(d=>{const x0=d>0?-10:W+10;let o='';for(let k=0;k<6;k++)o+=blade(x0+d*(10+k*50+rnd()*20)*s,H+10,(200+rnd()*180)*s,d*(rnd()*70-20)*s,(9+rnd()*6)*s,k%2?'#167070':'#0e4e5a');
+  [[60,210,62,-8,'#e0497a','#ffb347','#3a0a2a'],[128,290,56,5,'#7a3ad8','#38d6c4','#1a0a3a'],[190,160,70,-3,'#ff8a2a','#ffe04a','#4a1a0a'],[262,110,50,10,'#2fb8a0','#a8f06a','#0a3a30']].forEach(([dx,h,w,a,c,b,ho])=>{const x=x0+d*dx*s;o+=`<g transform="rotate(${a*d} ${f1(x)} ${H})">${tube(x,H+10,w*s,h*s,c,b,ho)}</g>`});
+  const bx=x0+d*14*s;o+=`<circle cx="${f1(bx)}" cy="${H+10}" r="${86*s}" fill="#5a2ab0"/><circle cx="${f1(bx+d*10*s)}" cy="${H-10}" r="${60*s}" fill="#6e3ad0"/>`;for(let j=0;j<10;j++)o+=`<circle cx="${f1(bx+d*(rnd()*70-20)*s)}" cy="${f1(H-rnd()*70*s)}" r="${f1((4+rnd()*6)*s)}" fill="#3a1a80"/>`;return o});
+ if(kind==='lava')side(d=>{const x0=d>0?0:W;let o='';[[40,90,130],[170,60,90],[280,40,60]].forEach(([dx,w,h])=>{const x=x0+d*dx*s,y=H+6;const ck=`M${f1(x-w*.55*s)},${f1(y-h*.3*s)} C${f1(x-w*.3*s)},${f1(y-h*.42*s)} ${f1(x-w*.1*s)},${f1(y-h*.2*s)} ${f1(x+w*.1*s)},${f1(y-h*.36*s)} S${f1(x+w*.4*s)},${f1(y-h*.3*s)} ${f1(x+w*.55*s)},${f1(y-h*.45*s)}`;o+=rock(x,y,w*s,h*s,'#2a0c24','#4a1a3a')+`<path d="${ck}" fill="none" stroke="#ff6a2a" stroke-opacity=".35" stroke-width="${f1(12*s)}" stroke-linecap="round"/><path d="${ck}" fill="none" stroke="#ffb347" stroke-width="${f1(3.5*s)}" stroke-linecap="round"/>`});return o});
+ if(kind==='grass')side(d=>{const x0=d>0?-20:W+20;let o='';for(let k=0;k<11;k++){const x=x0+d*(k*22+rnd()*20)*s;o+=blade(x,H+10,(150+rnd()*170)*s,d*(30+rnd()*70)*s,(9+rnd()*6)*s,k%3?'#1c3a1a':'#2a5222')}return o});
+ if(kind==='ice')side(d=>{const x0=d>0?10:W-10;let o='';[[20,210,48,24],[95,140,40,-10],[150,250,52,18],[230,110,34,-6]].forEach(([dx,h,w,l])=>o+=shard(x0+d*dx*s,H+12,h*s,w*s,d*l*s));return o});
+ if(kind==='blocks')side(d=>{const x0=d>0?0:W;let o='';[[60,150,120],[200,90,80]].forEach(([dx,w,h])=>{const x=x0+d*dx*s-w*s/2;o+=`<rect x="${f1(x)}" y="${f1(H-h*s)}" width="${f1(w*s)}" height="${f1(h*s+10)}" fill="#141a4a"/><rect x="${f1(x)}" y="${f1(H-h*s)}" width="${f1(w*s)}" height="${f1(12*s)}" fill="#5a6ad0"/><rect x="${f1(x+w*s*.18)}" y="${f1(H-h*s*.62)}" width="${f1(14*s)}" height="${f1(18*s)}" fill="#ffd27a"/><circle cx="${f1(x+w*s*.18+7*s)}" cy="${f1(H-h*s*.62+9*s)}" r="${f1(30*s)}" fill="url(#hot)" opacity=".5"/>`});return o});
+ return r}
+
+// One era's world inside a frame: sky, light, far ridges from smoothed price, the strata of the real ridge.
+function layers(p,id,W,H,ridge,gyX,gyS,yTop,sc,x0,x1){sd=17+id.length*7;let r=`<defs><linearGradient id="s${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky[0]}"/><stop offset=".55" stop-color="${p.sky[1]}"/><stop offset=".95" stop-color="${p.sky[2]}"/></linearGradient><radialGradient id="g${id}"><stop offset="0" stop-color="${p.glow}" stop-opacity=".85"/><stop offset="1" stop-color="${p.glow}" stop-opacity="0"/></radialGradient><linearGradient id="h${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky[2]}" stop-opacity="0"/><stop offset=".65" stop-color="${p.sky[2]}" stop-opacity=".75"/><stop offset="1" stop-color="${p.sky[2]}" stop-opacity="0"/></linearGradient></defs>`;
+ r+=`<rect width="${W}" height="${H}" fill="url(#s${id})"/><ellipse cx="${W/2}" cy="${yTop-20*sc}" rx="${W*.75}" ry="${H*.22}" fill="url(#g${id})" opacity=".7"/>`;
+ if(p.shafts){r+=`<defs><linearGradient id="sh${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8fdff" stop-opacity=".32"/><stop offset=".8" stop-color="#e8fdff" stop-opacity="0"/></linearGradient></defs>`;for(let k=0;k<7;k++){const x=x0-W*.2+rnd()*(x1-x0),w=(14+rnd()*46)*sc,dx=H*.42;r+=`<path d="M${f1(x)},0 L${f1(x+w)},0 L${f1(x+w*2.2+dx)},${f1(H*.85)} L${f1(x+dx)},${f1(H*.85)}Z" fill="url(#sh${id})" opacity="${(.45+rnd()*.55).toFixed(2)}"/>`}}
+ if(p.part==='stars')r+=stars(Math.round(260*(x1-x0)/W),x0,x1,yTop*.95);
+ if(p.sun){const sx=W*.24,sy=yTop-70*sc;r+=`<circle cx="${sx}" cy="${sy}" r="${200*sc}" fill="url(#sun)"/><circle cx="${sx}" cy="${sy}" r="${46*sc}" fill="#fffdf0"/>`}
+ if(p.cloud)for(let k=0;k<4;k++){const x=x0-100+rnd()*(x1-x0),y=(60+rnd()*(yTop*.45));r+=wisp(x,y,(260+rnd()*320)*sc,(26+rnd()*20)*sc,p.cloud,(.45+rnd()*.35).toFixed(2))}
+ const band=(k,amp,shift,lift)=>{let q=[];for(let x=-40;x<=W+40;x+=W/80){const n=Math.sin(x*.011+k)*18+Math.sin(x*.027+k*3)*9;q.push(f1(x)+','+f1(yTop-lift*sc+(gyS(x+shift)-yTop)*amp+n*sc))}return'M'+q.join(' L')+` L${W+40},${H} L-40,${H}Z`};
+ if(p.skyline){for(let k=0;k<26;k++){const x=x0+k*(x1-x0)/26,bw=(18+rnd()*30)*sc,bh=(30+rnd()*120)*sc,by=yTop+20*sc;r+=`<rect x="${f1(x)}" y="${f1(by-bh)}" width="${f1(bw)}" height="${f1(bh+60)}" fill="#2a3a9a"/>`;for(let w=0;w<3;w++)if(rnd()>.4)r+=`<rect x="${f1(x+4+rnd()*(bw-10))}" y="${f1(by-bh+8+rnd()*(bh-16))}" width="4" height="6" fill="#ffd98a"/>`}}
+ r+=`<path d="${band(1,.35,W*.18,130)}" fill="${p.far}"/>`;
+ r+=`<rect x="0" y="${yTop-260*sc}" width="${W}" height="${300*sc}" fill="url(#h${id})" opacity=".55"/>`;
+ r+=`<path d="${band(2,.6,-W*.12,70)}" fill="${p.mid}"/>`;
+ r+=`<rect x="0" y="${yTop-120*sc}" width="${W}" height="${170*sc}" fill="url(#h${id})" opacity=".35"/>`;
+ if(p.smoke)r+=plume(x0+(x1-x0)*.2,yTop+10*sc,sc,p.smoke)+plume(x0+(x1-x0)*.85,yTop+40*sc,sc*.8,p.smoke);
+ const offs=[0,11,62,140,250];p.ground.forEach((c,k)=>r+=`<path d="${ridge(offs[k]*sc)}" fill="${c}"/>`);
+ for(let k=0;k<46;k++){const x=x0+rnd()*(x1-x0),dep=(22+rnd()*260)*sc,y=gyX(x)+dep,rx=(5+rnd()*18)*sc;r+=`<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(rx)}" ry="${f1(rx*.42)}" fill="${dep<60*sc?p.ground[0]:'#000'}" opacity="${dep<60*sc?.3:.12}"/>`}
+ if(p.cracks)for(let k=0;k<5;k++){let x=x0+rnd()*(x1-x0),pts=[];const d0=(30+rnd()*90)*sc;for(let j=0;j<7;j++){pts.push(f1(x)+','+f1(gyX(x)+d0+(j%2?14:-6)*sc));x+=(26+rnd()*26)*sc}r+=`<polyline points="${pts.join(' ')}" fill="none" stroke="#ff6a2a" stroke-width="${f1(12*sc)}" stroke-opacity=".25" stroke-linejoin="round"/><polyline points="${pts.join(' ')}" fill="none" stroke="#ffb347" stroke-width="${f1(3.5*sc)}" stroke-linejoin="round"/>`}
+ if(p.part==='bubbles')for(let k=0;k<26;k++){const x=x0+rnd()*(x1-x0),y=rnd()*H*.8,rr=(3+rnd()*9)*sc;r+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="${f1(2*sc)}"/><circle cx="${f1(x-rr*.3)}" cy="${f1(y-rr*.3)}" r="${f1(rr*.25)}" fill="#fff" opacity=".6"/>`}
+ if(p.part==='embers')for(let k=0;k<40;k++){const x=x0+rnd()*(x1-x0),y=yTop*.3+rnd()*yTop*.9;r+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1((1.5+rnd()*2.5)*sc)}" fill="${rnd()>.5?'#ffd27a':'#ff7a3a'}" opacity="${(.5+rnd()*.5).toFixed(2)}"/>`}
+ if(p.part==='snow')for(let k=0;k<70;k++){const x=x0+rnd()*(x1-x0),y=rnd()*H,z=rnd();r+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1((1.5+z*5)*sc)}" fill="#fff" opacity="${(z>.8?.35:.85).toFixed(2)}"/>`}
+ return r}
+
+const strip=(x,y,w,h,win)=>{const N=140,X=t=>x+(t-GENESIS)/(TODAY-GENESIS)*w,Y=p=>y+h-(Math.log(p)-LO)/(HI-LO)*h;let d='',tr='';for(let i=0;i<=N;i++){const t=GENESIS+(TODAY-GENESIS)*i/N,pt=f1(X(t))+','+f1(Y(price(t)));d+=(i?'L':'M')+pt;if(t>=HATCH)tr+=(tr?'L':'M')+pt}
+ return(win?`<rect x="${f1(X(win[0]))}" y="${y-5}" width="${f1(Math.max(6,X(win[1])-X(win[0])))}" height="${h+10}" rx="4" fill="#fff" opacity=".2"/>`:'')+`<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/><path d="${tr}" fill="none" stroke="#c4f07a" stroke-width="3"/>`};
+
+const STOPS=[
+ {n:'Incubating',d:'Loading while trades come in 30-day pages · /wallets/{address}/trades',date:'2021-02-12',span:200,egg:1,k:'Your egg is',big:'incubating…',sub:'reading 1,284 trades · page 14 of 52'},
+ {n:'The hatch',d:'Earliest trade or transfer, placed on Solana\'s ground that day',date:'2021-03-14',k:'You hatched on',big:'14 Mar 2021',sub:'during Solana\'s Cambrian'},
+ {n:'First meal',d:'First buy; the creature comes from the token\'s category',date:'2021-04-02',k:'Your first creature',big:'RAY',sub:'bought at $4.80 · DeFi reef'},
+ {n:'Eras you survived',d:'Your active dates against Solana\'s detected eras',date:'2022-11-12',span:260,k:'You were here when it hit',big:'9 eras',sub:'including 2 extinctions'},
+ {n:'Your habitat',d:'Trades grouped by category · /coins/categories',date:'2024-01-15',k:'Your habitat',big:'Meme Plains',sub:'62% of your trades'},
+ {n:'Your summit',d:'Best realised trade · /wallets/{address}/pnl',date:'2024-03-31',k:'Your summit',big:'+840%',sub:'your best trade · WIF'},
+ {n:'Your asteroid',d:'Worst trade, with the token\'s status today · pnl + token data',date:'2024-06-20',k:'Your asteroid',big:'−94%',sub:'on a coin that no longer exists'},
+ {n:'Your graveyard',d:'Tokens you held that are now fossils (95% below high, or liquidity under $1k)',date:'2025-04-07',k:'Your graveyard',big:'23 coins buried',sub:'4 died within a week of your buy'},
+ {n:'Diamond or paper',d:'Typical time between buy and sell, from trades (real ground from here on)',date:'2026-02-10',k:'You hold for',big:'3.2 days',sub:'only 12% held over a month'},
+ {n:'Your species',d:'The strongest persona rule; the next two are trait chips',date:'2026-10-20',k:'You are a',big:'Fossil Collector',sub:'',chips:['23 fossils','2 extinctions','3.2-day holds']},
+ {n:'Alive today',d:'Holdings sized by value · /wallets/{address}/balances',date:'2026-12-01',span:240,k:'Still alive today',big:'$4,210',sub:'6 creatures'},
+ {n:'Share card',d:'Image, Blink and compressed NFT, with CoinGecko attribution; your gecko joins Solana\'s',date:'2026-12-01',span:240,share:1,k:'Your walk, on one card',big:'Share',sub:'image · Blink · compressed NFT'}];
+
+// Stop-specific props: back (behind the ridge) and front.
+function props(i,c){const{gx,gy,s,X,gyAt,t,W,D}=c;let b='',f='';
+ if(i===1)f=`<path d="M${f1(gx-130*s)},${f1(gy-2)} a${34*s},${40*s} 0 0 1 ${60*s},0 l${-10*s},${-14*s} ${-10*s},${10*s} ${-10*s},${-14*s} ${-10*s},${10*s}Z" fill="#fff3df"/><path d="M${f1(gx-66*s)},${f1(gy-4)} a${30*s},${36*s} 0 0 0 ${56*s},0Z" fill="#f0d2a2" transform="rotate(18 ${f1(gx-38*s)} ${f1(gy-4)})"/>`;
+ if(i===2)f=jelly(gx+160*s,gy-200*s,1.5*s,'#ff7ad0')+jelly(gx-340*s,gy-150*s,.85*s,'#7ad8ff')+jelly(gx+420*s,gy-250*s,.55*s,'#b07aff');
+ if(i===3){const u=T('2022-12-29'),cx=X(u),cy=gyAt(u);b=`<circle cx="${f1(cx)}" cy="${f1(cy-20*s)}" r="${300*s}" fill="url(#hot)" opacity=".85"/>`+meteor(cx+10*s,cy-60*s,620*s,-58,30*s)+meteor(cx-420*s,cy-420*s,260*s,-58,10*s)+meteor(cx+260*s,cy-500*s,200*s,-58,8*s)}
+ if(i===4)f=flame(gx-260*s,gyAt(t-50*DAY)+8,1.1*s)+flame(gx+200*s,gyAt(t+30*DAY)+8,.85*s)+flame(gx+400*s,gyAt(t+60*DAY)+8,1.3*s);
+ if(i===5)b=`<circle cx="${f1(gx)}" cy="${f1(gy-80*s)}" r="${330*s}" fill="url(#sun)" opacity=".9"/>`,f=`<line x1="${f1(gx+70*s)}" y1="${f1(gy)}" x2="${f1(gx+70*s)}" y2="${f1(gy-180*s)}" stroke="#4a2a18" stroke-width="${f1(7*s)}" stroke-linecap="round"/><path d="M${f1(gx+73*s)},${f1(gy-180*s)} C${f1(gx+110*s)},${f1(gy-168*s)} ${f1(gx+140*s)},${f1(gy-190*s)} ${f1(gx+176*s)},${f1(gy-170*s)} L${f1(gx+176*s)},${f1(gy-126*s)} C${f1(gx+140*s)},${f1(gy-146*s)} ${f1(gx+110*s)},${f1(gy-124*s)} ${f1(gx+73*s)},${f1(gy-136*s)}Z" fill="url(#solg)"/>`;
+ if(i===6)b=`<circle cx="${f1(gx+170*s)}" cy="${f1(gy)}" r="${300*s}" fill="url(#hot)" opacity=".9"/>`+meteor(gx+170*s,gy-30*s,700*s,-55,38*s);
+ if(i===7){sd=3;for(let k=0;k<10;k++){const u=c.t0+(c.t1-c.t0)*(.06+k*.095),x=X(u),y=gyAt(u)+(80+rnd()*150)*s;f+=k%2?bone(x,y,.75*s,rnd()*60-30):ammo(x,y,(18+rnd()*14)*s)}}
+ if(i===8)f=`<g transform="translate(${f1(gx-390*s)},${f1(gy-95*s)}) scale(${s*.85})"><circle r="90" fill="url(#soft)" opacity=".5"/><path d="M-70,-36 L-36,-76 L36,-76 L70,-36 L0,64Z" fill="#bfe8ff"/><path d="M-70,-36 L70,-36 L0,64Z" fill="#8cc8f0"/><path d="M-36,-76 L-12,-36 L0,64 M36,-76 L12,-36" stroke="#fff" stroke-width="4" fill="none"/></g><g transform="translate(${f1(gx+330*s)},${f1(gy-110*s)}) rotate(12) scale(${s*.85})"><rect x="-60" y="-80" width="120" height="156" rx="8" fill="#fff"/><path d="M60,40 L60,76 L28,76Z" fill="#d6e2ec"/>${[-60,-36,-12,12].map(v=>`<rect x="-42" y="${v}" width="${v%24?84:62}" height="9" rx="4.5" fill="#c9d6e2"/>`).join('')}</g>`;
+ if(i===9)b=`<circle cx="${f1(gx)}" cy="${f1(gy-80*s)}" r="${260*s}" fill="url(#soft)" opacity=".35"/>`,f=bone(gx-40*s,gy+60*s,.9*s,-8);
+ if(i===10){const u1=t-70*DAY,u2=t-30*DAY,u3=t-110*DAY;f=`<g transform="translate(${f1(X(u1))},${f1(gyAt(u1)-70*s)})"><circle r="${100*s}" fill="url(#soft)" opacity=".4"/><circle r="${62*s}" fill="url(#solg)"/><ellipse cx="${-18*s}" cy="${-26*s}" rx="${20*s}" ry="${9*s}" fill="#fff" opacity=".45"/><circle cx="${12*s}" cy="${-8*s}" r="${8*s}" fill="#fff"/><circle cx="${14*s}" cy="${-8*s}" r="${4*s}" fill="#15122a"/><circle cx="${34*s}" cy="${-8*s}" r="${8*s}" fill="#fff"/><circle cx="${36*s}" cy="${-8*s}" r="${4*s}" fill="#15122a"/></g>`+critter(X(u2),gyAt(u2),1.3*s,'#3fb3a0')+critter(X(u3),gyAt(u3),.95*s,'#ff9a3a')}
+ return{b,f}}
+const critter=(x,y,s,c)=>`<g transform="translate(${f1(x)},${f1(y)}) scale(${s})"><ellipse cy="2" rx="34" ry="5" fill="#000" opacity=".22"/><path d="M-26,-16 C-44,-14 -58,-30 -70,-26" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round"/><ellipse cx="0" cy="-18" rx="30" ry="16" fill="${c}"/><path d="M-28,-14 C-10,-6 14,-6 30,-14 C26,-4 12,-2 0,-2 C-14,-2 -26,-6 -28,-14Z" fill="#000" opacity=".18"/><circle cx="26" cy="-26" r="13" fill="${c}"/><circle cx="22" cy="-38" r="5" fill="${c}"/><circle cx="30" cy="-28" r="4" fill="#fff"/><circle cx="31" cy="-28" r="2.2" fill="#15122a"/><rect x="-18" y="-6" width="7" height="8" rx="3" fill="${c}"/><rect x="12" y="-6" width="7" height="8" rx="3" fill="${c}"/></g>`;
+
+function scene(i,D){const st=STOPS[i],W=D?1600:900,H=D?900:1600,t=T(st.date),span=(st.span||300)*DAY,uid=(D?'d':'p')+i;
+ const t0=t-span*(D?.6:.55),t1=t+span*(D?.4:.45),X=u=>(u-t0)/(t1-t0)*W,tx=x=>t0+x/W*(t1-t0);
+ const yTop=D?470:1110,yBot=D?830:1490,sc=D?1:1.3,Y=p=>yBot-(Math.log(p)-LO)/(HI-LO)*(yBot-yTop);
+ const gyAt=u=>Y(price(Math.min(u,TODAY))),gyX=x=>gyAt(tx(x)),gyS=x=>Y(smooth(tx(x),40*DAY));
+ const pts=[];for(let x=-40;x<=W+40;x+=W/160)pts.push([x,gyX(x)]);
+ const ridge=dy=>'M'+pts.map(p=>f1(p[0])+','+f1(p[1]+dy)).join(' L')+` L${W+40},${H+40} L-40,${H+40}Z`;
+ const segs=[{p:st.share?PAL.night:eraAt(t).p,x0:0,x1:W}];
+ let r='';
+ segs.forEach((sg,k)=>{r+=`<clipPath id="c${uid}${k}"><rect x="${f1(sg.x0)}" y="0" width="${f1(sg.x1-sg.x0+.5)}" height="${H}"/></clipPath><g clip-path="url(#c${uid}${k})">${layers(sg.p,uid+'_'+k,W,H,ridge,gyX,gyS,yTop,sc,sg.x0,sg.x1)}</g>`});
+ const gx=X(t),gy=gyAt(t),ang=Math.max(-22,Math.min(22,Math.atan2(gyAt(t+5*DAY)-gyAt(t-5*DAY),X(t+5*DAY)-X(t-5*DAY))*180/Math.PI)),s=D?1.3:1.75;
+ const c={gx,gy,s,X,gyAt,t,t0,t1,W,D},pr=props(i,c);
+ // back props sit behind the main ridge: redraw the ridge strata of each segment on top of them
+ if(pr.b){r+=pr.b;segs.forEach((sg,k)=>{const offs=[0,11,62,140,250];r+=`<g clip-path="url(#c${uid}${k})">${sg.p.ground.map((col,j)=>`<path d="${ridge(offs[j]*sc)}" fill="${col}"/>`).join('')}</g>`})}
+ if(!st.share)ERAS.filter(e=>e.t>t0+span*.04&&e.t<Math.min(t1,TODAY)-span*.04).forEach(e=>{const x=X(e.t),y=gyAt(e.t),h=130*sc;r+=`<line x1="${f1(x)}" y1="${f1(y-4)}" x2="${f1(x)}" y2="${f1(y-h)}" stroke="#fff" stroke-opacity=".75" stroke-width="${f1(2*sc)}" stroke-dasharray="${f1(4*sc)} ${f1(6*sc)}"/><circle cx="${f1(x)}" cy="${f1(y-4)}" r="${f1(5*sc)}" fill="#fff"/><text x="${f1(Math.max(160*sc,Math.min(W-160*sc,x)))}" y="${f1(y-h-10*sc)}" class="k" text-anchor="middle" filter="url(#ts)" style="font-size:${f1(20*sc)}px">${eraAt(e.t-DAY).n} → ${e.n}</text>`});
+ if(!st.egg&&!st.share){const ts=Math.max(HATCH,t0);if(t>ts){let q=[];for(let k=0;k<=70;k++){const u=ts+(t-ts)*k/70;q.push(f1(X(u))+','+f1(gyAt(u)-5))}r+=`<path d="M${q.join(' L')}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="${f1(6*sc)}" stroke-dasharray="1 ${f1(17*sc)}" stroke-linecap="round"/>`}}
+ r+=pr.f;
+ if(t1>TODAY){const fx=X(TODAY);r+=`<defs><linearGradient id="fog${uid}" x1="0" x2="1"><stop offset="0" stop-color="#eef0ff" stop-opacity="0"/><stop offset=".3" stop-color="#eef0ff" stop-opacity=".8"/><stop offset="1" stop-color="#eef0ff" stop-opacity=".97"/></linearGradient></defs><rect x="${f1(fx)}" y="0" width="${f1(W-fx)}" height="${H}" fill="url(#fog${uid})"/>`}
+ if(st.egg){const ex=X(HATCH),ey=gyAt(HATCH);r+=meteor(ex+40*s,ey-130*s,420*s,-62,34*s)+egg(ex+40*s,ey-130*s,1.9*s)}
+ else if(st.share){const u1=t-(D?120:70)*DAY,u2=t-(D?88:20)*DAY;r+=gk(X(u1),gyAt(u1),s*.85)+gk(X(u2),gyAt(u2),s*1.1)}
+ else r+=gk(gx,gy,i===9?s*1.7:s,ang);
+ r+=fg((st.share?PAL.night:eraAt(t).p).fg,W,H,D?1:1.5);
+ const era=st.egg?'Cambrian':st.share?'Today':eraAt(t).n,day=Math.round((t-HATCH)/DAY),meta=st.egg?'before your hatch':st.share?`day ${fmt(Math.round((TODAY-HATCH)/DAY))} · SOL $${price(TODAY).toFixed(2)}`:`day ${fmt(Math.max(1,day))} · SOL $${price(Math.min(t,TODAY)).toFixed(2)}`;
+ if(D){const bz=Math.min(124,1700/st.big.length),cx=st.share?W*.3:W/2;
+  r+=`<g filter="url(#ts)"><text x="${cx}" y="150" class="k" text-anchor="middle" style="font-size:40px">${st.k}</text><text x="${cx}" y="${158+bz}" class="kb" text-anchor="middle" style="font-size:${bz}px;letter-spacing:-1px">${st.big}</text>${st.sub?`<text x="${cx}" y="${158+bz+56}" class="k" text-anchor="middle" style="font-size:34px;fill-opacity:.92">${st.sub}</text>`:''}</g>`;
+  if(st.chips)st.chips.forEach((ch,k)=>{const w=ch.length*15+44,x=W/2+(k-1)*250-w/2;r+=`<rect x="${x}" y="${300}" width="${w}" height="46" rx="23" fill="#15122a" fill-opacity=".5"/><text x="${x+w/2}" y="${331}" class="k" text-anchor="middle" style="font-size:24px">${ch}</text>`});
+  if(i===3)['#3fa9f5','#7a6cff','#5fbf3a','#ff4f5e','#b9a98c','#ff9a3a','#ffc145','#5a6cff','#a9d8f0'].forEach((col,k)=>r+=`<rect x="${W/2-279+k*62}" y="372" width="56" height="12" rx="6" fill="${col}"/>`);
+  if(i===4)[['Meme',62,'#ff9a3a'],['DeFi',24,'#3fa9f5'],['Other',14,'#c8b88c']].reduce((x,[n,p,col])=>{r+=`<rect x="${x}" y="372" width="${p*7-6}" height="14" rx="7" fill="${col}"/>`;return x+p*7},W/2-350);
+  r+=`<g filter="url(#ts)"><text x="${W-70}" y="84" class="kb" text-anchor="end" style="font-size:36px">${era}</text><text x="${W-70}" y="113" class="k" text-anchor="end" style="font-size:20px;fill-opacity:.9">${meta}</text></g><line x1="${W-330}" y1="128" x2="${W-70}" y2="128" stroke="#fff" stroke-width="2"/><circle cx="${W-336}" cy="128" r="6" fill="none" stroke="#fff" stroke-width="2"/>`;
+  r+=`<g filter="url(#ts)"><text x="70" y="84" class="k" style="font-size:20px;fill-opacity:.85">Data: CoinGecko</text>${t0<REALFROM?`<text x="70" y="110" class="k" style="font-size:17px;fill-opacity:.7">ground before Dec 2025 approximate</text>`:''}</g>`+strip(W/2-210,850,420,28,[t0,Math.min(t1,TODAY)]);
+  if(st.share)r+=card(930,150,540,660);
+ }else{
+  r+=[...Array(12)].map((_,k)=>`<rect x="${40+k*70}" y="34" width="60" height="7" rx="3.5" fill="#fff" opacity="${k<=i?.95:.32}"/>`).join('')+`<circle cx="76" cy="100" r="30" fill="#15122a" fill-opacity=".45"/>`+gk(69,114,.33)+`<text x="122" y="111" class="kb" style="font-size:30px">Origins</text><path d="M818,84 L850,116 M850,84 L818,116" stroke="#fff" stroke-width="6" stroke-linecap="round"/>`;
+  r+=`<g filter="url(#ts)"><text x="860" y="186" class="kb" text-anchor="end" style="font-size:30px">${era}</text><text x="860" y="214" class="k" text-anchor="end" style="font-size:20px;fill-opacity:.9">${meta}</text></g>`;
+  if(st.share)r+=card(150,280,600,760);
+  else{const bz=Math.min(150,1450/st.big.length);
+   r+=`<g filter="url(#ts)"><text x="450" y="560" class="k" text-anchor="middle" style="font-size:48px">${st.k}</text><text x="450" y="${570+bz}" class="kb" text-anchor="middle" style="font-size:${bz}px;letter-spacing:-1px">${st.big}</text>${st.sub?`<text x="450" y="${570+bz+66}" class="k" text-anchor="middle" style="font-size:40px;fill-opacity:.92">${st.sub}</text>`:''}</g>`;
+   if(st.chips)st.chips.forEach((ch,k)=>{const w=ch.length*19+50,x=[260,640,450][k]-w/2,y=[780,780,856][k];r+=`<rect x="${x}" y="${y}" width="${w}" height="58" rx="29" fill="#15122a" fill-opacity=".5"/><text x="${x+w/2}" y="${y+39}" class="k" text-anchor="middle" style="font-size:30px">${ch}</text>`})}
+  r+=`<text x="40" y="1562" class="k" style="font-size:24px;fill-opacity:.8">Data: CoinGecko</text>`;
+ }
+ r+=`<rect width="${W}" height="${H}" fill="url(#vig)"/><rect width="${W}" height="${H}" fill="url(#grain)"/>`;
+ return r}
+
+function card(x,y,w,h){const ph=h*.32,ny=y+ph+w*.13,r1=ny+w*.11,r2=r1+w*.21;return`<circle cx="${x+w/2}" cy="${y+h/2}" r="${w*.8}" fill="url(#soft)" opacity=".12"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="36" fill="#1a1640" stroke="url(#solg)" stroke-width="6"/><clipPath id="cc${x}${y}"><rect x="${x}" y="${y}" width="${w}" height="${ph}" rx="36"/></clipPath><g clip-path="url(#cc${x}${y})"><rect x="${x}" y="${y}" width="${w}" height="${ph}" fill="#2b5fd0"/><rect x="${x}" y="${y}" width="${w}" height="${ph}" fill="url(#vig)"/>${strip(x+30,y+40,w-60,ph-70)}</g>`+
+ `<text x="${x+w/2}" y="${ny}" class="kb" text-anchor="middle" style="font-size:${f1(w*.095)}px">Fossil Collector</text>`+
+ [['Hatched','2021'],['Eras','9'],['Fossils','23'],['Best','+840%']].map(([k,v],j)=>{const cx=x+(j%2?w*.72:w*.28),cy=j<2?r1:r2;return`<text x="${f1(cx)}" y="${f1(cy)}" class="k" text-anchor="middle" style="font-size:${f1(w*.048)}px;fill-opacity:.7">${k}</text><text x="${f1(cx)}" y="${f1(cy+w*.105)}" class="kb" text-anchor="middle" style="font-size:${f1(w*.095)}px">${v}</text>`}).join('')+
+ [['Share on X','#fff','#15122a'],['Save image','#14f195','#0b0a24'],['Mint','url(#solg)','#fff']].map(([l,bg,fc],j)=>`<rect x="${f1(x+w*(.06+j*.305))}" y="${y+h-100}" width="${f1(w*.27)}" height="64" rx="32" fill="${bg}"/><text x="${f1(x+w*(.195+j*.305))}" y="${y+h-58}" class="kb" text-anchor="middle" style="font-size:${f1(w*.043)}px;fill:${fc}">${l}</text>`).join('')}
+
+document.getElementById('desk').innerHTML=STOPS.map((st,i)=>`<div class="c"><svg viewBox="0 0 1600 900" role="img" aria-label="${st.n}">${scene(i,true)}</svg><b>${String(i).padStart(2,'0')} · ${st.n}</b><span>${st.d}</span></div>`).join('');
+document.getElementById('phone').innerHTML=[1,6,9,11].map(i=>`<div class="c"><svg viewBox="0 0 900 1600" role="img" aria-label="${STOPS[i].n}">${scene(i,false)}</svg><b>${String(i).padStart(2,'0')} · ${STOPS[i].n}</b></div>`).join('');
+document.getElementById('eras').innerHTML=ERAS.map(e=>`<span><i style="background:linear-gradient(${e.p.sky[1]},${e.p.sky[2]})"></i>${e.n}</span>`).join('');
+
+// Panorama: Solana's whole world, era skies at true time scale, the wallet's trail and every stop.
+const pano=document.getElementById('pano');
+const drawPano=()=>{const W=pano.clientWidth,H=pano.clientHeight;if(!W)return;const X=t=>(t-GENESIS)/(TODAY-GENESIS)*W,top=H*.32,bot=H-34,Y=p=>bot-(Math.log(p)-LO)/(HI-LO)*(bot-top),sm=W<700?.55:.8;
+ const N=Math.min(420,Math.round(W/2));let q=[];for(let k=0;k<=N;k++){const t=GENESIS+(TODAY-GENESIS)*k/N;q.push([X(t),Y(price(t))])}
+ const rg=dy=>'M'+q.map(p=>f1(p[0])+','+f1(p[1]+dy)).join(' L')+` L${W},${H} L0,${H}Z`;
+ sd=5;let r='';
+ ERAS.forEach((e,k)=>{const x0=X(e.t),w=Math.min(W,X(e.end))-x0,p=e.p;r+=`<defs><linearGradient id="pk${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky[0]}"/><stop offset=".6" stop-color="${p.sky[1]}"/><stop offset="1" stop-color="${p.sky[2]}"/></linearGradient><clipPath id="pc${k}"><rect x="${f1(x0)}" y="0" width="${f1(w+.5)}" height="${H}"/></clipPath></defs><g clip-path="url(#pc${k})"><rect x="${f1(x0)}" y="0" width="${f1(w+.5)}" height="${H}" fill="url(#pk${k})"/>${p.part==='stars'?stars(Math.round(w/4),x0,x0+w,top):''}${[0,4,16,34].map((o,j)=>`<path d="${rg(o*sm)}" fill="${p.ground[j]}"/>`).join('')}</g>`;
+  if(k)r+=`<rect x="${f1(x0-14)}" y="0" width="28" height="${H}" fill="url(#seam)" opacity=".7"/>`;
+  if(w>(W<700?80:66))r+=`<text x="${f1(x0+8)}" y="24" class="kb" style="font-size:${W<700?13:14}px" filter="url(#ts)">${e.n}</text>`});
+ r+=`<clipPath id="pa"><rect x="0" y="0" width="${f1(X(REALFROM))}" height="${H}"/></clipPath><path d="${rg(6)}" fill="url(#hatch)" clip-path="url(#pa)"/>`;
+ const tr=q.filter(p=>p[0]>=X(HATCH)).map(p=>f1(p[0])+','+f1(p[1]-4)).join(' L');r+=`<path d="M${tr}" fill="none" stroke="#15122a" stroke-opacity=".4" stroke-width="7" stroke-linejoin="round"/><path d="M${tr}" fill="none" stroke="#c4f07a" stroke-width="3.5" stroke-linejoin="round"/>`;
+ const rs=X(REALFROM);r+=`<line x1="${f1(rs)}" y1="${f1(top-36)}" x2="${f1(rs)}" y2="${H}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 5"/>`;
+ if(W>520)r+=`<g filter="url(#ts)"><text x="${f1(rs-8)}" y="${f1(top-40)}" class="k" text-anchor="end" style="font-size:13px">approximate shape</text><text x="${f1(rs+8)}" y="${f1(top-40)}" class="k" style="font-size:13px">real</text></g>`;
+ r+=egg(X(HATCH),Y(price(HATCH))-20,.42)+gk(X(TODAY)-26,Y(price(TODAY))-2,W<700?.2:.28);
+ STOPS.forEach((st,k)=>{if(k===0||k===11)return;const t=T(st.date),x=X(t),y=Y(price(t))-5,up=k%2?44:70,lx=Math.min(x,W-16),rr=W<700?10:12;
+  r+=`<line x1="${f1(x)}" y1="${f1(y)}" x2="${f1(lx)}" y2="${f1(y-up)}" stroke="#fff" stroke-width="1.5"/><circle cx="${f1(lx)}" cy="${f1(y-up)}" r="${rr}" fill="#15122a"/><text x="${f1(lx)}" y="${f1(y-up+rr*.42)}" class="kb" text-anchor="middle" style="font-size:${W<700?11:13}px">${String(k).padStart(2,'0')}</text><circle cx="${f1(x)}" cy="${f1(y)}" r="3.5" fill="#fff"/>`});
+ ['2021','2022','2023','2024','2025','2026'].forEach(yr=>{const x=X(T(yr+'-01-01'));if(W>460||(+yr%2))r+=`<text x="${f1(x+4)}" y="${H-12}" class="k" style="font-size:13px;fill-opacity:.8">${yr}</text>`});
+ r+=`<rect width="${W}" height="${H}" fill="url(#vig)" opacity=".7"/>`;
+ pano.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Solana's whole life as ground, with the wallet's walk from 14 Mar 2021 to today">${r}</svg>`};
+const ro=new ResizeObserver(drawPano);ro.observe(pano);
+}
+</script>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-118 -62 204 68">
+<title>Gecko, walk (master)</title>
+<g stroke="#3d7a1f" stroke-width="7" stroke-linecap="round" fill="none"><path d="M-20,-14 Q-28,-6 -32,0"/><path d="M28,-14 Q34,-6 40,0"/></g>
+<g fill="#3d7a1f"><circle cx="-34" cy="0" r="3.5"/><circle cx="-29" cy="1" r="3.5"/><circle cx="38" cy="0" r="3.5"/><circle cx="43" cy="1" r="3.5"/></g><path d="M-34,-24 C-62,-26 -92,-20 -104,-34 C-114,-46 -100,-60 -88,-52 C-96,-50 -100,-42 -94,-36 C-84,-26 -62,-14 -32,-12Z" fill="#62b030"/>
+<path d="M-40,-22 C-64,-22 -88,-18 -100,-33" fill="none" stroke="#9ade55" stroke-width="3" stroke-linecap="round" opacity=".8"/><path d="M-42,-20 C-42,-40 -10,-46 18,-42 C38,-39 50,-30 48,-20 C46,-11 30,-8 12,-8 L-28,-8 C-38,-8 -42,-13 -42,-20Z" fill="#7cc63a"/>
+<path d="M-41,-16 C-30,-12 0,-11 46,-19 C44,-11 30,-8 12,-8 L-28,-8 C-36,-8 -40,-11 -41,-16Z" fill="#4f9a26"/>
+<path d="M-34,-33 C-16,-42 14,-43 34,-36" fill="none" stroke="#c4f07a" stroke-width="4" stroke-linecap="round"/>
+<g fill="#5aa82c"><ellipse cx="-22" cy="-29" rx="5" ry="3"/><ellipse cx="-4" cy="-32" rx="5.5" ry="3"/><ellipse cx="15" cy="-31" rx="5" ry="3"/></g><path d="M34,-34 C40,-50 72,-52 78,-38 C82,-28 70,-22 54,-22 C42,-22 32,-26 34,-34Z" fill="#7cc63a"/>
+<path d="M36,-28 C46,-24 66,-23 79,-34 C78,-26 68,-22 54,-22 C44,-22 37,-24 36,-28Z" fill="#4f9a26"/>
+<path d="M42,-44 C52,-50 66,-50 74,-44" fill="none" stroke="#c4f07a" stroke-width="3.5" stroke-linecap="round"/>
+<ellipse cx="54" cy="-28" rx="4.5" ry="2.5" fill="#ff9a8a" opacity=".55"/><circle cx="60" cy="-38" r="8.5" fill="#fff"/><circle cx="62" cy="-38" r="5" fill="#15122a"/><circle cx="60" cy="-40.5" r="2" fill="#fff"/>
+<path d="M51,-45 Q60,-50 69,-45" fill="none" stroke="#4f9a26" stroke-width="2.5" stroke-linecap="round"/><path d="M67,-28 Q72,-28 76,-31" stroke="#2f6a16" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M-26,-14 Q-36,-6 -40,0" stroke="#7cc63a" stroke-width="8" stroke-linecap="round" fill="none"/><g fill="#7cc63a"><circle cx="-44" cy="0" r="4"/><circle cx="-38" cy="1.5" r="4"/><circle cx="-32" cy="0.5" r="4"/></g><path d="M22,-13 Q30,-6 32,0" stroke="#7cc63a" stroke-width="8" stroke-linecap="round" fill="none"/><g fill="#7cc63a"><circle cx="30" cy="0.5" r="4"/><circle cx="36" cy="1.5" r="4"/><circle cx="42" cy="0" r="4"/></g>
+</svg>

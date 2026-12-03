@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -40 138 44">
+<title>Trilobite (Cambrian)</title>
+<g stroke="#7a4a2a" stroke-width="3" stroke-linecap="round"><path d="M-44,-4 L-47,0"/><path d="M-36,-4 L-39,0"/><path d="M-28,-4 L-31,0"/><path d="M-20,-4 L-23,0"/><path d="M-12,-4 L-15,0"/><path d="M-4,-4 L-7,0"/><path d="M4,-4 L1,0"/><path d="M12,-4 L9,0"/><path d="M20,-4 L17,0"/><path d="M28,-4 L25,0"/><path d="M36,-4 L33,0"/></g>
+<path d="M52,-10 C60,-16 64,-22 72,-26" stroke="#7a4a2a" stroke-width="2" fill="none" stroke-linecap="round"/>
+<path d="M-54,-4 L-62,-9 L-56,-2Z" fill="#7a4a2a"/>
+<path d="M-54,-2 C-56,-26 30,-38 52,-12 C56,-6 54,-2 50,-2Z" fill="#b07a4a"/>
+<path d="M-54,-2 C-54,-8 0,-12 54,-8 C55,-4 53,-2 50,-2Z" fill="#7a4a2a"/>
+<g stroke="#7a4a2a" stroke-width="2.5" fill="none" stroke-linecap="round"><path d="M-42,-5 C-40,-16 -37,-22 -33,-26"/><path d="M-30,-5 C-28,-16 -25,-22 -21,-26"/><path d="M-18,-5 C-16,-16 -13,-22 -9,-26"/><path d="M-6,-5 C-4,-16 -1,-22 3,-26"/><path d="M6,-5 C8,-16 11,-22 15,-26"/></g>
+<path d="M22,-28 C40,-30 54,-18 54,-8 L30,-8 C28,-16 25,-22 22,-28Z" fill="#c89060"/>
+<path d="M-40,-14 C-20,-28 6,-32 24,-28" stroke="#e8c090" stroke-width="4" stroke-linecap="round" fill="none"/>
+<circle cx="40" cy="-19" r="5" fill="#fff"/><circle cx="41.2" cy="-19" r="2.9" fill="#15122a"/><circle cx="39.9" cy="-20.4" r="1.2" fill="#fff"/>
+</svg>

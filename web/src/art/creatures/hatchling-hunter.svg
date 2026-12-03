@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-122 -120 226 124">
+<title>Hatchling Hunter: egg-thief raptor</title>
+<path d="M-8,-42 L-16,-20 L-8,0 L4,0" fill="none" stroke="#9a3a14" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M-26,-58 C-58,-64 -90,-68 -114,-62 C-92,-54 -60,-46 -22,-42Z" fill="#ff8a3a"/>
+<path d="M-104,-64 L-120,-72 L-110,-62 L-122,-58 L-106,-58Z" fill="#2fb8a0"/>
+<g stroke="#c85a20" stroke-width="4" stroke-linecap="round"><path d="M-50,-61 L-46,-50"/><path d="M-70,-63 L-66,-54"/><path d="M-88,-64 L-85,-57"/></g>
+<path d="M-30,-56 C-20,-76 20,-78 36,-64 C44,-56 36,-42 20,-40 L-20,-40 C-34,-40 -38,-48 -30,-56Z" fill="#ff8a3a"/>
+<path d="M-33,-48 C-10,-42 20,-44 40,-54 C38,-44 30,-40 20,-40 L-20,-40 C-28,-40 -33,-43 -33,-48Z" fill="#c85a20"/>
+<path d="M-22,-64 C-6,-74 16,-74 30,-66" stroke="#ffc07a" stroke-width="4" stroke-linecap="round" fill="none"/>
+<g stroke="#c85a20" stroke-width="4" stroke-linecap="round"><path d="M-10,-71 L-6,-62"/><path d="M6,-72 L9,-63"/><path d="M20,-69 L22,-61"/></g>
+<path d="M26,-62 C34,-78 42,-90 52,-94 L62,-84 C52,-78 46,-68 40,-56Z" fill="#ff8a3a"/>
+<path d="M52,-100 L40,-108 L52,-104 L44,-116 L58,-106 L56,-118 L64,-106Z" fill="#2fb8a0"/>
+<path d="M48,-96 C56,-108 82,-104 90,-92 C93,-86 84,-80 68,-80 C58,-80 48,-86 48,-96Z" fill="#ff8a3a"/>
+<path d="M50,-88 C60,-84 78,-84 91,-90 C90,-84 82,-80 68,-80 C58,-80 52,-84 50,-88Z" fill="#c85a20"/>
+<path d="M56,-100 C64,-105 76,-104 84,-98" stroke="#ffc07a" stroke-width="3" stroke-linecap="round" fill="none"/>
+<circle cx="70" cy="-93" r="6.5" fill="#fff"/><circle cx="71.6" cy="-93" r="3.8" fill="#15122a"/><circle cx="69.9" cy="-94.9" r="1.5" fill="#fff"/>
+<path d="M62,-98.5 C66,-102 74,-102 78,-98.5 L78,-96 L62,-96Z" fill="#ff8a3a"/>
+<path d="M80,-86 Q85,-85 89,-89" stroke="#9a3a14" stroke-width="2" fill="none" stroke-linecap="round"/>
+<ellipse cx="6" cy="-46" rx="16" ry="12" fill="#e0702a"/>
+<path d="M8,-40 L0,-18 L10,0 L24,0" fill="none" stroke="#c85a20" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M32,-54 L42,-46" stroke="#c85a20" stroke-width="5" stroke-linecap="round"/>
+<ellipse cx="48" cy="-42" rx="9" ry="11" fill="#fff3df"/><path d="M52,-51 C57,-46 57,-38 52,-33 C55,-38 55,-46 52,-51Z" fill="#f0d2a2"/>
+<g fill="#f5b878"><circle cx="47" cy="-39" r="2"/><circle cx="44" cy="-46" r="1.6"/></g>
+<path d="M41,-47 L46,-50 M41,-45 L45,-41" stroke="#c85a20" stroke-width="3" stroke-linecap="round"/>
+</svg>

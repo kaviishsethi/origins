@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-52 -44 104 150">
+<title>Jellyfish (Cambrian; swimmer, origin at bell centre)</title>
+<path d="M-26,2 q-10,26 0,50 t0,46" fill="none" stroke="#ff7ad0" stroke-opacity=".75" stroke-width="4.5" stroke-linecap="round"/><path d="M-12,2 q10,26 0,50 t0,46" fill="none" stroke="#ff7ad0" stroke-opacity=".75" stroke-width="4.5" stroke-linecap="round"/><path d="M2,2 q-10,26 0,50 t0,46" fill="none" stroke="#ff7ad0" stroke-opacity=".75" stroke-width="4.5" stroke-linecap="round"/><path d="M16,2 q10,26 0,50 t0,46" fill="none" stroke="#ff7ad0" stroke-opacity=".75" stroke-width="4.5" stroke-linecap="round"/><path d="M28,2 q-10,26 0,50 t0,46" fill="none" stroke="#ff7ad0" stroke-opacity=".75" stroke-width="4.5" stroke-linecap="round"/>
+<path d="M-42,2 C-42,-46 42,-46 42,2 Q28,10 14,3 Q0,10 -14,3 Q-28,10 -42,2Z" fill="#ff7ad0" opacity=".95"/>
+<path d="M-42,2 C-38,-8 -26,-6 -14,-3 C2,1 28,-8 42,2 Q28,10 14,3 Q0,10 -14,3 Q-28,10 -42,2Z" fill="#d84aa8"/>
+<path d="M-28,-8 C-28,-32 4,-38 16,-28 C0,-30 -18,-24 -28,-8Z" fill="#fff" opacity=".55"/>
+<g fill="#ffb0e8"><circle cx="24" cy="-20" r="3"/><circle cx="30" cy="-10" r="2.2"/><circle cx="-30" cy="-18" r="2"/></g>
+<circle cx="-9" cy="-12" r="5" fill="#fff"/><circle cx="-7.8" cy="-12" r="2.9" fill="#15122a"/><circle cx="-9.1" cy="-13.4" r="1.2" fill="#fff"/><circle cx="9" cy="-12" r="5" fill="#fff"/><circle cx="10.2" cy="-12" r="2.9" fill="#15122a"/><circle cx="8.9" cy="-13.4" r="1.2" fill="#fff"/>
+</svg>

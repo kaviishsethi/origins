@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-74 -80 180 84">
+<title>Shellback: tortoise</title>
+<g fill="#6a8a42"><ellipse cx="-24" cy="-8" rx="10" ry="9"/><ellipse cx="50" cy="-8" rx="10" ry="9"/></g>
+<path d="M-58,-18 L-70,-12 L-56,-12Z" fill="#9ab86a"/>
+<path d="M50,-24 C62,-30 70,-42 82,-42 C96,-42 102,-30 98,-22 C94,-16 74,-14 58,-16Z" fill="#9ab86a"/>
+<path d="M56,-18 C70,-18 88,-18 99,-24 C98,-18 92,-15 74,-14 C66,-14 60,-15 56,-18Z" fill="#6a8a42"/>
+<circle cx="86" cy="-32" r="6" fill="#fff"/><circle cx="87.4" cy="-32" r="3.5" fill="#15122a"/><circle cx="85.9" cy="-33.7" r="1.4" fill="#fff"/>
+<path d="M79.5,-34 C83,-38.5 89,-39.5 92.5,-35 L92.5,-32.5 L79.5,-32.5Z" fill="#9ab86a"/>
+<path d="M92,-23 Q96,-22 99,-25" stroke="#4a6a2a" stroke-width="2" fill="none" stroke-linecap="round"/>
+<path d="M-60,-18 C-60,-74 64,-78 64,-18Z" fill="#a88a4a"/>
+<path d="M30,-66 C52,-56 64,-40 64,-18 L40,-18 C44,-36 40,-54 30,-66Z" fill="#8a6a34"/>
+<path d="M-14,-66 L14,-68 L26,-50 L12,-36 L-12,-36 L-24,-50Z" fill="#c8a860"/>
+<path d="M-52,-24 L-44,-50 L-30,-52 L-18,-34 L-26,-24Z" fill="#c8a860"/>
+<path d="M18,-34 L32,-52 L44,-48 L54,-26 L50,-24 L26,-24Z" fill="#a08046"/>
+<path d="M-40,-56 L-26,-66 L-20,-56 L-30,-50Z" fill="#c8a860"/>
+<path d="M-42,-44 C-26,-56 0,-60 22,-56" stroke="#f0dc9a" stroke-width="5" stroke-linecap="round" fill="none" opacity=".9"/>
+<path d="M-66,-18 L68,-18 C68,-10 -66,-10 -66,-18Z" fill="#6a4e26"/>
+<g fill="#9ab86a"><ellipse cx="-38" cy="-6" rx="13" ry="10"/><ellipse cx="36" cy="-6" rx="13" ry="10"/></g>
+<g fill="#6a8a42"><circle cx="-46" cy="-1" r="2.6"/><circle cx="-38" cy="0" r="2.6"/><circle cx="-30" cy="-1" r="2.6"/><circle cx="28" cy="-1" r="2.6"/><circle cx="36" cy="0" r="2.6"/><circle cx="44" cy="-1" r="2.6"/></g>
+</svg>

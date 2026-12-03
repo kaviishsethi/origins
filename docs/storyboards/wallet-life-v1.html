@@ -1,0 +1,85 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{--foreground:#1d1b2e;--muted-foreground:#6b6880;--font-sans:system-ui,sans-serif}
+body{margin:0;padding:16px;background:#fff}
+*{box-sizing:border-box;min-width:0}
+.wrap{font-family:Nunito,var(--font-sans);color:var(--foreground)}
+.hd h2{font:900 24px/1.15 Nunito,sans-serif;margin:0 0 4px}
+.hd p{margin:0 0 14px;color:var(--muted-foreground);font:700 13.5px/1.45 Nunito,sans-serif}
+.g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 12px}
+@media(max-width:560px){.g{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.c svg{display:block;width:100%;height:auto;aspect-ratio:9/16;border-radius:14px}
+.c b{display:block;font:900 13.5px/1.2 Nunito,sans-serif;margin-top:7px}
+.c span{display:block;font:700 11.5px/1.35 Nunito,sans-serif;color:var(--muted-foreground);margin-top:2px}
+.t{font-family:Nunito,sans-serif;font-weight:900;fill:#fff;text-anchor:middle}
+.m{font-family:Nunito,sans-serif;font-weight:800;fill:#fff;text-anchor:middle}
+</style>
+<div class="wrap">
+  <div class="hd"><h2>Your Life on Solana · wallet story mode</h2>
+  <p>Twelve vertical story cards in the style of Spotify Wrapped: tap to advance, and each card is driven by one metric. The wallet is a sample with illustrative numbers.</p></div>
+  <div class="g" id="g"></div>
+</div>
+<svg width="0" height="0" style="position:absolute"><defs>
+<g id="gk"><g stroke="#3f7a22" stroke-width="8" stroke-linecap="round"><path d="M-18,-16 L-30,-2"/><path d="M30,-16 L40,-2"/></g>
+<path d="M-36,-28 C-70,-28 -96,-22 -104,-38 C-110,-52 -92,-60 -84,-48 C-90,-48 -94,-42 -90,-36 C-84,-28 -64,-16 -34,-13Z" fill="#5fae2e"/>
+<ellipse cx="0" cy="-25" rx="42" ry="17" fill="#84d33f"/><ellipse cx="4" cy="-15" rx="32" ry="6" fill="#d4f08e"/><ellipse cx="-6" cy="-34" rx="24" ry="5" fill="#b6ec6e" opacity=".8"/>
+<g fill="#b6ec6e"><circle cx="-14" cy="-28" r="4"/><circle cx="14" cy="-28" r="4"/></g>
+<ellipse cx="46" cy="-33" rx="22" ry="15" fill="#84d33f"/><path d="M52,-24 Q60,-24 66,-29" fill="none" stroke="#3e6e1f" stroke-width="2"/>
+<circle cx="48" cy="-39" r="9" fill="#fff" stroke="#3e6e1f" stroke-width="2"/><circle cx="50" cy="-39" r="4.6" fill="#15122a"/><circle cx="48.4" cy="-41" r="1.8" fill="#fff"/>
+<g stroke="#84d33f" stroke-width="8" stroke-linecap="round"><path d="M-26,-16 L-38,-2"/><path d="M24,-16 L34,-2"/></g>
+<g fill="#84d33f"><circle cx="-43" cy="0" r="4"/><circle cx="-37" cy="1.5" r="4"/><circle cx="-31" cy="0" r="4"/><circle cx="29" cy="0" r="4"/><circle cx="35" cy="1.5" r="4"/><circle cx="41" cy="0" r="4"/></g></g>
+<radialGradient id="hot"><stop offset="0" stop-color="#ffd27a" stop-opacity=".95"/><stop offset="1" stop-color="#ff5a1a" stop-opacity="0"/></radialGradient>
+<radialGradient id="sun"><stop offset="0" stop-color="#fffbe6"/><stop offset=".4" stop-color="#ffe9a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
+<linearGradient id="solg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945ff"/><stop offset="1" stop-color="#14f195"/></linearGradient>
+</defs></svg>
+<script>
+{
+let sd=7;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+const stars=(n,y1=1600)=>{let r='';for(let i=0;i<n;i++)r+=`<circle cx="${(rnd()*900).toFixed(0)}" cy="${(rnd()*y1).toFixed(0)}" r="${(1+rnd()*2.5).toFixed(1)}" fill="#fff" opacity="${(.3+rnd()*.7).toFixed(2)}"/>`;return r};
+const gk=(x,y,s,a=0)=>`<g transform="translate(${x},${y}) rotate(${a}) scale(${s})"><ellipse cy="2" rx="60" ry="6" fill="#000" opacity=".2"/><use href="#gk"/></g>`;
+const cloud=(x,y,s,c,o=1)=>`<g transform="translate(${x},${y}) scale(${s})" fill="${c}" opacity="${o}"><circle cx="-60" cy="0" r="40"/><circle cx="-10" cy="-22" r="54"/><circle cx="50" cy="-6" r="44"/><rect x="-100" y="0" width="194" height="40" rx="20"/></g>`;
+const T=(t,y,sz,o='')=>`<text x="450" y="${y}" class="t" style="font-size:${sz}px;${o}">${t}</text>`;
+const M=(t,y,sz,o='')=>`<text x="450" y="${y}" class="m" style="font-size:${sz}px;${o}">${t}</text>`;
+const chip=(x,y,t,bg='#15122a',fg='#fff')=>{const w=t.length*25+60;return`<rect x="${x-w/2}" y="${y-44}" width="${w}" height="64" rx="32" fill="${bg}" fill-opacity=".85"/><text x="${x}" y="${y}" class="m" style="font-size:38px;fill:${fg}">${t}</text>`};
+const prog=i=>[...Array(12)].map((_,k)=>`<rect x="${40+k*70}" y="34" width="60" height="9" rx="4.5" fill="#fff" opacity="${k<=i?.95:.3}"/>`).join('');
+const tags=t=>`<text x="40" y="1560" class="m" style="font-size:28px;text-anchor:start;fill-opacity:.75">Data: CoinGecko</text>`;
+const jelly=(x,y,s,c)=>`<g transform="translate(${x},${y}) scale(${s})"><path d="M-40,0 A40,34 0 0 1 40,0 Q20,9 0,0 Q-20,9 -40,0Z" fill="${c}"/><ellipse cx="-10" cy="-18" rx="16" ry="6" fill="#fff" opacity=".5"/>${[-28,-14,0,14,28].map(v=>`<path d="M${v},4 q8,24 0,48 t0,48" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"/>`).join('')}</g>`;
+const mammal=(x,y,s,c)=>`<g transform="translate(${x},${y}) scale(${s})" fill="${c}"><path d="M-26,-16 C-44,-14 -58,-30 -70,-26" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/><ellipse cx="0" cy="-17" rx="28" ry="15"/><circle cx="26" cy="-24" r="12"/><ellipse cx="38" cy="-21" rx="8" ry="5"/><circle cx="22" cy="-36" r="5"/><circle cx="29" cy="-27" r="2.6" fill="#15122a"/><rect x="-18" y="-6" width="7" height="8" rx="3"/><rect x="12" y="-6" width="7" height="8" rx="3"/></g>`;
+const flame=(x,y,s)=>`<circle cx="${x}" cy="${y-30*s}" r="${100*s}" fill="url(#hot)" opacity=".85"/><g transform="translate(${x},${y}) scale(${s})"><path d="M-26,0 C-34,-30 -10,-50 -4,-86 C8,-60 34,-50 26,-20 C34,-26 34,-8 26,0Z" fill="#ff6a1a"/><path d="M-14,0 C-18,-20 -2,-34 0,-56 C8,-38 20,-28 14,0Z" fill="#ffd23a"/></g>`;
+const egg=(x,y,s)=>`<g transform="translate(${x},${y}) scale(${s})"><ellipse rx="28" ry="36" fill="#fff6e6"/><ellipse cx="-8" cy="-14" rx="9" ry="14" fill="#fff" opacity=".85"/><circle cx="8" cy="10" r="6" fill="#ffcf8a"/><circle cx="-6" cy="22" r="4" fill="#ffcf8a"/></g>`;
+const bone=(x,y,s,r=0)=>`<g transform="translate(${x},${y}) rotate(${r}) scale(${s})" fill="none" stroke="#f3e6cc" stroke-opacity=".7" stroke-width="7" stroke-linecap="round"><path d="M-60,0 L60,0"/><circle cx="-66" cy="-8" r="9"/><circle cx="-66" cy="8" r="9"/><circle cx="66" cy="-8" r="9"/><circle cx="66" cy="8" r="9"/></g>`;
+const ammo=(x,y,r)=>`<g fill="none" stroke="#f3e6cc" stroke-opacity=".7" stroke-width="6"><circle cx="${x}" cy="${y}" r="${r}"/><circle cx="${x+r*.2}" cy="${y}" r="${r*.62}"/><circle cx="${x+r*.32}" cy="${y}" r="${r*.3}"/></g>`;
+const bg=(i,a,b)=>`<defs><linearGradient id="b${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="900" height="1600" fill="url(#b${i})"/>`;
+
+const S=[
+ {n:'Incubating',d:'Loading while trades are fetched in 30-day pages · /wallets/{address}/trades',
+  a:i=>bg(i,'#0b0a24','#2a0f5a')+stars(90)+T('Your egg is',560,96)+T('incubating…',670,96)+`<ellipse cx="450" cy="1080" rx="230" ry="46" fill="#3a1a6a"/><circle cx="450" cy="990" r="200" fill="url(#hot)" opacity=".5"/>`+egg(450,1000,3)+M('Reading 1,284 trades',1290,44,'fill-opacity:.8')+M('page 14 of 52',1350,36,'fill-opacity:.6')},
+ {n:'The hatch',d:'Earliest trade or transfer, placed on Solana\'s era timeline',
+  a:i=>bg(i,'#2a8cff','#3fc3c9')+`<circle cx="700" cy="640" r="150" fill="url(#sun)"/>`+cloud(230,700,1.4,'#fff',.5)+`<path d="M0,1180 C200,1120 500,1220 900,1140 L900,1600 L0,1600Z" fill="#ffe3a8"/><path d="M0,1180 C200,1120 500,1220 900,1140" fill="none" stroke="#fff6d0" stroke-width="8"/>`+`<path d="M330,1160 a40,48 0 0 1 72,0 l-12,-16 -12,12 -12,-16 -12,12 -12,-16Z" fill="#fff6e6"/><path d="M560,1150 a40,48 0 0 0 72,0 l-12,14 -12,-12 -12,14 -12,-12 -12,14Z" fill="#fff6e6" transform="rotate(20 596 1150)"/>`+gk(470,1172,2.2,-4)+M('You hatched on',330,60)+T('14 Mar 2021',460,124)+M('during Solana\'s Cambrian',550,52)+chip(450,1420,'First swap · block 7,412,019')},
+ {n:'First meal',d:'First buy in the trades history; the creature type comes from the token\'s category',
+  a:i=>bg(i,'#0a2a7a','#2a8cff')+stars(30,900)+[120,420,700].map(x=>`<path d="M${x},0 L${x+110},0 L${x+260},1600 L${x+120},1600Z" fill="#fff" opacity=".07"/>`).join('')+jelly(560,760,3.6,'#ff8ad8')+gk(290,1240,2.4,-6)+`<path d="M0,1330 C300,1280 600,1360 900,1300 L900,1600 L0,1600Z" fill="#ffe3a8"/>`+M('Your first creature',300,60)+T('RAY',450,170)+M('bought at $1.12',540,52)+chip(450,1440,'Raydium · DeFi reef')},
+ {n:'Eras you survived',d:'Your active dates matched against Solana\'s detected eras',
+  a:i=>{const E=[['Cambrian','#3fa9f5'],['Devonian','#7a6cff'],['Jurassic','#5fbf3a'],['Asteroid','#ff4f5e'],['Paleocene','#b9a98c'],['Stone Age','#ff9a3a'],['Holocene','#ffc145'],['First Cities','#5a6cff'],['Ice Age','#a9d8f0']];let r=bg(i,'#15122a','#2a2050')+stars(40)+M('You lived through',190,60)+T('9 eras',310,130);E.forEach(([e,c],k)=>{const y=400+k*104;r+=`<rect x="120" y="${y}" width="660" height="86" rx="43" fill="${c}"/><text x="170" y="${y+58}" class="m" style="font-size:42px;text-anchor:start;fill:#15122a">${e}</text>${e==='Asteroid'||e==='Ice Age'?`<text x="740" y="${y+58}" class="m" style="font-size:36px;text-anchor:end;fill:#15122a">survived</text>`:`<circle cx="730" cy="${y+43}" r="18" fill="#15122a" opacity=".35"/>`}`});return r+gk(116,452,1,0)+M('Including 2 extinctions',1420,52)}},
+ {n:'Your habitat',d:'Trades grouped by token category · /coins/categories',
+  a:i=>bg(i,'#2a1a6a','#ff7a5a')+stars(30,700)+M('Your habitat',250,60)+T('Meme Plains',380,120)+M('62% of your trades',470,54)+`<path d="M0,1050 C250,1000 600,1080 900,1020 L900,1600 L0,1600Z" fill="#c8643a"/>`+flame(220,1060,1.3)+flame(470,1080,1)+flame(700,1050,1.2)+gk(560,1092,2,0)+[['Meme',62,'#ff9a3a'],['DeFi',24,'#3fa9f5'],['Other',14,'#b9a98c']].map(([t,p,c],k)=>`<rect x="110" y="${1220+k*90}" width="${p*6.8}" height="60" rx="30" fill="${c}"/><text x="${130}" y="${1262+k*90}" class="m" style="font-size:36px;text-anchor:start;fill:#15122a">${t} ${p}%</text>`).join('')},
+ {n:'Your summit',d:'Best realized trade · /wallets/{address}/pnl',
+  a:i=>bg(i,'#3a3ab0','#ffc06a')+`<circle cx="450" cy="760" r="330" fill="url(#sun)"/><path d="M-20,1600 L-20,1300 C150,1200 330,860 450,780 C570,860 750,1200 920,1300 L920,1600Z" fill="#c88a5a"/><path d="M450,780 C400,840 330,960 270,1100" fill="none" stroke="#ffe27a" stroke-width="10" stroke-linecap="round"/>`+gk(430,800,1.6,0)+`<line x1="500" y1="796" x2="500" y2="620" stroke="#5a3420" stroke-width="8"/><path d="M503,620 l110,34 -110,34Z" fill="#14f195"/>`+cloud(170,1330,2.2,'#fff',.95)+cloud(720,1360,2,'#ffe9f0',.95)+T('+840%',330,190)+M('your best trade · WIF',430,54)},
+ {n:'Your asteroid',d:'Worst trade, with current token status · /wallets/{address}/pnl + token info',
+  a:i=>bg(i,'#3a0a4a','#ff6a3a')+stars(40,800)+`<line x1="980" y1="420" x2="520" y2="1060" stroke="#fff3c4" stroke-opacity=".8" stroke-width="54" stroke-linecap="round"/><circle cx="520" cy="1060" r="44" fill="#fff6d0"/><circle cx="520" cy="1180" r="360" fill="url(#hot)" opacity=".8"/><path d="M0,1250 C180,1240 280,1330 450,1340 C620,1330 720,1240 900,1250 L900,1600 L0,1600Z" fill="#3a1a2a"/>`+gk(220,1260,1.8,6)+T('−94%',330,190)+M('on a coin that',430,54)+M('no longer exists',500,54)},
+ {n:'Your graveyard',d:'Tokens you held that are now dead: price or liquidity near zero (onchain token and pool data)',
+  a:i=>{let r=bg(i,'#b3a6d9','#b3a6d9')+`<path d="M0,520 C300,480 600,560 900,500 L900,1600 L0,1600Z" fill="#8a7a6a"/>`;[620,800,980,1160,1340].forEach((y,k)=>r+=`<path d="M0,${y} C300,${y-40} 600,${y+40} 900,${y-20}" fill="none" stroke="#5a4a40" stroke-width="10" opacity=".6"/>`);sd=3;for(let k=0;k<9;k++){const x=120+rnd()*660,y=640+rnd()*780;r+=k%2?bone(x,y,1,rnd()*60-30):ammo(x,y,24+rnd()*18)}return r+gk(450,530,1.8,-3)+M('Your graveyard',170,60,'fill:#2a2050')+T('23 coins buried',290,92,'fill:#2a2050')+chip(450,1500,'4 died within a week of your buy')}},
+ {n:'Diamond or paper',d:'Average time between buy and sell, from trades',
+  a:i=>bg(i,'#14f195','#0b6a5a')+M('You hold for',300,60,'fill:#0b2a24')+T('3.2 days',440,150,'fill:#0b2a24')+M('mostly paper hands',530,54,'fill:#0b2a24')+`<g transform="translate(300,960)"><path d="M-120,-60 L-60,-130 L60,-130 L120,-60 L0,110Z" fill="#cfefff" opacity=".55"/><path d="M-120,-60 L120,-60 M-60,-130 L-20,-60 L0,110 M60,-130 L20,-60" stroke="#fff" stroke-width="5" fill="none" opacity=".7"/></g><g transform="translate(610,980) rotate(8)"><rect x="-110" y="-150" width="220" height="290" rx="10" fill="#fff"/>${[-100,-60,-20,20,60].map(v=>`<rect x="-80" y="${v}" width="${v%40?160:120}" height="14" rx="7" fill="#c9d6d2"/>`).join('')}</g>`+gk(450,1330,2.2,0)+chip(450,1480,'only 12% held over a month','#0b2a24')},
+ {n:'Your species',d:'A persona chosen by rules over the metrics above',
+  a:i=>bg(i,'#9945ff','#ff5e9a')+stars(30,700)+M('You are a',300,60)+T('Fossil',430,130)+T('Collector',560,130)+`<circle cx="450" cy="960" r="250" fill="#fff" opacity=".12"/>`+gk(430,1060,4.2,-6)+`<g transform="translate(450,1220)">${bone(0,0,1.3,0)}</g>`+chip(250,1420,'23 fossils')+chip(650,1420,'2 extinctions')+chip(450,1510,'3.2-day holds')},
+ {n:'Alive today',d:'Current holdings sized by value · /wallets/{address}/balances',
+  a:i=>bg(i,'#6ad0ff','#bff0ff')+cloud(240,640,1.4,'#fff',.8)+cloud(700,560,1.1,'#fff',.7)+`<path d="M0,1080 C250,1030 600,1110 900,1050 L900,1600 L0,1600Z" fill="#7ad64a"/><path d="M0,1080 C250,1030 600,1110 900,1050" fill="none" stroke="#c8ff8a" stroke-width="8"/>`+`<g transform="translate(250,1010)"><circle r="120" fill="url(#solg)"/><ellipse cx="-36" cy="-50" rx="40" ry="18" fill="#fff" opacity=".4"/><circle cx="40" cy="-20" r="16" fill="#fff"/><circle cx="44" cy="-20" r="8" fill="#15122a"/></g>`+mammal(560,1100,2.6,'#3fb3a0')+mammal(760,1090,1.8,'#ff9a3a')+gk(430,1160,1.6,0)+chip(250,850,'SOL $2,900')+chip(590,960,'JUP $640')+chip(770,1180,'BONK $410')+M('Still alive today',290,60,'fill:#15325a')+T('$4,210',420,150,'fill:#15325a')+M('6 creatures',510,54,'fill:#15325a')},
+ {n:'Share card',d:'The summary image to share on X, with CoinGecko attribution; an optional Blink',
+  a:i=>bg(i,'#0b0a24','#2a0f5a')+stars(60)+`<rect x="90" y="190" width="720" height="1100" rx="48" fill="#1c1840" stroke="url(#solg)" stroke-width="8"/><clipPath id="cc${i}"><rect x="90" y="190" width="720" height="420" rx="48"/></clipPath><g clip-path="url(#cc${i})"><rect x="90" y="190" width="720" height="420" fill="#3fa9f5"/><path d="M90,540 C240,470 380,330 470,300 C560,420 690,500 810,470 L810,610 L90,610Z" fill="#ffc145"/></g>`+gk(470,318,1.2,0)+T('Fossil Collector',700,72)+[['Hatched','2021'],['Eras','9'],['Fossils','23'],['Best','+840%']].map(([k,v],j)=>{const x=j%2?630:270,y=820+Math.floor(j/2)*200;return`<text x="${x}" y="${y}" class="m" style="font-size:38px;fill-opacity:.7">${k}</text><text x="${x}" y="${y+86}" class="t" style="font-size:86px">${v}</text>`}).join('')+M('Data: CoinGecko',1250,34,'fill-opacity:.7')+`<rect x="130" y="1360" width="300" height="96" rx="48" fill="#fff"/><text x="280" y="1422" class="t" style="font-size:40px;fill:#15122a">Share on X</text><rect x="470" y="1360" width="300" height="96" rx="48" fill="#14f195"/><text x="620" y="1422" class="t" style="font-size:40px;fill:#0b0a24">Save image</text>`}
+];
+document.getElementById('g').innerHTML=S.map((s,i)=>`<div class="c"><svg viewBox="0 0 900 1600" role="img" aria-label="${s.n}">${s.a(i)}${prog(i)}${i===11?'':tags()}</svg><b>${String(i).padStart(2,'0')} · ${s.n}</b><span>${s.d}</span></div>`).join('');
+}
+</script>
+
+</body></html>
