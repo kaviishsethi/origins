@@ -1,0 +1,611 @@
+/* The Biome story (/lab). Every rule is scoped under .bs so no other page changes.
+   Kurzgesagt-inspired: flat vector, soft gradients, gentle glows on deep-space navy, generous space.
+   Tokens mirror biomeTheme.ts. */
+
+.bs {
+  --bs-space-0: #0a0e2c;
+  --bs-space-1: #111842;
+  --bs-space-2: #1a2358;
+  --bs-line: rgba(214, 220, 255, 0.14);
+  --bs-paper: #eef1ff;
+  --bs-mute: #a3a9d6;
+  --bs-faint: #6d74a8;
+  --bs-violet: #9945ff;
+  --bs-mint: #14f195;
+  --bs-sun: #ffb547;
+  --bs-sky: #4cc9f0;
+  --bs-rose: #ff7a9a;
+  --bs-card: rgba(17, 24, 66, 0.78);
+  --bs-radius: 20px;
+  --bs-sans: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bs-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --bs-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* The app shell is a fixed stage, so the story scrolls inside itself. */
+  position: fixed;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  color: var(--bs-paper);
+  font-family: var(--bs-sans);
+  font-weight: 400;
+  line-height: 1.55;
+  background:
+    radial-gradient(1200px 700px at 78% -10%, rgba(153, 69, 255, 0.18), transparent 60%),
+    radial-gradient(900px 600px at 0% 40%, rgba(76, 201, 240, 0.08), transparent 60%),
+    linear-gradient(180deg, var(--bs-space-0) 0%, var(--bs-space-1) 55%, var(--bs-space-0) 100%);
+}
+.bs *,
+.bs *::before,
+.bs *::after {
+  box-sizing: border-box;
+}
+.bs :focus-visible {
+  outline: 2px solid var(--bs-mint);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.bs .bs-num {
+  font-family: var(--bs-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* A few far stars, painted once. */
+.bs-stars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1.2px 1.2px at 12% 18%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 32% 72%, #cfd6ff 50%, transparent 51%),
+    radial-gradient(1.4px 1.4px at 58% 28%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 74% 64%, #cfd6ff 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 88% 12%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 6% 88%, #cfd6ff 50%, transparent 51%),
+    radial-gradient(1px 1px at 46% 92%, #fff 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 94% 82%, #cfd6ff 50%, transparent 51%);
+}
+
+/* ---- Top bar ---------------------------------------------------------------------------------- */
+.bs-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px clamp(16px, 4vw, 40px);
+  background: rgba(10, 14, 44, 0.72);
+  border-bottom: 1px solid rgba(214, 220, 255, 0.06);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.bs-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.bs-brand img {
+  width: 28px;
+  height: 18px;
+  object-fit: contain;
+}
+.bs-brand small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--bs-mute);
+}
+.bs-top-mid {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.bs-chip {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--bs-mute);
+  font: 500 13px/1 var(--bs-sans);
+  padding: 8px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+}
+.bs-chip:hover {
+  color: var(--bs-paper);
+}
+.bs-chip[aria-current='true'] {
+  color: var(--bs-space-0);
+  background: var(--bs-paper);
+}
+.bs-progress {
+  position: fixed;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  z-index: 21;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--bs-violet), var(--bs-mint));
+}
+
+/* ---- Cover ------------------------------------------------------------------------------------ */
+.bs-cover {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 120px clamp(16px, 6vw, 80px) 80px;
+}
+.bs-cover-inner {
+  max-width: 760px;
+}
+.bs-kicker {
+  font: 500 13px/1 var(--bs-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bs-mint);
+}
+.bs-cover h1 {
+  margin: 18px 0 18px;
+  font-weight: 700;
+  font-size: clamp(38px, 6.4vw, 76px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+.bs-lede {
+  margin: 0 auto;
+  max-width: 560px;
+  font-size: clamp(17px, 2vw, 20px);
+  color: var(--bs-mute);
+}
+.bs-cover-art {
+  width: min(420px, 80vw);
+  height: auto;
+  margin: 0 auto 8px;
+  display: block;
+}
+.bs-scroll-cue {
+  margin-top: 44px;
+  font-size: 13px;
+  color: var(--bs-faint);
+}
+.bs-scroll-cue::after {
+  content: '';
+  display: block;
+  width: 1px;
+  height: 44px;
+  margin: 12px auto 0;
+  background: linear-gradient(180deg, var(--bs-faint), transparent);
+}
+
+/* ---- Chapter ---------------------------------------------------------------------------------- */
+.bs-chapter {
+  position: relative;
+  padding: 0 clamp(16px, 4vw, 48px);
+}
+.bs-chapter-head {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 22vh 0 4vh;
+  scroll-margin-top: 80px;
+}
+.bs-chapter-head h2 {
+  margin: 14px 0 0;
+  max-width: 820px;
+  font-weight: 700;
+  font-size: clamp(30px, 4.4vw, 52px);
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+}
+.bs-scrolly {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(280px, 400px) 1fr;
+  gap: clamp(24px, 4vw, 64px);
+}
+.bs-steps {
+  position: relative;
+  z-index: 2;
+  padding-bottom: 30vh;
+}
+.bs-step {
+  min-height: 78vh;
+  display: flex;
+  align-items: center;
+}
+.bs-step:first-child {
+  min-height: 60vh;
+}
+.bs-step-card {
+  padding: 22px 24px;
+  border-radius: var(--bs-radius);
+  background: var(--bs-card);
+  border: 1px solid var(--bs-line);
+  font-size: 18px;
+  line-height: 1.55;
+  opacity: 0.38;
+  transition: opacity 0.5s var(--bs-ease);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.bs-step.is-active .bs-step-card {
+  opacity: 1;
+}
+.bs-step-card p {
+  margin: 0;
+}
+.bs-step-card p + p {
+  margin-top: 10px;
+}
+.bs-step-card .bs-fine {
+  font-size: 14px;
+  color: var(--bs-mute);
+}
+.bs-big {
+  display: block;
+  font: 700 clamp(40px, 5vw, 58px) / 1 var(--bs-sans);
+  letter-spacing: -0.03em;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.bs-hl {
+  font-weight: 600;
+  color: var(--bs-paper);
+}
+.bs-sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 0 40px;
+}
+.bs-graphic {
+  position: relative;
+  width: 100%;
+  height: min(78vh, 680px);
+}
+.bs-graphic canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Legend under the dot field. */
+.bs-legend {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  font-size: 13px;
+  color: var(--bs-mute);
+}
+.bs-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.bs-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 10px currentColor;
+}
+.bs-field-caption {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--bs-mute);
+}
+.bs-field-caption b {
+  font-weight: 600;
+  color: var(--bs-paper);
+}
+
+/* ---- Interval chart (the honest one) ---------------------------------------------------------- */
+.bs-ci {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.bs-ci text {
+  font-family: var(--bs-sans);
+  fill: var(--bs-mute);
+  font-size: 13px;
+}
+.bs-ci .bs-ci-name {
+  fill: var(--bs-paper);
+  font-size: 15px;
+  font-weight: 500;
+}
+.bs-ci .bs-ci-val {
+  font-family: var(--bs-mono);
+  fill: var(--bs-paper);
+  font-size: 13px;
+}
+.bs-ci-row {
+  transition: transform var(--bs-mark, 0.7s) var(--bs-ease), opacity 0.5s var(--bs-ease);
+}
+.bs-ci-band {
+  transition: x 0.7s var(--bs-ease), width 0.7s var(--bs-ease);
+}
+.bs-ci-dot {
+  transition: cx 0.7s var(--bs-ease);
+}
+.bs-ci-grid {
+  stroke: var(--bs-line);
+  stroke-dasharray: 2 4;
+}
+
+/* ---- Empty state ------------------------------------------------------------------------------ */
+.bs-empty {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px dashed rgba(214, 220, 255, 0.28);
+  color: var(--bs-mute);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.bs-empty b {
+  color: var(--bs-paper);
+  font-weight: 600;
+}
+.bs-empty svg {
+  flex: none;
+}
+.bs-graphic .bs-empty {
+  position: absolute;
+  inset: auto 10% 40% 10%;
+}
+
+/* ---- See the numbers -------------------------------------------------------------------------- */
+.bs-numbers {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 0 12vh;
+}
+.bs-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--bs-line);
+  background: rgba(26, 35, 88, 0.6);
+  color: var(--bs-paper);
+  font: 500 15px/1 var(--bs-sans);
+  padding: 12px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+.bs-toggle:hover {
+  background: rgba(26, 35, 88, 0.95);
+  border-color: rgba(214, 220, 255, 0.3);
+}
+.bs-toggle svg {
+  transition: transform 0.3s var(--bs-ease);
+}
+.bs-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.bs-panel {
+  margin-top: 18px;
+  padding: 22px clamp(16px, 3vw, 28px);
+  border-radius: var(--bs-radius);
+  background: rgba(10, 14, 44, 0.72);
+  border: 1px solid var(--bs-line);
+}
+.bs-panel h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.bs-panel h3 + p,
+.bs-panel p {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: var(--bs-mute);
+  max-width: 820px;
+}
+.bs-panel section + section {
+  margin-top: 26px;
+}
+.bs-table-wrap {
+  overflow-x: auto;
+}
+.bs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.bs-table th,
+.bs-table td {
+  text-align: right;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--bs-line);
+  white-space: nowrap;
+}
+.bs-table th:first-child,
+.bs-table td:first-child {
+  text-align: left;
+}
+.bs-table th {
+  font-weight: 500;
+  color: var(--bs-mute);
+  font-size: 13px;
+}
+.bs-table td {
+  font-family: var(--bs-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.bs-table td:first-child {
+  font-family: var(--bs-sans);
+  font-size: 14px;
+}
+.bs-table .bs-ci-cell {
+  color: var(--bs-mute);
+}
+.bs-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: 1px;
+}
+.bs-source {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--bs-faint);
+}
+.bs-source a {
+  color: var(--bs-mute);
+}
+
+/* ---- The bridge (chapter e) ------------------------------------------------------------------- */
+.bs-bridge {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 18vh clamp(16px, 6vw, 80px) 12vh;
+}
+.bs-bridge h2 {
+  margin: 14px auto 16px;
+  max-width: 760px;
+  font-weight: 700;
+  font-size: clamp(32px, 5vw, 56px);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+}
+.bs-cta {
+  appearance: none;
+  border: 0;
+  margin-top: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 28px;
+  border-radius: 999px;
+  font: 600 17px/1 var(--bs-sans);
+  color: var(--bs-space-0);
+  background: linear-gradient(135deg, var(--bs-mint), #7cf7c4);
+  box-shadow: 0 10px 40px -10px rgba(20, 241, 149, 0.55);
+  cursor: pointer;
+  transition: transform 0.2s var(--bs-ease), box-shadow 0.2s;
+}
+.bs-cta:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 48px -10px rgba(20, 241, 149, 0.7);
+}
+.bs-footer {
+  padding: 40px clamp(16px, 4vw, 48px) 48px;
+  border-top: 1px solid var(--bs-line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--bs-faint);
+}
+.bs-footer a {
+  color: var(--bs-mute);
+}
+.bs-footer .cg-attribution {
+  color: var(--bs-paper);
+  font-size: 14px;
+}
+
+/* Organisms breathe, very slowly. */
+.bs-organism .bs-breathe {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: bs-breathe 5.5s ease-in-out infinite;
+}
+@keyframes bs-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.025, 0.975);
+  }
+}
+
+/* ---- Phones: the graphic stays behind, cards scroll over it ------------------------------------ */
+@media (max-width: 860px) {
+  .bs-top-mid {
+    display: none;
+  }
+  .bs-top {
+    justify-content: space-between;
+  }
+  .bs-scrolly {
+    display: flex;
+    flex-direction: column;
+  }
+  .bs-sticky {
+    order: -1;
+    height: 100vh;
+    align-items: flex-start;
+    padding: 78px 0 0;
+    z-index: 0;
+  }
+  .bs-graphic {
+    height: 54vh;
+  }
+  .bs-steps {
+    margin-top: -100vh;
+  }
+  /* Cards ride low so the graphic above them stays visible. */
+  .bs-step {
+    align-items: flex-end;
+    padding-bottom: 5vh;
+  }
+  .bs-step-card {
+    opacity: 1;
+    font-size: 16px;
+    padding: 18px 20px;
+    background: rgba(10, 14, 44, 0.9);
+  }
+  .bs-big {
+    font-size: 40px;
+  }
+  .bs-step:first-child {
+    min-height: 100vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs *,
+  .bs *::before,
+  .bs *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
