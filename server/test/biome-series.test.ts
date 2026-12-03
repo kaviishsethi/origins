@@ -243,11 +243,15 @@ test('Dispatch headline, chart, prose and thread use the same dated DEX snapshot
   const snapshot = lab();
   snapshot.economicsHeadline = economicsHeadline(snapshot)!;
   snapshot.dexes[0].day30RatePct = 0;
-  snapshot.dailyVenueSeries = Array.from({ length: 30 }, (_, i) => ({
+  const days = Array.from({ length: 30 }, (_, i) => ({
     date: new Date(Date.UTC(2026, 10, i + 1)).toISOString().slice(0, 10),
     volumeByDex: { 'pump-fun': 10e6, pumpswap: 40e6, raydium: 30e6, meteora: 10e6, orca: 10e6 },
     feesByDex: { 'pump-fun': 1e6, pumpswap: 2e6, raydium: 0.5e6, meteora: 0.25e6, orca: 0.25e6 },
   }));
+  snapshot.dailyVenueSeries = [
+    { ...days[0], date: '2026-10-31', feesByDex: { ...days[0].feesByDex, orca: 1e9 } },
+    ...days,
+  ];
   const world = { eras: [], livePrice: { usd: 142.5, change24hPct: -2.3 } } as unknown as WorldData;
   const dispatch = buildFieldDispatch(world, snapshot, [], NOW);
   const chart = dispatch.dexChart!;
@@ -256,6 +260,8 @@ test('Dispatch headline, chart, prose and thread use the same dated DEX snapshot
     pump.reduce((total, venue) => total + venue[field], 0);
   const finding = `Pump.fun + PumpSwap took ${sum('feeShare30dPct')}% of 5-venue 30d fees ($${sum('fees30dUsd') / M}M) on ${sum('volumeShare30dPct')}% of volume`;
   assert.equal(chart.through, '2026-11-30');
+  assert.equal(finding, 'Pump.fun + PumpSwap took 75% of 5-venue 30d fees ($90M) on 50% of volume');
+  assert.notEqual(dispatch.headline, snapshot.economicsHeadline);
   assert.equal(dispatch.headline, finding);
   assert.ok(dispatch.xThread[0].includes(finding));
   assert.ok(dispatch.summaryParagraph.includes(finding));

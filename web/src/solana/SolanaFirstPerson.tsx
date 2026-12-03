@@ -8,8 +8,12 @@
 // The HUD stays minimal: the top bar (All Worlds, 3D | 2D, 3rd | 1st, sound), a frosted minimap with
 // clickable landmarks, one era readout, the milestone trail, Auto-glide and one Learn more button that
 // opens the Chapter Data Board. A short banner names each era as you cross into it.
+//
+// The Solana Living Museum (solanaMuseum.ts): near an exhibit a "Press E · Inspect" pill appears; E,
+// a tap on the pill, or a click on the sculpture opens its placard. "Museum · X/24" (or M) opens the
+// searchable directory; picking an exhibit glides the gecko there. Explored exhibits persist locally.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { EraId } from '../../../shared/eras.ts';
 import type { WorldData } from '../../../shared/types.ts';
 import { buildPriceSampler, fmtDate, fmtUsd } from '../world/terrain.ts';
@@ -25,13 +29,14 @@ import {
   buildTrailHeights,
   createFirstPersonScene,
   trailCenterX,
-  type Beacon,
+  type ExhibitSpot,
   type FirstPersonScene,
   type Landmark,
   type SceneInput,
   type ScenePose,
   type TrailEra,
 } from './firstPersonScene.ts';
+import { CATEGORY_LABEL, MUSEUM_ERAS, MUSEUM_EXHIBITS, type MuseumCategory, type MuseumExhibit } from './solanaMuseum.ts';
 
 /** One milestone of the walk (the same stops the 2D film holds on). */
 export interface FirstPersonStop {
@@ -61,7 +66,34 @@ const monYear = (ts: number) => `${MONTHS[new Date(ts).getUTCMonth()]} ${new Dat
 /** "Nov 2022: FTX Collapse" → "NOV 2022". */
 const titleWhen = (title: string) => title.split(':')[0].toUpperCase();
 
-const BEACON_COLORS = { teal: '#4fd1a5', sky: '#6ea8fe', gold: '#f4b942', coral: '#f07167' } as const;
+const EXHIBIT_SPOTS: ExhibitSpot[] = MUSEUM_EXHIBITS.map((e) => ({
+  id: e.id,
+  d: e.trailT * TRAIL_LEN,
+  rel: e.sideOffset,
+  kind: e.sculptureKind,
+  color: e.accentColor,
+  label: e.shortLabel,
+}));
+const EXHIBIT_INDEX = new Map(MUSEUM_EXHIBITS.map((e, i) => [e.id, i]));
+/** "Built in the Bear: Helius, Jito, Drift & Kamino" → "Helius, Jito, Drift & Kamino". */
+const promptName = (e: MuseumExhibit) => (e.title.includes(': ') ? e.title.split(': ')[1] : e.title);
+
+const EXPLORED_KEY = 'origins.museum.explored.v1';
+function loadExplored(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(EXPLORED_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string' && EXHIBIT_INDEX.has(id)) : [];
+  } catch {
+    return [];
+  }
+}
+function saveExplored(ids: string[]) {
+  try {
+    localStorage.setItem(EXPLORED_KEY, JSON.stringify(ids));
+  } catch {
+    // Storage is a convenience (private windows may refuse it).
+  }
+}
 
 /** The arrival banner's name for each chapter (its years come from the chapter's market name). */
 const BANNER_TITLE: Partial<Record<EraId, string>> = {
@@ -151,7 +183,6 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
       return e ? [e.d0, Math.min(e.d1, TRAIL_LEN)] : null;
     };
     const landmarks: Landmark[] = [];
-    const beacons: Beacon[] = [];
     const pins: Pin[] = [];
     const launch = CHAPTER_CATALYSTS.launch;
     landmarks.push({ key: 'genesis', kind: 'genesis', d: 18, span: [-40, 34], label: `${monYear(t0)} · ${launch.short.toUpperCase()}` });
@@ -163,9 +194,6 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
       const d = clamp(c.eventDate ? dOf(tsOf(c.eventDate)) : (summer[0] + summer[1]) / 2, summer[0] + 10, summer[1] - 10);
       landmarks.push({ key: 'summer', kind: 'summer', d, span: summer, label: `${titleWhen(c.title)} · ${c.short.toUpperCase()}` });
       pins.push({ key: 'summer', name: 'Solana Summer', d });
-      const w = summer[1] - summer[0];
-      beacons.push({ d: summer[0] + w * 0.32, x: -10, ticker: '$RAY', color: BEACON_COLORS.teal });
-      beacons.push({ d: summer[0] + w * 0.62, x: 10, ticker: '$ORCA', color: BEACON_COLORS.sky });
     }
 
     // Each impact: its documented news day, and SOL's fall from its prior peak.
@@ -194,10 +222,6 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
       const d = (s[0] + s[1]) / 2;
       landmarks.push({ key: 'revival', kind: 'revival', d, span: s, label: c.title.replace(': ', ' · ').toUpperCase() });
       pins.push({ key: 'revival', name: 'Revival', d });
-      const w = s[1] - s[0];
-      beacons.push({ d: s[0] + w * 0.22, x: -10, ticker: '$BONK', color: BEACON_COLORS.gold });
-      beacons.push({ d: s[0] + w * 0.5, x: 10, ticker: '$JUP', color: BEACON_COLORS.teal });
-      beacons.push({ d: s[0] + w * 0.78, x: -10, ticker: '$WIF', color: BEACON_COLORS.coral });
     }
 
     // The summit observatory stands on the ATH day, the top of the smoothed ridge.
@@ -209,7 +233,7 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
     landmarks.push({ key: 'today', kind: 'today', d: TRAIL_LEN + 40, span: [TRAIL_LEN - 70, TRAIL_LEN + 60], label: todayLabel(t1, 0) });
     pins.push({ key: 'today', name: 'Today', d: TRAIL_LEN });
 
-    const input: Omit<SceneInput, 'startD'> = { heights, eras, landmarks, beacons };
+    const input: Omit<SceneInput, 'startD'> = { heights, eras, landmarks, exhibits: EXHIBIT_SPOTS };
     return { input, eras, pins };
   }, [world, dOf, tsAt, priceAt, firstDailyTs, t0, t1]);
 
@@ -228,6 +252,22 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const [locked, setLocked] = useState(false);
   const startRef = useRef(startD);
   const d = pose.d;
+
+  // ---- the museum: the exhibit in reach, the open placard, the directory, explored progress ----
+  const [nearId, setNearId] = useState<string | null>(null);
+  const [placard, setPlacard] = useState<string | null>(null);
+  const [dirOpen, setDirOpen] = useState(false);
+  const [explored, setExplored] = useState<string[]>(loadExplored);
+  /** The exhibit just picked in the directory: its prompt pulses on arrival. */
+  const [arriving, setArriving] = useState<string | null>(null);
+  const inspect = useCallback((id: string) => {
+    setDirOpen(false);
+    setPlacard(id);
+    setExplored((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+  const inspectRef = useRef(inspect);
+  inspectRef.current = inspect;
+  useEffect(() => saveExplored(explored), [explored]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -248,6 +288,8 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
           onView: setFirstPerson,
           onLock: setLocked,
           onContextLost: () => fallbackRef.current(),
+          onNear: setNearId,
+          onInspect: (id) => inspectRef.current(id),
         },
       );
     } catch {
@@ -317,12 +359,60 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const openBoard = () => {
     setBoardStop(stopHere);
     setBoardOpen(true);
-    sceneRef.current?.setPaused(true);
   };
-  const closeBoard = useCallback(() => {
-    setBoardOpen(false);
-    sceneRef.current?.setPaused(false);
+  const closeBoard = useCallback(() => setBoardOpen(false), []);
+
+  // Any open panel pauses the walk (and releases pointer lock); the rings show what you've explored.
+  const overlay = boardOpen || placard !== null || dirOpen;
+  useEffect(() => sceneRef.current?.setPaused(overlay), [overlay, plan]);
+  useEffect(() => sceneRef.current?.setVisited(explored), [explored, plan]);
+  useEffect(() => {
+    if (!arriving) return;
+    const id = window.setTimeout(() => setArriving(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [arriving]);
+  const goExhibit = useCallback((id: string) => {
+    setDirOpen(false);
+    setArriving(id);
+    sceneRef.current?.glideToExhibit(id);
   }, []);
+  const stepPlacard = useCallback((dir: -1 | 1) => {
+    setPlacard((cur) => {
+      const i = cur ? EXHIBIT_INDEX.get(cur) ?? 0 : 0;
+      const next = MUSEUM_EXHIBITS[clamp(i + dir, 0, MUSEUM_EXHIBITS.length - 1)];
+      if (next.id === cur) return cur;
+      setExplored((prev) => (prev.includes(next.id) ? prev : [...prev, next.id]));
+      sceneRef.current?.glideToExhibit(next.id);
+      return next.id;
+    });
+  }, []);
+  const closePlacard = useCallback(() => setPlacard(null), []);
+
+  // M toggles the directory; the placard owns Escape and the arrow keys while it is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (boardOpen || e.altKey || e.ctrlKey || e.metaKey) return;
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+      if (placard) {
+        if (e.key === 'Escape') closePlacard();
+        else if (e.key === 'ArrowLeft') stepPlacard(-1);
+        else if (e.key === 'ArrowRight') stepPlacard(1);
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Escape' && dirOpen) {
+        e.preventDefault();
+        setDirOpen(false);
+      } else if (e.code === 'KeyM' && !typing && !e.repeat) {
+        e.preventDefault();
+        setDirOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [boardOpen, placard, dirOpen, closePlacard, stepPlacard]);
   const goStop = useCallback(
     (i: number) => {
       const idx = clamp(i, 0, stops.length - 1);
@@ -343,6 +433,8 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
   const touch = compact || coarse;
   const [mapOpen, setMapOpen] = useState(false);
 
+  const nearEx = nearId !== null ? MUSEUM_EXHIBITS[EXHIBIT_INDEX.get(nearId) ?? -1] : undefined;
+  const placardEx = placard !== null ? MUSEUM_EXHIBITS[EXHIBIT_INDEX.get(placard) ?? -1] : undefined;
   const meta = ERA_CRYPTO_META[era?.id ?? 'hadean'];
   const progress = (d / TRAIL_LEN) * 100;
   const camSwitch = (
@@ -391,6 +483,20 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
 
       <div className="fp-side">
         <Minimap pins={plan.pins} pose={pose} open={mapOpen} compact={compact} onToggle={() => setMapOpen((o) => !o)} onPin={goPin} />
+        <button
+          type="button"
+          className="fp-museum-btn"
+          aria-haspopup="dialog"
+          aria-expanded={dirOpen}
+          onClick={(e) => {
+            pointerBlur(e);
+            setDirOpen((o) => !o);
+          }}
+          {...hudButton}
+        >
+          Museum · {explored.length}/{MUSEUM_EXHIBITS.length}
+          {!touch && <kbd>M</kbd>}
+        </button>
         {compact && camSwitch}
       </div>
 
@@ -401,7 +507,37 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
         </span>
       </div>
 
-      <p className={`fp-hint${moved ? ' is-gone' : ''}`} aria-hidden={moved}>
+      {nearEx && !overlay && (
+        <button
+          key={nearEx.id}
+          type="button"
+          className={`fp-inspect${arriving === nearEx.id ? ' is-arriving' : ''}`}
+          style={{ '--accent': nearEx.accentColor } as CSSProperties}
+          onClick={(e) => {
+            pointerBlur(e);
+            inspect(nearEx.id);
+          }}
+          {...hudButton}
+        >
+          {touch ? (
+            <span className="fp-inspect-key" aria-hidden>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M12 11v5M12 8h.01" />
+              </svg>
+            </span>
+          ) : (
+            <>
+              <span className="fp-inspect-press">Press</span>
+              <kbd className="fp-inspect-key">E</kbd>
+              <span className="fp-inspect-sep" aria-hidden>·</span>
+            </>
+          )}
+          <span className="fp-inspect-text">Inspect {touch ? nearEx.shortLabel : promptName(nearEx)}</span>
+        </button>
+      )}
+
+      <p className={`fp-hint${moved || nearEx ? ' is-gone' : ''}`} aria-hidden={moved || !!nearEx}>
         {touch ? 'Left stick move · Drag look · Jump' : 'WASD move · Space jump · Shift sprint · Drag look · Scroll zoom'}
       </p>
 
@@ -482,6 +618,157 @@ export function SolanaFirstPerson(p: SolanaFirstPersonProps) {
       </footer>
 
       {p.renderBoard(boardStop, boardOpen, closeBoard, goStop)}
+
+      {placardEx && <MuseumPlacard exhibit={placardEx} onStep={stepPlacard} onClose={closePlacard} />}
+      {dirOpen && <MuseumDirectory explored={explored} touch={touch} onPick={goExhibit} onClose={() => setDirOpen(false)} />}
+    </div>
+  );
+}
+
+/** One exhibit's placard: category, date, title, the hero stat, the story and its key players. */
+function MuseumPlacard({ exhibit, onStep, onClose }: { exhibit: MuseumExhibit; onStep: (dir: -1 | 1) => void; onClose: () => void }) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const i = EXHIBIT_INDEX.get(exhibit.id) ?? 0;
+  const last = MUSEUM_EXHIBITS.length - 1;
+  useEffect(() => cardRef.current?.focus({ preventScroll: true }), [exhibit.id]);
+  return (
+    <div
+      className="fp-museum-scrim"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={cardRef}
+        key={exhibit.id}
+        className="fp-placard"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fp-placard-title"
+        tabIndex={-1}
+        style={{ '--accent': exhibit.accentColor } as CSSProperties}
+      >
+        <div className="fp-placard-meta">
+          <span className={`fp-badge is-${exhibit.category}`}>{CATEGORY_LABEL[exhibit.category]}</span>
+          <span className="fp-placard-date">{exhibit.date}</span>
+          <span className="fp-placard-count">
+            {i + 1} / {MUSEUM_EXHIBITS.length}
+          </span>
+        </div>
+        <h2 id="fp-placard-title" className="fp-placard-title">
+          {exhibit.title}
+        </h2>
+        <p className="fp-placard-metric">{exhibit.metric}</p>
+        <p className="fp-placard-story">{exhibit.story}</p>
+        <ul className="fp-chips" aria-label="Key players">
+          {exhibit.keyPlayers.map((k) => (
+            <li key={k}>{k}</li>
+          ))}
+        </ul>
+        <footer className="fp-placard-foot">
+          <button type="button" className="fp-placard-step" disabled={i === 0} onClick={() => onStep(-1)}>
+            ← Prev Exhibit
+          </button>
+          <button type="button" className="fp-placard-back" onClick={onClose}>
+            Back to world <kbd>Esc</kbd>
+          </button>
+          <button type="button" className="fp-placard-step" disabled={i === last} onClick={() => onStep(1)}>
+            Next Exhibit →
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+type DirFilter = 'all' | MuseumCategory;
+const DIR_FILTERS: Array<{ key: DirFilter; label: string }> = [
+  { key: 'all', label: `All (${MUSEUM_EXHIBITS.length})` },
+  { key: 'catalyst', label: 'Catalysts' },
+  { key: 'builder', label: 'Builders' },
+  { key: 'lore', label: 'CT Lore' },
+  { key: 'milestone', label: 'Milestones' },
+];
+const searchText = (e: MuseumExhibit) => [e.title, e.shortLabel, e.headline, e.date, CATEGORY_LABEL[e.category], ...e.keyPlayers].join(' ').toLowerCase();
+const SEARCH_INDEX = MUSEUM_EXHIBITS.map(searchText);
+
+/** The Museum Directory: progress, search, category pills and every exhibit by era. */
+function MuseumDirectory({ explored, touch, onPick, onClose }: { explored: string[]; touch: boolean; onPick: (id: string) => void; onClose: () => void }) {
+  const [filter, setFilter] = useState<DirFilter>('all');
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A phone keyboard would cover the list, so only the desktop focuses search.
+    if (touch) panelRef.current?.focus({ preventScroll: true });
+    else searchRef.current?.focus({ preventScroll: true });
+  }, [touch]);
+  const done = new Set(explored);
+  const q = query.trim().toLowerCase();
+  const list = MUSEUM_EXHIBITS.filter((e, i) => (filter === 'all' || e.category === filter) && (!q || SEARCH_INDEX[i].includes(q)));
+  const total = MUSEUM_EXHIBITS.length;
+  return (
+    <div
+      className="fp-museum-scrim is-dir"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div ref={panelRef} className="fp-dir" role="dialog" aria-modal="true" aria-labelledby="fp-dir-title" tabIndex={-1}>
+        <header className="fp-dir-head">
+          <h2 id="fp-dir-title">Solana Museum</h2>
+          <button type="button" className="fp-dir-close" aria-label="Close museum directory" onClick={onClose}>
+            ×
+          </button>
+        </header>
+        <div className="fp-dir-progress">
+          <span>
+            Explored <strong>{explored.length}</strong> / {total} exhibits
+          </span>
+          <span className="fp-dir-bar" aria-hidden>
+            <span style={{ width: `${(explored.length / total) * 100}%` }} />
+          </span>
+        </div>
+        <input
+          ref={searchRef}
+          className="fp-dir-search"
+          type="search"
+          placeholder="Search exhibits, people, projects"
+          aria-label="Search exhibits"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="fp-dir-filters" role="group" aria-label="Filter by category">
+          {DIR_FILTERS.map((f) => (
+            <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <ol className="fp-dir-list">
+          {list.map((e, k) => {
+            const i = EXHIBIT_INDEX.get(e.id) ?? 0;
+            const eraHead = k === 0 || list[k - 1].eraIndex !== e.eraIndex;
+            return (
+              <li key={e.id}>
+                {eraHead && <span className="fp-dir-era">{MUSEUM_ERAS[e.eraIndex]}</span>}
+                <button type="button" className="fp-dir-row" style={{ '--accent': e.accentColor } as CSSProperties} onClick={() => onPick(e.id)}>
+                  <span className={`fp-dir-num${done.has(e.id) ? ' is-done' : ''}`} aria-label={done.has(e.id) ? 'Explored' : undefined}>
+                    {done.has(e.id) ? '✓' : i + 1}
+                  </span>
+                  <span className="fp-dir-text">
+                    <span className="fp-dir-name">{e.title}</span>
+                    <span className="fp-dir-sub">
+                      {e.date} · {CATEGORY_LABEL[e.category]}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {list.length === 0 && <p className="fp-dir-empty">No exhibits match “{query.trim()}”.</p>}
+      </div>
     </div>
   );
 }

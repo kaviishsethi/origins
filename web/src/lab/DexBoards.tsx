@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import type { DexId, DexSurvivalReport, ExtinctionLabData } from '../../../shared/types.ts';
+import { fmtCompactUsd } from '../../../shared/eras.ts';
 import { ExternalLinkIcon } from '../ui/icons.tsx';
 import { fmtDateStr } from '../world/terrain.ts';
 import { ChartHead, ChartTip, FONT, INK, METRIC, Seg, VENUE_COLOR, niceTicks, useChartSize, useNarrow } from './chartKit.tsx';
@@ -21,7 +22,7 @@ import {
   type DexWindow,
 } from './labData.ts';
 import { TimeChart, type Series } from './TimeChart.tsx';
-import { KpiStrip } from './worldKit.tsx';
+import { KpiStrip, type PngMeta } from './worldKit.tsx';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -40,6 +41,28 @@ export interface MarketState {
 type SortKey = 'name' | 'vol' | 'fees' | 'rate';
 const pctTxt = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 const STACK_ORDER: DexId[] = ['orca', 'meteora', 'raydium', 'pump-fun', 'pumpswap'];
+const MEASURE: Record<Metric, string> = { volume: 'volume', fees: 'fees', share: 'share of tracked fees', rate: 'effective fee rate' };
+
+/** Use Dispatch's 30 complete UTC days and format the shares from summed dollars. */
+export function allDexHeadline(lab: ExtinctionLabData): string | null {
+  if (!lab.dailyVenueSeries?.length) return lab.economicsHeadline ?? null;
+  const days = lab.dailyVenueSeries.slice(-30);
+  if (days.length !== 30 || Date.parse(days[29].date) - Date.parse(days[0].date) !== 29 * 86_400_000) return null;
+  const venues = lab.dexes.map((d) => ({
+    ...d,
+    volume: days.reduce((sum, day) => sum + day.volumeByDex[d.dexId], 0),
+    fees: days.reduce((sum, day) => sum + day.feesByDex[d.dexId], 0),
+  })).sort((a, b) => b.volume - a.volume);
+  const pump = (['pump-fun', 'pumpswap'] as const).map((id) => venues.find((d) => d.dexId === id));
+  const [pumpFun, pumpSwap] = pump;
+  const totalFees = venues.reduce((sum, d) => sum + d.fees, 0);
+  const totalVolume = venues.reduce((sum, d) => sum + d.volume, 0);
+  if (!pumpFun || !pumpSwap || venues.length <= pump.length || !(totalFees > 0 && totalVolume > 0)) return null;
+  const fees = pumpFun.fees + pumpSwap.fees;
+  const feeShare = Math.round((fees / totalFees) * 100);
+  const volumeShare = Math.round(((pumpFun.volume + pumpSwap.volume) / totalVolume) * 100);
+  return `${pumpFun.name} + ${pumpSwap.name} took ${feeShare}% of ${venues.length}-venue 30d fees (${fmtCompactUsd(fees)}) on ${volumeShare}% of volume`;
+}
 
 export function MarketView({ lab, ranked, active, onPick, st, set }: { lab: ExtinctionLabData; ranked: DexSurvivalReport[]; active: DexId; onPick: (i: number) => void; st: MarketState; set: (p: Partial<MarketState>) => void }) {
   const d = ranked.find((r) => r.dexId === active)!;
@@ -70,6 +93,43 @@ export function MarketView({ lab, ranked, active, onPick, st, set }: { lab: Exti
 
 const historyVenues = (ranked: DexSurvivalReport[], active: DexId, st: MarketState) =>
   STACK_ORDER.flatMap((id) => ranked.filter((d) => d.dexId === id && (st.chart !== 'venue' || id === active)));
+
+const venueLegend = (venues: DexSurvivalReport[]) => venues.map((d) => ({ label: d.name, color: VENUE_COLOR[d.dexId] }));
+
+export function marketPngMeta(lab: ExtinctionLabData, ranked: DexSurvivalReport[], d: DexSurvivalReport, st: MarketState): PngMeta | undefined {
+  if (st.chart === 'compare') return;
+  if (st.chart === 'map') {
+    const venues = ranked.filter((venue) => {
+      const { vol, fees } = dexWindow(venue, '30d');
+      return vol !== null && vol > 0 && fees !== null;
+    });
+    if (!venues.length) return;
+    return { slug: 'dex-fee-map', title: 'Fee Rate Map', scope: 'Rolling 30-day volume and fees · Solana', legend: venueLegend(venues) };
+  }
+  const days = lab.dailyVenueSeries?.slice(-st.days) ?? [];
+  if (days.length < 2) return;
+  const all = st.chart === 'all';
+  return {
+    slug: all ? 'solana-dexs' : `${d.dexId}-dex`,
+    title: all ? 'All 5 DEXs' : `${d.name} · DEX Economics`,
+    scope: `Daily ${MEASURE[st.metric]} · ${fmtDateStr(days[0].date)} – ${fmtDateStr(days.at(-1)!.date)} UTC`,
+    legend: all ? venueLegend(historyVenues(ranked, d.dexId, st)) : undefined,
+  };
+}
+
+export function dexDetailsPngMeta(lab: ExtinctionLabData, ranked: DexSurvivalReport[], d: DexSurvivalReport, view: DexView): PngMeta | undefined {
+  if (view === 'pools' && d.usage24h?.topPools?.length) {
+    return { slug: `${d.dexId}-pools`, title: `${d.name} · Top 5 Pools`, scope: 'Ranked by rolling 24-hour volume' };
+  }
+  if (view === 'survival' && ranked.some((venue) => venue.sampleSize > 0)) {
+    return {
+      slug: 'launch-survival',
+      title: 'Launch Survival',
+      scope: `Launches ${cohortWindow(lab)} · Wilson 95% CI`,
+      legend: venueLegend(ranked),
+    };
+  }
+}
 
 function historyRows(lab: ExtinctionLabData, ranked: DexSurvivalReport[], active: DexId, st: MarketState) {
   const venues = historyVenues(ranked, active, st);
@@ -107,7 +167,7 @@ function History({ lab, ranked, active, st }: { lab: ExtinctionLabData; ranked: 
   const series: Series[] = venues.map((d, k) => ({
     id: d.dexId, name: d.name, color: VENUE_COLOR[d.dexId], values: days.map((p) => p.points[k][st.metric]),
   }));
-  const measure = { volume: 'volume', fees: 'fees', share: 'share of tracked fees', rate: 'effective fee rate' }[st.metric];
+  const measure = MEASURE[st.metric];
   const fmtValue = st.metric === 'rate' ? fmtFeeRate : st.metric === 'share' ? pctTxt : (v: number) => fmtUsdShort(v, st.metric === 'fees' ? 2 : 1);
   const latest = days.at(-1);
   const lastTotal = latest?.points.reduce((sum, p) => sum + (p[st.metric] ?? 0), 0) ?? 0;
@@ -371,7 +431,7 @@ export function VenueView({ d, sort, setSort }: { d: DexSurvivalReport; sort: Po
       <p className="obs-note">{rows.length} pools · {d.name}</p>
       {rows.length ? <>
         <div ref={ref} className="obs-pool-chart">
-          {w > 0 && <svg data-chart={`origins-${d.dexId}-top-pools`} width={w} height={pools.length * 29} fontFamily={FONT} role="img" aria-label={`${d.name} top pools by rolling 24-hour volume`}>
+          {w > 0 && <svg data-chart width={w} height={pools.length * 29} fontFamily={FONT} role="img" aria-label={`${d.name} top pools by rolling 24-hour volume`}>
             {pools.map((p, i) => <g key={p.address}>
               <text x={0} y={i * 29 + 18} fill={INK.text} fontSize={11}>{p.name.length > 18 ? p.name.slice(0, 17) + '…' : p.name}</text>
               <rect x={120} y={i * 29 + 7} width={Math.max(0, (w - 184) * p.volume24hUsd / max)} height={13} rx={3} fill={VENUE_COLOR[d.dexId]} />
@@ -457,7 +517,6 @@ export function SampleView({ d, lab, ranked, onPick }: { d: DexSurvivalReport; l
           cats={[...CHECKS]}
           series={series}
           kind="points"
-          chartId="origins-launch-survival"
           zero
           yMax={100}
           yFmt={(v) => `${v}%`}

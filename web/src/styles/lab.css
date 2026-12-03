@@ -3510,12 +3510,13 @@
 }
 
 .obs-wrap {
+  --obs-top: 64px;
   position: absolute;
   inset: 0;
   z-index: 8;
   display: flex;
   box-sizing: border-box;
-  padding: 64px max(24px, calc((100vw - 1280px) / 2)) 72px;
+  padding: var(--obs-top) max(24px, calc((100vw - 1280px) / 2)) 72px;
   background: rgba(8, 6, 24, 0.22);
 }
 .obs-sheet {
@@ -3684,12 +3685,12 @@
 }
 .obs-details {
   position: fixed;
-  z-index: 10;
-  inset: 0 0 0 auto;
+  z-index: 11;
+  inset: var(--obs-top) 0 0 auto;
   box-sizing: border-box;
   width: min(100%, 620px);
   max-width: none;
-  height: 100%;
+  height: calc(100dvh - var(--obs-top));
   max-height: none;
   margin: 0;
   padding: 0;
@@ -3702,8 +3703,8 @@
 }
 .obs-details-scrim {
   position: fixed;
-  inset: 0;
-  z-index: 8;
+  inset: var(--obs-top) 0 0;
+  z-index: 10;
   background: rgba(8, 6, 24, 0.68);
 }
 .obs-details-panel {
@@ -4302,7 +4303,8 @@ td .obs-inline-bar {
 /* --- Phone: a full-height sheet under the 52 px bar; every control at least 44 px ------------ */
 @media (max-width: 767px) {
   .obs-wrap {
-    padding: 52px 0 0;
+    --obs-top: 52px;
+    padding: var(--obs-top) 0 0;
   }
   .obs-sheet {
     align-self: stretch;

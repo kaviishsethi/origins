@@ -11,6 +11,11 @@
 // jump buffer), Shift sprints. The camera orbits behind (drag or pointer lock to look, wheel to zoom)
 // and zooms all the way in to first person (V toggles). G auto-glides along the trail.
 //
+// The Solana Living Museum (solanaMuseum.ts) stands along both sides of the promenade: 24 sculptures on
+// small stone plazas. Each shows only a 1-line nameplate within ~55 units; within INSPECT_R the HUD
+// offers Press E, and a click or tap on a sculpture inspects it too. glideToExhibit() flies the gecko
+// to stand in front of one, and setVisited() turns its ground ring gold.
+//
 // This module owns no React. createFirstPersonScene() builds the scene into a host element and returns
 // a small handle. It throws if WebGL cannot start, so the caller can fall back to the 2D film.
 // dispose() cancels the frame loop, removes every listener and frees every geometry, material,
@@ -19,6 +24,7 @@
 import * as THREE from 'three';
 import type { EraId } from '../../../shared/eras.ts';
 import { PALETTES } from '../world/palettes.ts';
+import type { SculptureKind } from './solanaMuseum.ts';
 
 /** World units from Genesis to today. */
 export const TRAIL_LEN = 640;
@@ -55,6 +61,18 @@ const VIEW_LIFT = 0.16;
 const LOOK_K = 0.0042;
 const GLIDE_MS = 1200;
 const LABEL_FADE = { full: 90, none: 130 } as const;
+/** Exhibit nameplates fade in between these distances from the gecko. */
+const PLATE_FADE = { full: 46, none: 60 } as const;
+/** Within this distance of an exhibit's centre the HUD offers Press E. */
+const INSPECT_R = 14;
+/** Radius of each exhibit's stone plaza. */
+const EXHIBIT_R = 6.5;
+/** A glide to an exhibit lands this far in front of it. */
+const EXHIBIT_STAND = 9;
+/** How far (rad) each exhibit turns from facing Genesis toward the promenade. */
+const EXHIBIT_TURN = 0.45;
+/** Clicks inspect exhibits up to this far from the camera. */
+const CLICK_RANGE = 130;
 /** The summit plaza stands left of the trail. */
 const SPIRE_REL = -19;
 
@@ -96,12 +114,15 @@ export interface Landmark {
   scale?: number;
 }
 
-export interface Beacon {
+/** One museum exhibit as the scene needs it (the story stays in the HUD). */
+export interface ExhibitSpot {
+  id: string;
   d: number;
   /** Offset from the trail centre (units, + is right of the trail). */
-  x: number;
-  ticker: string;
+  rel: number;
+  kind: SculptureKind;
   color: string;
+  label: string;
 }
 
 export interface SceneInput {
@@ -109,7 +130,7 @@ export interface SceneInput {
   heights: Float32Array;
   eras: TrailEra[];
   landmarks: Landmark[];
-  beacons: Beacon[];
+  exhibits: ExhibitSpot[];
   startD: number;
 }
 
@@ -135,6 +156,10 @@ export interface SceneCallbacks {
   onLock: (locked: boolean) => void;
   /** The GPU dropped the context: the caller falls back to 2D. */
   onContextLost: () => void;
+  /** The exhibit within INSPECT_R of the gecko changed (null: none). */
+  onNear: (id: string | null) => void;
+  /** E near an exhibit, or a click / tap on one. */
+  onInspect: (id: string) => void;
 }
 
 export interface FirstPersonScene {
@@ -149,6 +174,10 @@ export interface FirstPersonScene {
   jump: () => void;
   setFirstPerson: (on: boolean) => void;
   setLabel: (key: string, text: string) => void;
+  /** Fly the gecko to stand in front of an exhibit (~1.2 s). */
+  glideToExhibit: (id: string) => void;
+  /** Exhibits already inspected: their ground rings turn gold. */
+  setVisited: (ids: readonly string[]) => void;
   dispose: () => void;
 }
 
@@ -312,7 +341,7 @@ interface Mound extends Flat {
 // --- The scene -------------------------------------------------------------------------------------
 
 export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb: SceneCallbacks): FirstPersonScene {
-  const { heights, eras, landmarks, beacons } = input;
+  const { heights, eras, landmarks } = input;
   if (eras.length === 0) throw new Error('No eras to walk');
 
   // ---- renderer (throws when WebGL is unavailable: the caller falls back to 2D) ----
@@ -373,6 +402,13 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
   const summitLm = landmarks.find((l) => l.kind === 'summit');
   const plaza = summitLm ? { x: cx(summitLm.d) + SPIRE_REL, d: summitLm.d } : null;
   const summerLm = landmarks.find((l) => l.kind === 'summer');
+  // Museum exhibits: each faces a walker arriving from Genesis, turned a little toward the promenade,
+  // so a glide can frame it from its own side of the trail, clear of the colonnades lining the road.
+  const exhibits = input.exhibits.map((e) => {
+    const side = e.rel < 0 ? -1 : 1;
+    return { ...e, x: cx(e.d) + e.rel, side, yaw: -side * EXHIBIT_TURN };
+  });
+  const exhibitById = new Map(exhibits.map((e) => [e.id, e]));
   const turquoisePlazas: Flat[] = [];
   if (summerLm) {
     const [s0, s1] = summerLm.span ?? [summerLm.d - 30, summerLm.d + 30];
@@ -380,10 +416,17 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     for (let i = 0; i < 5; i++) {
       const d = s0 + ((i + 0.5) / 5) * (s1 - s0);
       const side = i % 2 ? 1 : -1;
-      turquoisePlazas.push({ x: cx(d) + side * (19 + r() * 9), d, r: 6 + r() * 2.5 });
+      const p = { x: cx(d) + side * (19 + r() * 9), d, r: 6 + r() * 2.5 };
+      // Exhibits take the ground first.
+      if (exhibits.every((e) => Math.hypot(p.x - e.x, p.d - e.d) > p.r + EXHIBIT_R + 3)) turquoisePlazas.push(p);
     }
   }
-  const flats: Flat[] = [{ x: cx(10), d: 10, r: 24 }, { x: cx(TRAIL_LEN - 4), d: TRAIL_LEN - 4, r: 44 }, ...turquoisePlazas];
+  const flats: Flat[] = [
+    { x: cx(10), d: 10, r: 24 },
+    { x: cx(TRAIL_LEN - 4), d: TRAIL_LEN - 4, r: 44 },
+    ...turquoisePlazas,
+    ...exhibits.map((e) => ({ x: e.x, d: e.d, r: EXHIBIT_R + 1.5 })),
+  ];
   const mounds: Mound[] = plaza ? [{ ...plaza, r: 21, h: 3.4 }] : [];
 
   /** Height of the ground above the trail at trail-relative x, before plazas and craters. */
@@ -457,7 +500,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     ...(plaza ? [{ ...plaza, r: 22 }] : []),
     { x: cx(TRAIL_LEN - 4), d: TRAIL_LEN - 4, r: 46 },
     { x: cx(14), d: 14, r: 22 },
-    ...beacons.map((b) => ({ x: cx(b.d) + b.x, d: b.d, r: 4 })),
+    ...exhibits.map((e) => ({ x: e.x, d: e.d, r: EXHIBIT_R + 2 })),
   ];
   const isClear = (x: number, d: number, r: number) => keepClear.every((k) => Math.hypot(x - k.x, d - k.d) > k.r + r);
 
@@ -778,14 +821,15 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     tex: THREE.CanvasTexture | null;
     text: string;
     d: number;
-    small: boolean;
+    /** An exhibit nameplate: smaller, accent dot, shown only near the gecko. */
+    plate: { x: number; dot: string } | null;
   }
   const labels = new Map<string, Label>();
   const drawLabel = (l: Label) => {
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    const fs = l.small ? 44 : 50;
+    const fs = l.plate ? 44 : 50;
     const font = `600 ${fs}px Outfit, system-ui, sans-serif`;
     ctx.font = font;
     const ls = fs * 0.06;
@@ -805,7 +849,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(244, 241, 234, 0.28)';
     ctx.stroke();
-    ctx.fillStyle = GOLD;
+    ctx.fillStyle = l.plate?.dot ?? GOLD;
     ctx.beginPath();
     ctx.arc(padX * 0.85, h / 2, fs * 0.16, 0, Math.PI * 2);
     ctx.fill();
@@ -822,11 +866,12 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     l.sprite.material.needsUpdate = true;
     l.sprite.userData.aspect = w / h;
   };
-  const addLabel = (keyName: string, text: string, pos: THREE.Vector3, d: number, small = false) => {
+  const addLabel = (keyName: string, text: string, pos: THREE.Vector3, d: number, plate: Label['plate'] = null) => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0 }));
     sprite.position.copy(pos);
     sprite.renderOrder = 10;
-    const l: Label = { sprite, tex: null, text, d, small };
+    sprite.visible = false;
+    const l: Label = { sprite, tex: null, text, d, plate };
     drawLabel(l);
     labels.set(keyName, l);
     scene.add(sprite);
@@ -1231,6 +1276,7 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
         const w = 4.5 + r() * 4.5;
         const d = s0 + 16 + r() * (s1 - s0 - 16);
         const x = cx(d) + side * (17 + r() * 26);
+        if (!isClear(x, d, w)) continue;
         const tower = shadowed(
           new THREE.Mesh(
             new THREE.BoxGeometry(w, h, w),
@@ -1280,28 +1326,321 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     addLabel(lm.key, lm.label, at(signRel, lm.d, signY), lm.d);
   }
 
-  // Token beacons ($RAY, $ORCA, $BONK, $JUP, $WIF): a pedestal you can hop onto, a gem, a light beam.
-  for (const b of beacons) {
-    const x = cx(b.d) + b.x;
-    const y = groundY(x, b.d);
-    put(B.cyl10, P(x, y - 0.4, b.d), STONE, [1.7, 2, 1.7]);
-    put(B.cyl10, P(x, y + 1.6, b.d), GOLD, [1.9, 0.25, 1.9]);
-    solid(x, b.d, 1.9, y + 1.85, true);
-    const gy = y + 5.2;
-    const gem = shadowed(new THREE.Mesh(new THREE.OctahedronGeometry(1.2, 0), toon(b.color, 0.55)), true, false);
-    gem.position.set(x, gy, -b.d);
-    const beamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 40, 10, 1, true), glowMat(b.color, 0.16));
-    beamMesh.position.set(x, y + 21, -b.d);
-    const glow = haloSprite(b.color, 7.5, 0.5);
-    const ph = b.d * 0.37;
-    toAnimate((t) => {
-      gem.rotation.y = t * 1.2 + ph;
-      gem.position.y = gy + Math.sin(t * 1.3 + ph) * 0.5;
-      glow.position.copy(gem.position);
-    });
-    scene.add(gem, beamMesh);
-    addLabel(`beacon-${b.ticker}`, b.ticker, new THREE.Vector3(x, gy + 2.8, -b.d), b.d, true);
-  }
+  // ---- the Solana Living Museum: 24 sculptures on stone plazas beside the promenade ----
+  // Static stone and gold go into the shared instanced batches; only the floating, spinning pieces
+  // are their own meshes, on shared geometries and cached materials.
+  const ex = {
+    gem: new THREE.OctahedronGeometry(1, 0),
+    torus: new THREE.TorusGeometry(1, 0.12, 8, 40),
+    disc: new THREE.CircleGeometry(1, 32),
+    plaque: new THREE.BoxGeometry(1, 1, 1),
+    beam: new THREE.CylinderGeometry(0.55, 0.85, 1, 10, 1, true).translate(0, 0.5, 0),
+    dome: new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2),
+    brim: new THREE.TorusGeometry(1, 0.22, 8, 30),
+    cuff: new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0),
+    ball: new THREE.IcosahedronGeometry(1, 1),
+    horn: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0),
+    head: new THREE.IcosahedronGeometry(1, 0),
+  };
+  const glowCache = new Map<string, THREE.MeshBasicMaterial>();
+  const glowShared = (color: string, opacity: number) => {
+    const k = `${color}|${opacity}`;
+    let m = glowCache.get(k);
+    if (!m) {
+      m = glowMat(color, opacity);
+      m.side = THREE.DoubleSide;
+      glowCache.set(k, m);
+    }
+    return m;
+  };
+  const phoneTex = makePhoneScreenTexture();
+  textures.push(phoneTex);
+  const phoneScreenMat = new THREE.MeshBasicMaterial({ map: phoneTex });
+  const B2 = { pyr: batch(base(new THREE.ConeGeometry(1, 1, 4)), white), litBox: batch(gBox, lit, false) };
+  const ringColors: THREE.Color[] = [];
+  const ringIdle = new THREE.Color('#d9d2ea');
+  const ringGold = new THREE.Color(GOLD);
+  const ringMix = new Float32Array(exhibits.length);
+  const ringTarget = new Float32Array(exhibits.length);
+  const ringMesh = new THREE.InstancedMesh(
+    new THREE.RingGeometry(EXHIBIT_R - 0.75, EXHIBIT_R - 0.25, 56).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false }),
+    Math.max(1, exhibits.length),
+  );
+  ringMesh.count = exhibits.length;
+  ringMesh.renderOrder = 1;
+  const proxyGeo = base(new THREE.CylinderGeometry(EXHIBIT_R - 0.5, EXHIBIT_R - 0.5, 11, 12));
+  const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+  const proxies: THREE.Mesh[] = [];
+
+  exhibits.forEach((e, i) => {
+    const y0 = groundY(e.x, e.d);
+    const top = y0 + 0.15;
+    const c = Math.cos(e.yaw);
+    const s = Math.sin(e.yaw);
+    /** Local (+z faces the trail) to world. */
+    const W = (lx: number, ly: number, lz: number) => ({ x: e.x + lx * c + lz * s, y: top + ly, z: -e.d - lx * s + lz * c });
+    const yawed = (r: [number, number, number] = [0, 0, 0]): [number, number, number] => [r[0], e.yaw + r[1], r[2]];
+    /** Solid at a local point (blocks the gecko). */
+    const block = (lx: number, lz: number, r: number, h: number) => {
+      const w = W(lx, 0, lz);
+      solid(w.x, -w.z, r, top + h, false);
+    };
+    // The plaza: a low stone disc with a gold lip, stepped onto without a jump.
+    put(B.terrace, P(e.x, y0 - 2, e.d), '#e9dcc0', [EXHIBIT_R, 2.15, EXHIBIT_R]);
+    put(B.terrace, P(e.x, y0 - 2.05, e.d), GOLD, [EXHIBIT_R + 0.3, 2.1, EXHIBIT_R + 0.3]);
+    solid(e.x, e.d, EXHIBIT_R, top, true);
+    dummy.position.set(e.x, top + 0.03, -e.d);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    ringMesh.setMatrixAt(i, dummy.matrix);
+    ringColors.push(ringIdle.clone());
+    ringMesh.setColorAt(i, ringColors[i]);
+
+    const g = new THREE.Group();
+    g.position.set(e.x, top, -e.d);
+    g.rotation.y = e.yaw;
+    const ph = i * 1.7;
+    const accent = toon(e.color, 0.45);
+    let plateY = 7;
+
+    if (e.kind === 'pavilion') {
+      // A sunlit colonnade kiosk: four columns, a roof with a glowing accent band, a floating crystal.
+      for (const [lx, lz] of [[-3, -2.2], [3, -2.2], [-3, 2.2], [3, 2.2]]) {
+        put(B.box, W(lx, 0, lz), STONE, [1.1, 0.4, 1.1], yawed());
+        put(B.cyl10, W(lx, 0.4, lz), IVORY, [0.36, 4.2, 0.36]);
+        block(lx, lz, 0.55, 5);
+      }
+      put(B.box, W(0, 4.6, 0), STONE, [7.6, 0.55, 5.8], yawed());
+      put(B2.litBox, W(0, 5.15, 0), e.color, [7.8, 0.22, 6], yawed());
+      put(B2.pyr, W(0, 5.26, 0), GOLD, [5.2, 1.9, 4], yawed([0, Math.PI / 4, 0]));
+      put(B.box, W(0, 0, 0), STONE, [1.6, 1.1, 1.6], yawed());
+      put(B.box, W(0, 1.1, 0), GOLD, [1.8, 0.18, 1.8], yawed());
+      block(0, 0, 1.1, 1.3);
+      const gem = shadowed(new THREE.Mesh(ex.gem, accent), true, false);
+      gem.scale.set(0.75, 1.15, 0.75);
+      g.add(gem);
+      toAnimate((t) => {
+        gem.position.y = 2.6 + Math.sin(t * 1.4 + ph) * 0.25;
+        gem.rotation.y = t * 0.9 + ph;
+      });
+      plateY = 8.4;
+    } else if (e.kind === 'totem') {
+      // A floating plaque over a stepped pedestal, a warm halo ring behind it.
+      put(B.box, W(0, 0, 0), STONE, [2.6, 0.8, 1.6], yawed());
+      put(B.box, W(0, 0.8, 0), GOLD, [2, 0.3, 1.2], yawed());
+      block(0, 0, 1.4, 1.1);
+      const plaque = shadowed(new THREE.Mesh(ex.plaque, accent));
+      plaque.scale.set(2.4, 3.2, 0.3);
+      const face = new THREE.Mesh(ex.plaque, toon(IVORY, 0.25));
+      face.scale.set(0.8, 0.72, 0.3);
+      face.position.z = 0.42;
+      plaque.add(face);
+      const ring = new THREE.Mesh(ex.torus, glowShared(GOLD, 0.75));
+      ring.scale.setScalar(2.7);
+      ring.position.set(0, 3.5, -0.5);
+      g.add(plaque, ring);
+      toAnimate((t) => {
+        plaque.position.y = 3.5 + Math.sin(t * 1.2 + ph) * 0.22;
+        ring.rotation.z = t * 0.4;
+      });
+      plateY = 6.6;
+    } else if (e.kind === 'monolith') {
+      // A dark obelisk with a glowing seam and a gold capstone.
+      put(B.box, W(0, 0, 0), STONE, [2.8, 0.5, 2.8], yawed());
+      put(B.box, W(0, 0.5, 0), '#2a2550', [1.5, 7.2, 1.5], yawed());
+      put(B2.litBox, W(0, 0.9, 0.77), e.color, [0.24, 6.2, 0.06], yawed());
+      put(B2.pyr, W(0, 7.7, 0), GOLD, [1.1, 1.4, 1.1], yawed([0, Math.PI / 4, 0]));
+      block(0, 0, 1.3, 9);
+      const glow = haloSprite(e.color, 5, 0.45);
+      glow.position.set(W(0, 8.4, 0).x, top + 8.4, W(0, 8.4, 0).z);
+      plateY = 11;
+    } else if (e.kind === 'beacon') {
+      // A plinth, a slow light beam, a spinning gem and three rings rising through it.
+      put(B.cyl10, W(0, -0.3, 0), STONE, [1.8, 1.5, 1.8]);
+      put(B.cyl10, W(0, 1.2, 0), GOLD, [2, 0.22, 2]);
+      block(0, 0, 1.9, 1.5);
+      const beamM = new THREE.Mesh(ex.beam, glowShared(e.color, 0.16));
+      beamM.scale.set(1, 26, 1);
+      beamM.position.y = 1.4;
+      const gem = shadowed(new THREE.Mesh(ex.gem, accent), true, false);
+      gem.scale.setScalar(1.1);
+      const rings = [0, 1, 2].map(() => {
+        const m = new THREE.Mesh(ex.torus, glowShared(e.color, 0.8));
+        m.rotation.x = Math.PI / 2;
+        g.add(m);
+        return m;
+      });
+      g.add(beamM, gem);
+      toAnimate((t) => {
+        gem.position.y = 4.4 + Math.sin(t * 1.3 + ph) * 0.4;
+        gem.rotation.y = t * 1.2 + ph;
+        rings.forEach((m, k) => {
+          const q = (t * 0.25 + k / 3 + ph) % 1;
+          m.position.y = 1.6 + q * 7;
+          m.scale.setScalar(1.6 - q * 0.6);
+        });
+      });
+      plateY = 9;
+    } else if (e.kind === 'portal') {
+      // A gold ring standing on a plinth, its inner disc pulsing, a gem orbiting.
+      put(B.box, W(0, 0, 0), STONE, [5, 0.7, 1.6], yawed());
+      put(B.box, W(0, 0.7, 0), GOLD, [5.2, 0.2, 1.8], yawed());
+      block(-1.6, 0, 1, 7.5);
+      block(1.6, 0, 1, 7.5);
+      const ring = shadowed(new THREE.Mesh(ex.torus, toon(GOLD, 0.3)));
+      ring.scale.set(3.2, 3.2, 3.2);
+      ring.position.y = 4.2;
+      const discMat = glowMat(e.color, 0.35);
+      discMat.side = THREE.DoubleSide;
+      const disc = new THREE.Mesh(ex.disc, discMat);
+      disc.scale.setScalar(2.95);
+      disc.position.y = 4.2;
+      const orb = new THREE.Mesh(ex.gem, accent);
+      orb.scale.setScalar(0.4);
+      g.add(ring, disc, orb);
+      toAnimate((t) => {
+        discMat.opacity = 0.22 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.6 + ph));
+        orb.position.set(Math.cos(t * 0.9 + ph) * 3.9, 4.2 + Math.sin(t * 0.9 + ph) * 3.9, 0);
+        orb.rotation.y = t * 2;
+      });
+      plateY = 9.6;
+    } else if (e.kind === 'phone') {
+      // A giant tilted smartphone on a pedestal, its screen glowing.
+      put(B.cyl10, W(0, -0.3, 0), STONE, [1.7, 1.3, 1.7]);
+      put(B.cyl10, W(0, 1, 0), GOLD, [1.9, 0.22, 1.9]);
+      block(0, 0, 1.8, 1.3);
+      const phone = new THREE.Group();
+      const body = shadowed(new THREE.Mesh(ex.plaque, toon('#241e4a', 0.05)));
+      body.scale.set(2.7, 5.2, 0.38);
+      const screen = new THREE.Mesh(ex.plaque, phoneScreenMat);
+      screen.scale.set(2.35, 4.7, 0.02);
+      screen.position.z = 0.2;
+      phone.add(body, screen);
+      phone.rotation.set(-0.28, 0, 0.12);
+      g.add(phone);
+      toAnimate((t) => {
+        phone.position.y = 4.4 + Math.sin(t * 1.1 + ph) * 0.25;
+        phone.rotation.y = Math.sin(t * 0.5 + ph) * 0.35;
+      });
+      plateY = 8.6;
+    } else if (e.kind === 'hat') {
+      // A giant knitted pink beanie with a pom-pom, floating over a gold pedestal.
+      put(B.cyl10, W(0, -0.3, 0), GOLD, [1.8, 1.4, 1.8]);
+      put(B.cyl10, W(0, 1.1, 0), '#fff0c0', [1.95, 0.2, 1.95]);
+      block(0, 0, 1.9, 1.3);
+      const hat = new THREE.Group();
+      // A tall faceted crown (the toon facets read as knit ribs), a folded cuff and a pom-pom.
+      const dome = shadowed(new THREE.Mesh(ex.dome, toon(e.color, 0.12)));
+      dome.scale.set(2.2, 3, 2.2);
+      dome.position.y = 0.55;
+      const cuff = shadowed(new THREE.Mesh(ex.cuff, toon('#e98aa9', 0.1)));
+      cuff.scale.set(2.42, 1.1, 2.42);
+      const pom = shadowed(new THREE.Mesh(ex.ball, toon('#fff0f4', 0.15)));
+      pom.scale.setScalar(0.85);
+      pom.position.y = 3.7;
+      hat.add(dome, cuff, pom);
+      g.add(hat);
+      toAnimate((t) => {
+        hat.position.y = 2.6 + Math.sin(t * 1.3 + ph) * 0.35;
+        hat.rotation.y = t * 0.35;
+        hat.rotation.z = Math.sin(t * 0.9 + ph) * 0.08;
+      });
+      plateY = 8.2;
+    } else if (e.kind === 'dragon') {
+      // An emerald dragon's head on a podium, wearing a gold crown.
+      put(B.box, W(0, 0, 0), STONE, [3, 0.7, 2.6], yawed());
+      put(B.box, W(0, 0.7, 0), GOLD, [2.4, 0.5, 2], yawed());
+      block(0, 0, 1.7, 5);
+      const dragon = new THREE.Group();
+      const emerald = toon('#3fae6a', 0.15);
+      const head = shadowed(new THREE.Mesh(ex.head, emerald));
+      head.scale.set(1.5, 1.35, 1.7);
+      const snout = shadowed(new THREE.Mesh(ex.head, emerald));
+      snout.scale.set(0.95, 0.75, 1.2);
+      snout.position.set(0, -0.35, 1.5);
+      const goldM = toon(GOLD, 0.35);
+      for (const sx of [-1, 1]) {
+        const horn = shadowed(new THREE.Mesh(ex.horn, goldM));
+        horn.scale.set(0.28, 1.6, 0.28);
+        horn.position.set(sx * 0.75, 0.9, -0.5);
+        horn.rotation.set(-0.5, 0, sx * -0.35);
+        const eye = new THREE.Mesh(ex.ball, toon(IVORY, 0.6));
+        eye.scale.setScalar(0.24);
+        eye.position.set(sx * 0.62, 0.25, 1.15);
+        const pupil = new THREE.Mesh(ex.ball, toon(INDIGO));
+        pupil.scale.setScalar(0.12);
+        pupil.position.set(sx * 0.66, 0.25, 1.36);
+        dragon.add(horn, eye, pupil);
+      }
+      // The crown: a ring of gold points.
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const pt = new THREE.Mesh(ex.horn, goldM);
+        pt.scale.set(0.2, 0.7, 0.2);
+        pt.position.set(Math.cos(a) * 0.7, 1.15, Math.sin(a) * 0.7 - 0.1);
+        dragon.add(pt);
+      }
+      dragon.add(head, snout);
+      dragon.position.y = 2.4;
+      g.add(dragon);
+      toAnimate((t) => {
+        dragon.rotation.y = Math.sin(t * 0.6 + ph) * 0.3;
+        dragon.rotation.x = Math.sin(t * 0.8 + ph) * 0.06;
+      });
+      plateY = 6.8;
+    } else {
+      // crater: a scorched pit with a glowing core, broken stubs and a tilted meteor shard.
+      const rim = shadowed(new THREE.Mesh(ex.brim, toon('#4a1a3a')));
+      rim.scale.set(3.6, 3.6, 2);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.15;
+      const coreMat = glowMat(CORAL, 0.6);
+      const core = new THREE.Mesh(ex.disc, coreMat);
+      core.rotation.x = -Math.PI / 2;
+      core.scale.setScalar(3.3);
+      core.position.y = 0.06;
+      const shard = shadowed(new THREE.Mesh(ex.gem, toon('#1c0818', 0.05)));
+      shard.scale.set(1, 2.3, 1);
+      shard.position.y = 2;
+      shard.rotation.set(0.25, 0.4, 0.5);
+      const halo = haloSprite(CORAL, 9, 0.55);
+      halo.position.set(e.x, top + 1.5, -e.d);
+      g.add(rim, core, shard);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + 0.4;
+        put(B.cyl6, W(Math.cos(a) * 4.6, -0.2, Math.sin(a) * 4.6), k % 2 ? '#3a1832' : '#5a2a48', [0.45, 1 + (k % 3) * 0.9, 0.45], [(k % 2 ? 0.3 : -0.2), k, 0]);
+      }
+      block(0, 0, 1.5, 4.5);
+      toAnimate((t) => (coreMat.opacity = 0.42 + 0.22 * Math.sin(t * 2.1 + ph)));
+      plateY = 6.4;
+    }
+    scene.add(g);
+    addLabel(`ex-${e.id}`, e.label, new THREE.Vector3(e.x, top + plateY, -e.d), e.d, { x: e.x, dot: e.color });
+
+    const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+    proxy.position.set(e.x, top, -e.d);
+    proxy.userData.id = e.id;
+    proxy.updateMatrixWorld(true);
+    proxies.push(proxy);
+  });
+  if (ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;
+  ringMesh.computeBoundingSphere();
+  scene.add(ringMesh);
+  // Inspected exhibits' rings warm to gold over about a second.
+  toAnimate((_t, dt) => {
+    let dirty = false;
+    for (let i = 0; i < exhibits.length; i++) {
+      const goal = ringTarget[i];
+      if (ringMix[i] === goal) continue;
+      ringMix[i] = Math.abs(goal - ringMix[i]) < 0.01 ? goal : ringMix[i] + (goal - ringMix[i]) * damp(3, dt);
+      ringColors[i].copy(ringIdle).lerp(ringGold, ringMix[i]);
+      ringMesh.setColorAt(i, ringColors[i]);
+      dirty = true;
+    }
+    if (dirty && ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;
+  });
 
   // Filler along the whole valley: boulders, bushes and trees in each era's colours.
   {
@@ -1473,7 +1812,9 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     if (auto) setAutoState(false);
   };
 
-  const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  /** The exhibit within INSPECT_R of the gecko, if any. */
+  let nearId: string | null = null;
   const isTyping = (t: EventTarget | null) => {
     const el = t as HTMLElement | null;
     return !!el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
@@ -1496,6 +1837,13 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
       return;
     }
     if (e.repeat) return;
+    if (e.code === 'KeyE') {
+      if (nearId) {
+        e.preventDefault();
+        cb.onInspect(nearId);
+      }
+      return;
+    }
     if (e.code === 'KeyG') setAutoState(!auto);
     else if (e.code === 'KeyV') setFP(!firstPerson);
     else if (e.code === 'KeyL') lockPointer();
@@ -1528,8 +1876,30 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     camPitchT += dy * LOOK_K * 0.8;
     lastLookAt = performance.now();
   };
+  // Click / tap to inspect: a ray against each exhibit's invisible hit cylinder.
+  const raycaster = new THREE.Raycaster();
+  raycaster.far = CLICK_RANGE;
+  const ndc = new THREE.Vector2();
+  /** Inspect the exhibit under the screen point (NDC), if one is in range. */
+  const pick = (nx: number, ny: number) => {
+    ndc.set(nx, ny);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster.intersectObjects(proxies, false)[0];
+    if (!hit) return false;
+    cb.onInspect(hit.object.userData.id as string);
+    return true;
+  };
+  const pickAt = (e: PointerEvent) => {
+    const b = canvas.getBoundingClientRect();
+    return pick(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
+  };
   const onPointerDown = (e: PointerEvent) => {
-    if (paused || locked()) return;
+    if (paused) return;
+    if (locked()) {
+      // Free look: the reticle at the centre picks.
+      if (e.button === 0) pick(0, 0);
+      return;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragId = e.pointerId;
     lastPX = downX = e.clientX;
@@ -1550,8 +1920,11 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     if (e.pointerId !== dragId) return;
     dragId = null;
     canvas.releasePointerCapture?.(e.pointerId);
-    // A mouse click without a drag locks the pointer for free look, like a game.
-    if (e.type === 'pointerup' && e.pointerType === 'mouse' && Math.hypot(e.clientX - downX, e.clientY - downY) < 4 && !paused) lockPointer();
+    // A click or tap without a drag inspects the exhibit under it; otherwise a mouse click locks the
+    // pointer for free look, like a game.
+    if (e.type !== 'pointerup' || paused || Math.hypot(e.clientX - downX, e.clientY - downY) >= (e.pointerType === 'mouse' ? 4 : 10)) return;
+    if (pickAt(e)) return;
+    if (e.pointerType === 'mouse') lockPointer();
   };
   const onWheel = (e: WheelEvent) => {
     if (paused) return;
@@ -1618,7 +1991,6 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     const has = (c: string) => keys.has(c);
     let f = paused ? 0 : (has('KeyW') || has('ArrowUp') ? 1 : 0) - (has('KeyS') || has('ArrowDown') ? 1 : 0) + stick.y;
     let s = paused ? 0 : (has('KeyD') || has('ArrowRight') ? 1 : 0) - (has('KeyA') || has('ArrowLeft') ? 1 : 0) + stick.x;
-    const turn = paused ? 0 : (has('KeyE') ? 1 : 0) - (has('KeyQ') ? 1 : 0);
     const wishLen = Math.hypot(f, s);
     if (wishLen > 1) {
       f /= wishLen;
@@ -1628,8 +2000,6 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
       if (auto) setAutoState(false);
       glide = null;
     }
-    camYawT -= turn * 1.8 * dt;
-    if (turn) lastLookAt = now;
     const sprinting = has('Shift') && wishLen > 0.2 && !paused;
 
     // ---- movement ----
@@ -2007,14 +2377,31 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     // Labels: a steady badge size on screen, fading in within ~130 units.
     labels.forEach((l) => {
       const dd = camera.position.distanceTo(l.sprite.position);
-      const ahead = l.d - pd;
-      const fade = smoothstep(LABEL_FADE.none, LABEL_FADE.full, dd) * smoothstep(-40, -12, ahead);
+      const fade = l.plate
+        ? smoothstep(PLATE_FADE.none, PLATE_FADE.full, Math.hypot(px - l.plate.x, pd - l.d))
+        : smoothstep(LABEL_FADE.none, LABEL_FADE.full, dd) * smoothstep(-40, -12, l.d - pd);
       const mat = l.sprite.material;
       mat.opacity += (fade - mat.opacity) * damp(6, dt);
       l.sprite.visible = mat.opacity > 0.01;
-      const h = clamp(dd * (l.small ? 0.034 : 0.05), l.small ? 0.5 : 0.8, l.small ? 4 : 6.5);
+      const h = clamp(dd * (l.plate ? 0.03 : 0.05), l.plate ? 0.5 : 0.8, l.plate ? 3 : 6.5);
       l.sprite.scale.set(h * (l.sprite.userData.aspect ?? 6), h, 1);
     });
+
+    // The nearest exhibit within reach (24 of them: a plain scan).
+    let near: string | null = null;
+    let nearDist = INSPECT_R;
+    for (const e of exhibits) {
+      const q = Math.hypot(px - e.x, pd - e.d);
+      if (q < nearDist) {
+        nearDist = q;
+        near = e.id;
+      }
+    }
+    if (near !== nearId) {
+      nearId = near;
+      canvas.dataset.near = near ?? '';
+      cb.onNear(near);
+    }
 
     renderer.render(scene, camera);
 
@@ -2058,18 +2445,34 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
     return plan;
   };
 
+  const glideToPlan = (z: ReturnType<typeof glidePlan>) => {
+    const toY = restAt(z.x, z.d);
+    const span = Math.hypot(z.x - px, z.d - pd);
+    if (auto) setAutoState(false);
+    glide = {
+      t0: performance.now(),
+      from: { x: px, d: pd, y: py, heading, yaw: camYaw, pitch: camPitch, dist: distT || CAM_DEFAULT },
+      to: { ...z, y: toY, pitch: firstPerson ? 0.04 : z.pitch },
+      arc: Math.min(16, 1.5 + span * 0.06),
+    };
+  };
+
   return {
     glideTo(target: number) {
-      const z = glidePlan(target);
-      const toY = restAt(z.x, z.d);
-      const span = Math.hypot(z.x - px, z.d - pd);
-      if (auto) setAutoState(false);
-      glide = {
-        t0: performance.now(),
-        from: { x: px, d: pd, y: py, heading, yaw: camYaw, pitch: camPitch, dist: distT || CAM_DEFAULT },
-        to: { ...z, y: toY, pitch: firstPerson ? 0.04 : z.pitch },
-        arc: Math.min(16, 1.5 + span * 0.06),
-      };
+      glideToPlan(glidePlan(target));
+    },
+    glideToExhibit(id: string) {
+      const e = exhibitById.get(id);
+      if (!e) return;
+      // Stand in front of the sculpture, facing it; the camera looks past the gecko from the same side
+      // of the trail.
+      const x = e.x + Math.sin(e.yaw) * EXHIBIT_STAND;
+      const d = e.d - Math.cos(e.yaw) * EXHIBIT_STAND;
+      glideToPlan({ x, d, heading: e.yaw, yaw: e.yaw, pitch: 0.3, dist: 10.5 });
+    },
+    setVisited(ids: readonly string[]) {
+      const on = new Set(ids);
+      exhibits.forEach((e, i) => (ringTarget[i] = on.has(e.id) ? 1 : 0));
     },
     setAuto: setAutoState,
     toggleAuto: () => setAutoState(!auto),
@@ -2127,6 +2530,8 @@ export function createFirstPersonScene(host: HTMLElement, input: SceneInput, cb:
       textures.forEach((t2) => t2.dispose());
       labels.forEach((l) => l.tex?.dispose());
       labels.clear();
+      proxyGeo.dispose();
+      proxyMat.dispose();
       key.shadow.map?.dispose();
       scene.clear();
       renderer.dispose();
@@ -2339,4 +2744,34 @@ function makeWindowTexture(): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/** The Saga phone's glowing screen: a warm gradient, a clock line and a grid of app tiles. */
+function makePhoneScreenTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, '#6ea8fe');
+    g.addColorStop(0.55, '#f0b7a4');
+    g.addColorStop(1, '#f4b942');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 256);
+    ctx.fillStyle = 'rgba(244, 241, 234, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(34, 34, 60, 10, 5);
+    ctx.fill();
+    const tiles = ['#4fd1a5', '#f07167', '#f4f1ea', '#15122a', '#f4b942', '#6ea8fe'];
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = tiles[i % tiles.length];
+      ctx.beginPath();
+      ctx.roundRect(20 + (i % 3) * 32, 120 + Math.floor(i / 3) * 34, 24, 24, 7);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }

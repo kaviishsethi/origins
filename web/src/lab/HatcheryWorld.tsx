@@ -13,7 +13,7 @@ import { ATMOSPHERE_DEFS, cracks, createRng, filmFinish, plume } from '../world/
 import { PALETTES } from '../world/palettes.ts';
 import { Moon, SkyLayer, delay, ridgeBand, ridgeFn } from './BiomeBackdrop.tsx';
 import { Seg, VENUE_COLOR, downloadCsv, useNarrow } from './chartKit.tsx';
-import { MarketView, SampleView, VenueView, marketCsvRows, poolCsvRows, survivalCsvRows, venueLead, type DexView, type MarketState, type PoolSort } from './DexBoards.tsx';
+import { MarketView, SampleView, VenueView, allDexHeadline, dexDetailsPngMeta, marketCsvRows, marketPngMeta, poolCsvRows, survivalCsvRows, venueLead, type DexView, type MarketState, type PoolSort } from './DexBoards.tsx';
 import { ArrowLeftIcon, ArrowRightIcon, LabIcon } from './LabIcon.tsx';
 import { checkpoint, dexWindow, economicsHeadline, fmtUsdShort, isDexId, pct0, rankBy30d } from './labData.ts';
 import { embedSnippet } from './share.ts';
@@ -126,13 +126,8 @@ export function HatcheryWorld({
 
   const tabs: SheetTab[] = ranked.map((x) => ({ id: x.dexId, label: x.name, color: VENUE_COLOR[x.dexId] }));
   const setMarketState = (p: Partial<MarketState>) => setMarket((m) => ({ ...m, ...p }));
-  const pump = data?.dexes.filter((x) => x.dexId === 'pump-fun' || x.dexId === 'pumpswap') ?? [];
-  const pumpFees = pump.reduce((sum, x) => sum + (dexWindow(x, '30d').fees ?? 0), 0);
-  const allFees = ranked.map((x) => dexWindow(x, '30d').fees);
-  const totalFees = allFees.reduce<number>((sum, fees) => sum + (fees ?? 0), 0);
-  const lead = pump.length === 2 && allFees.every((fees) => fees !== null) && totalFees > 0
-    ? `Pump.fun + PumpSwap took ${Math.round((pumpFees / totalFees) * 100)}% of tracked Solana DEX fees (${fmtUsdShort(pumpFees)}) over 30 days.`
-    : headline;
+  const allDexLead = useMemo(() => data && allDexHeadline(data), [data]);
+  const detailsPngMeta = data && d ? dexDetailsPngMeta(data, ranked, d, view) : undefined;
 
   return (
     <div className={`lab-world lab-world-hatchery${split ? ' is-split' : ''}${board.open ? ' is-reading' : ''}`}>
@@ -212,11 +207,10 @@ export function HatcheryWorld({
             : view === 'survival' ? () => downloadCsv('origins-launch-survival', survivalCsvRows(data, ranked)) : undefined}
           boardExport={{
             csvDownload: () => downloadCsv(`origins-dex-${market.chart === 'venue' ? d.dexId : market.chart}`, marketCsvRows(data, ranked, d.dexId, market)),
-            png: market.chart === 'map'
-              ? ranked.some((venue) => { const { vol, fees } = dexWindow(venue, '30d'); return (vol ?? 0) > 0 && fees !== null; })
-              : market.chart !== 'compare' && (data.dailyVenueSeries?.length ?? 0) > 1,
+            png: marketPngMeta(data, ranked, d, market),
           }}
-          drawerPng={view === 'survival' ? ranked.some((venue) => venue.sampleSize > 0) : Boolean(d.usage24h?.topPools?.length)}
+          drawerPng={Boolean(detailsPngMeta)}
+          drawerPngMeta={detailsPngMeta}
           embed={embedSnippet(`/embed/extinction-lab?dex=${d.dexId}`, `${d.name} · DEX Economics · Origins`)}
           detailsOpen={view !== null}
           onDetailsChange={(open) => setView(open ? 'pools' : null)}
@@ -234,7 +228,7 @@ export function HatcheryWorld({
           }
           onClose={board.close}
         >
-          <SheetLead>{market.chart === 'venue' ? venueLead(d) : market.chart === 'all' ? lead : market.chart === 'map' ? 'Effective fee rates across the five tracked Solana DEXs.' : 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
+          <SheetLead>{market.chart === 'venue' ? venueLead(d) : market.chart === 'all' && allDexLead ? allDexLead : market.chart === 'map' ? 'Effective fee rates across the five tracked Solana DEXs.' : 'Volume, fees and effective fee rates across five Solana DEXs.'}</SheetLead>
           <MarketView lab={data} ranked={ranked} active={d.dexId} onPick={(i) => pick(i, false)} st={market} set={setMarketState} />
         </ObservatorySheet>
       )}

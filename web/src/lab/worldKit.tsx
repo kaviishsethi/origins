@@ -8,8 +8,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { RiggedGecko, sound, type GeckoPose } from '../anim/index.ts';
 import { delay, type Tower } from './BiomeBackdrop.tsx';
 import { CloseIcon } from '../ui/icons.tsx';
-import { exportSvgPng } from './chartKit.tsx';
-import { useCopy } from './share.ts';
+import { FONT, INK } from './chartKit.tsx';
+import { downloadBlob, useCopy } from './share.ts';
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -439,6 +439,99 @@ export function DeltaText({ d }: { d: { text: string; tone: 'up' | 'down' | null
   return <span className={d.tone ? `obs-${d.tone}` : 'obs-flat'}>{d.text}</span>;
 }
 
+type PngLegendEntry = { label: string; color: string; hollow?: boolean };
+
+export type PngMeta = {
+  slug: string;
+  title: string;
+  scope: string;
+  legend?: PngLegendEntry[];
+};
+
+function chartLegend(chart: SVGSVGElement): PngLegendEntry[] {
+  const rows = chart.closest('.obs-hero')?.querySelectorAll('.ck-legend > :is(span, button)');
+  return Array.from(rows ?? []).flatMap((row) => {
+    const label = row.textContent?.trim();
+    if (!label || row.classList.contains('is-off')) return [];
+    const dot = row.querySelector('i');
+    if (dot) return [{ label, color: getComputedStyle(dot).backgroundColor }];
+    // The RWA Stack uses a solid marker for onchain values and a ring for TradFi.
+    if (/^[●○]/.test(label)) return [{ label: label.slice(1).trim(), color: INK.ivory, hollow: label.startsWith('○') }];
+    return [];
+  });
+}
+
+async function exportBoardPng(svg: SVGSVGElement, meta: PngMeta, source: string): Promise<void> {
+  const chartW = Number(svg.getAttribute('width')) || svg.clientWidth;
+  const chartH = Number(svg.getAttribute('height')) || svg.clientHeight;
+  if (!chartW || !chartH) throw new Error('Chart unavailable');
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', String(chartW));
+  clone.setAttribute('height', String(chartH));
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`;
+  await img.decode();
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable');
+  const pad = 24;
+  const chartY = 98;
+  const legend = meta.legend ?? chartLegend(svg);
+  const small = `500 13px ${FONT}`;
+  const titleFont = `750 26px ${FONT}`;
+  const attribution = `Data provided by ${source}`;
+  ctx.font = small;
+  const entries = legend.map((entry) => ({ ...entry, width: ctx.measureText(entry.label).width + 18 }));
+  const legendWidth = entries.reduce((sum, entry) => sum + entry.width, 0) + Math.max(0, entries.length - 1) * 22;
+  const textWidth = Math.max(ctx.measureText(meta.scope).width, ctx.measureText(attribution).width);
+  ctx.font = titleFont;
+  const width = Math.ceil(2 * pad + Math.max(chartW, legendWidth, textWidth, ctx.measureText(meta.title).width));
+  const footerY = chartY + chartH + (entries.length ? 64 : 20);
+  const height = footerY + 42;
+  canvas.width = width * 2;
+  canvas.height = height * 2;
+  ctx.scale(2, 2);
+  ctx.fillStyle = INK.bg;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#1d1935';
+  ctx.fillRect(0, 0, width, 82);
+  ctx.font = titleFont;
+  ctx.fillStyle = INK.text;
+  ctx.fillText(meta.title, pad, 36);
+  ctx.font = small;
+  ctx.fillStyle = INK.axis;
+  ctx.fillText(meta.scope, pad, 60);
+  ctx.drawImage(img, Math.floor((width - chartW) / 2), chartY, chartW, chartH);
+
+  let x = pad;
+  const legendY = chartY + chartH + 30;
+  for (const entry of entries) {
+    ctx.beginPath();
+    ctx.arc(x + 5, legendY, 5, 0, Math.PI * 2);
+    if (entry.hollow) {
+      ctx.strokeStyle = entry.color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = entry.color;
+      ctx.fill();
+    }
+    ctx.fillStyle = INK.text;
+    ctx.fillText(entry.label, x + 18, legendY + 4);
+    x += entry.width + 22;
+  }
+  ctx.fillStyle = INK.base;
+  ctx.fillRect(pad, footerY, width - 2 * pad, 1);
+  ctx.fillStyle = INK.axis;
+  ctx.fillText(attribution, pad, footerY + 25);
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('PNG encoding failed');
+  downloadBlob(blob, `origins-${meta.slug}.png`);
+}
+
 export function ObservatorySheet({
   title,
   accent,
@@ -452,6 +545,7 @@ export function ObservatorySheet({
   csvDownload,
   boardExport,
   drawerPng = true,
+  drawerPngMeta,
   onPng,
   method,
   embed,
@@ -472,8 +566,9 @@ export function ObservatorySheet({
   trigger: RefObject<HTMLElement | SVGElement | null>;
   csvHref?: string;
   csvDownload?: () => void;
-  boardExport?: { csvHref?: string; csvDownload?: () => void; png?: boolean };
+  boardExport?: { csvHref?: string; csvDownload?: () => void; png?: PngMeta };
   drawerPng?: boolean;
+  drawerPngMeta?: PngMeta;
   /** Share-card fallback for boards with no chart. */
   onPng?: () => Promise<void>;
   method: ReactNode;
@@ -519,9 +614,18 @@ export function ObservatorySheet({
       });
     };
   }, [trigger]);
-  const downloadPng = () => {
-    const chart = ref.current?.querySelector<SVGSVGElement>('.obs-body svg[data-chart]');
-    if (chart) return exportSvgPng(chart, `origins-${tab.id}`);
+  const downloadPng = (drawer: boolean) => {
+    const detailsChart = drawer && wrap.current?.querySelector<SVGSVGElement>('.obs-details-body svg[data-chart]');
+    const chart = detailsChart || ref.current?.querySelector<SVGSVGElement>('.obs-body svg[data-chart]');
+    if (chart) {
+      const meta = (detailsChart ? drawerPngMeta : boardExport?.png) ?? {
+        slug: chart.dataset.chart?.startsWith('origins-') ? chart.dataset.chart.slice('origins-'.length) : tab.id,
+        title,
+        scope: chart.getAttribute('aria-label') || 'Solana',
+      };
+      const attribution = source === 'DeFiLlama · CoinGecko' ? 'CoinGecko · DeFiLlama' : source;
+      return exportBoardPng(chart, meta, attribution);
+    }
     return onPng?.() ?? Promise.reject(new Error('Chart unavailable'));
   };
   return (
@@ -534,7 +638,7 @@ export function ObservatorySheet({
         }
       }}
       style={{ ['--hab' as string]: accent } as CSSProperties}>
-      <section ref={ref} className="obs-sheet" tabIndex={-1} inert={open && narrow || undefined}>
+      <section ref={ref} className="obs-sheet" tabIndex={-1} inert={open || undefined}>
         <header className="obs-head">
           <h2 className="obs-title">{title}</h2>
           <div className="obs-tools">
@@ -568,7 +672,7 @@ export function ObservatorySheet({
         <footer className="obs-footer">
           <span className="obs-src">Data: {source}</span>
           {boardExport && <div className="obs-board-export">
-            {boardExport.png && <button type="button" className="obs-tool" onClick={() => void downloadPng().catch(() => setPngError(true))}>{pngError ? 'Retry PNG' : 'PNG'}</button>}
+            {boardExport.png && <button type="button" className="obs-tool" onClick={() => void downloadPng(false).then(() => setPngError(false), () => setPngError(true))}>{pngError ? 'Retry PNG' : 'PNG'}</button>}
             <CsvControl href={boardExport.csvHref} download={boardExport.csvDownload} label="CSV" />
           </div>}
           <button type="button" className="obs-next" aria-label={`Next → ${tabs[next]?.label}`} onClick={() => onTab(next)}>
@@ -579,7 +683,7 @@ export function ObservatorySheet({
       {open && (
         <>
           <div className="obs-details-scrim" aria-hidden="true" onClick={() => setOpen(false)} />
-          <BoardDetails title={title} source={source} csvHref={csvHref} csvDownload={csvDownload} onPng={drawerPng ? downloadPng : undefined} embed={embed}
+          <BoardDetails title={title} source={source} csvHref={csvHref} csvDownload={csvDownload} onPng={drawerPng ? () => downloadPng(true) : undefined} embed={embed}
             trigger={detailsButton} onClose={() => setOpen(false)}>
             {method}
           </BoardDetails>
@@ -620,8 +724,10 @@ function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClo
     <dialog
       ref={ref}
       open
-      className="obs-details"
+      className="obs-details obs-drawer"
+      aria-modal="true"
       aria-labelledby="obs-details-title"
+      onKeyDown={(e) => keepDialogFocus(e, e.currentTarget, ref.current)}
     >
       <div className="obs-details-panel">
         <header className="obs-details-head">
@@ -635,9 +741,7 @@ function BoardDetails({ title, source, csvHref, csvDownload, onPng, embed, onClo
             {onPng && <button type="button" className="obs-tool" disabled={saving === 'busy'} onClick={async () => {
               setSaving('busy');
               try {
-                const chart = ref.current?.querySelector<SVGSVGElement>('.obs-details-body svg[data-chart]');
-                if (chart) await exportSvgPng(chart, chart.dataset.chart || 'origins-chart');
-                else await onPng();
+                await onPng();
                 setSaving('done');
               } catch {
                 setSaving('error');
