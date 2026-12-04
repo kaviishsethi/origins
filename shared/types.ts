@@ -468,6 +468,8 @@ export interface WalletLife {
   survivalBenchmark?: WalletSurvivalBenchmark;
   /** The rolling last 365 days, for Wallet Wrapped. Absent on lives cached before it existed. */
   yearInReview?: WalletYearInReview;
+  /** Who funded the wallet with its first SOL, when Helius names the funder. */
+  fundedBy?: WalletFundingSource | null;
 }
 
 /** One calendar month of a wallet's rolling year. */
@@ -528,6 +530,45 @@ export interface WalletYearInReview {
   hatchSolCloseUsd?: number;
   /** Best all-time trade on matched quantity only: tokens that arrived by transfer never inflate it. */
   matchedBestTrade?: WalletMatchedBestTrade | null;
+  /** Native SOL held at the end of each week of the window, oldest first (Helius balance-at). Staked and wrapped SOL are not counted. */
+  solStack?: WalletSolStackPoint[];
+  /**
+   * True when a 30-day window held more swaps than the pipeline reads (a bot-scale wallet): swap counts are
+   * lower bounds, and the month, day, hour, token and venue shapes are not the whole year's.
+   */
+  truncated?: boolean;
+  /** True when a window's transfers overflowed: transfer, spam and gateway totals are lower bounds. */
+  transfersTruncated?: boolean;
+  /** The gateways (exchanges, bridges, payments, custodians) the wallet moved the most value with (Helius identity over the year's non-dust transfers), largest first, at most 4. */
+  counterparties?: WalletCounterparty[];
+}
+
+export interface WalletSolStackPoint {
+  /** 'YYYY-MM-DD': the balance at 23:59:59 UTC that day */
+  date: string;
+  sol: number;
+}
+
+export interface WalletCounterparty {
+  /** Brand, e.g. 'Coinbase' (hot wallets and deposit addresses of one entity are merged) */
+  name: string;
+  /** Helius category, e.g. 'Centralized Exchange' */
+  category: string;
+  /** USD moved in and out with it in the window (inUsd + outUsd) */
+  volumeUsd: number;
+  /** USD it sent the wallet */
+  inUsd: number;
+  /** USD the wallet sent it */
+  outUsd: number;
+  transfers: number;
+}
+
+/** Who sent the wallet its first SOL (Helius funded-by). Only kept when the funder is a named entity. */
+export interface WalletFundingSource {
+  name: string;
+  category: string | null;
+  amountSol: number;
+  date: string;
 }
 
 /** The wallet's first swap of the rolling year. */

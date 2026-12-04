@@ -339,7 +339,7 @@ test('news never attaches outside its window: a year ending before Alpenglow has
 
 test('the wallet pack is adaptive: ineligible slides are omitted and the rest numbered 1..N', () => {
   for (const [name, deck] of wallets) {
-    assert.ok(deck.cards.length <= 8, `${name}: ${deck.cards.length} cards`);
+    assert.ok(deck.cards.length <= 10, `${name}: ${deck.cards.length} cards`);
     deck.cards.forEach((c, i) => {
       assert.equal(c.index, i + 1, `${name} card ${i}`);
       assert.equal(c.total, deck.cards.length, `${name} card ${i}`);
@@ -350,7 +350,7 @@ test('the wallet pack is adaptive: ineligible slides are omitted and the rest nu
     assert.equal(finale.stats.length, 4, `${name} finale stats`);
   }
   const [active, holder, dormant, legacy] = wallets.map(([, d]) => d);
-  assert.equal(active.cards.length, 8, 'a busy wallet fills the pack: seven slides and the finale');
+  assert.equal(active.cards.length, 9, 'every slide this busy wallet earns, and the finale');
   assert.equal(active.packTitle, 'My Solana Wrapped');
   assert.equal(active.cards[0].title, 'Your year began with $PAYAI.');
   assert.equal(active.cards[0].layout, 'dial');
@@ -541,4 +541,44 @@ test('each persona returns one or two non-empty traits', () => {
     assert.ok(traits.length >= 1 && traits.length <= 2);
     assert.ok(traits.every((trait) => trait.label.trim()));
   }
+});
+
+test('Helius cards: a moving SOL stack and named counterparties get a card each; a flat dust stack does not', () => {
+  const yr = ACTIVE.yearInReview as WalletYearInReview;
+  const weeks = Array.from({ length: 53 }, (_, i) => ({ date: new Date(Date.parse(`${yr.windowFrom}T00:00:00Z`) + i * 7 * 86_400_000).toISOString().slice(0, 10), sol: 2 + (i === 30 ? 10 : i / 10) }));
+  const rich: WalletLife = {
+    ...ACTIVE,
+    fundedBy: { name: 'Coinbase', category: 'Centralized Exchange', amountSol: 1, date: ACTIVE.hatchDate },
+    yearInReview: { ...yr, solStack: weeks, counterparties: [{ name: 'Coinbase', category: 'Centralized Exchange', volumeUsd: 4200, inUsd: 3000, outUsd: 1200, transfers: 7 }] },
+  };
+  const deck = buildWalletWrappedDeck(rich, world);
+  const stack = deck.cards.find((c) => c.id === 'stack');
+  assert.equal(stack?.title, 'Your SOL stack grew.');
+  assert.equal(stack?.heroValue, `${weeks[52].sol.toFixed(2)} SOL`);
+  assert.equal(stack?.chart?.pins[0]?.label, 'Peak · 12.0 SOL');
+  const flows = deck.cards.find((c) => c.id === 'flows');
+  assert.equal(flows?.title, 'Coinbase was your gateway.');
+  assert.equal(flows?.heroValue, '$4.2K');
+  assert.deepEqual(flows?.stats.map((s) => s.value), ['$3.0K', '$1.2K']);
+  assert.ok(deck.cards.find((c) => c.id === 'age')?.stats.some((s) => s.label === 'First SOL From' && s.value === 'Coinbase'));
+  assert.ok(deck.cards.length <= 10);
+  assert.equal(deck.cards[deck.cards.length - 1].rarity, 'holo');
+
+  const dust: WalletLife = { ...ACTIVE, yearInReview: { ...yr, solStack: weeks.map((w) => ({ ...w, sol: 0.02 })), counterparties: [] } };
+  const plain = buildWalletWrappedDeck(dust, world);
+  assert.ok(!plain.cards.some((c) => c.id === 'stack' || c.id === 'flows'));
+});
+
+test('a truncated year (bot scale) drops every shape card and states its count as a lower bound', () => {
+  const yr = ACTIVE.yearInReview as WalletYearInReview;
+  const deck = buildWalletWrappedDeck({ ...ACTIVE, yearInReview: { ...yr, truncated: true } }, world);
+  const ids = deck.cards.map((c) => c.id);
+  for (const unsafe of ['intro', 'rhythm', 'day', 'homeDex', 'clock', 'spam', 'flows']) assert.ok(!ids.includes(unsafe), unsafe);
+  assert.ok(!deck.cards.some((c) => c.kicker === 'TOP TOKENS'), 'no token rank from a partial year');
+  const nonstop = deck.cards.find((c) => c.id === 'nonstop');
+  assert.equal(nonstop?.heroValue, `${yr.tradesCount.toLocaleString('en-US')}+`);
+  const finale = deck.cards[deck.cards.length - 1];
+  assert.ok(finale.stats.some((s) => s.label === '12m Swaps' && s.value.endsWith('+')));
+  assert.ok(!finale.stats.some((s) => s.label === 'Top Token' || s.label === 'Home DEX'));
+  assert.ok(deck.shareText.includes('+ swaps') && !deck.shareText.includes('home DEX'));
 });

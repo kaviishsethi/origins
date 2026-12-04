@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildWalletYearInReview, computeMatchedBestTrade, isDustTransfer, normalizeDexName, yearWindows } from '../src/wallet.ts';
+import { buildWalletYearInReview, computeMatchedBestTrade, isDustTransfer, normalizeDexName, swapVolumeUsd, yearWindows } from '../src/wallet.ts';
 import type { RawPnlToken, RawTrade, RawTransfer, YearTokenMeta } from '../src/wallet.ts';
 import { isProfaneLabel, pickTopTokens1y, sanitizeTokenLabel } from '../src/world.ts';
 import type { RawMarketCoin } from '../src/world.ts';
@@ -418,4 +418,20 @@ test('topTokens1y: ≥$50M Solana tokens by 1-year change, no stables, wrappers 
   assert.equal(top[1].change1yPct, 250);
   assert.deepEqual(pickTopTokens1y(rows.map((r) => ({ ...r, price_change_percentage_1y_in_currency: undefined }))), []);
   assert.deepEqual(pickTopTokens1y(null), []);
+});
+
+// Leg shapes taken from real routed swaps checked against Helius on 2026-12-04.
+const routeLeg = (from: string, to: string, usd: number, tx = 'tx'): RawTrade => ({
+  attributes: { tx_hash: tx, from_token_address: from, to_token_address: to, volume_in_usd: String(usd), block_timestamp: '2026-06-01T12:00:00Z' },
+});
+
+test('swap volume: hops count once, parallel splits add up, a hidden side falls back to the other', () => {
+  // SOL → USDC → BONK: two hops of the same value.
+  assert.equal(swapVolumeUsd([routeLeg(SOL, USDC, 100), routeLeg(USDC, BONK, 99)]), 100);
+  // BONK → SOL split across two pools (the largest leg alone would say $849).
+  assert.equal(swapVolumeUsd([routeLeg(BONK, SOL, 848.93), routeLeg(BONK, SOL, 346.48)]), 848.93 + 346.48);
+  // USDT → SOL leg on an unindexed pool is missing: the visible SOL → WIF split carries the value.
+  assert.equal(swapVolumeUsd([routeLeg(SOL, WIF, 48.45), routeLeg(SOL, WIF, 948.04), routeLeg(USDC, SOL, 48.32)]), 48.45 + 948.04);
+  // Circular SOL → BONK → SOL: no net side, the largest leg stands in.
+  assert.equal(swapVolumeUsd([routeLeg(SOL, BONK, 20), routeLeg(BONK, SOL, 19)]), 20);
 });

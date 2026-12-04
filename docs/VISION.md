@@ -34,7 +34,7 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz
 ### Experience 1 · `/` — 2026 Wrapped (December Cultural & Viral Hook)
 - Opens straight onto the foil booster pack (`Solana 2026` or `Your Wallet`).
 - Paste any Solana address, connect read-only (Phantom, Solflare, Backpack), or test 3 pre-warmed sample wallets.
-- Adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances, ending in a **1080×1350 Holo PNG share card**, **Wallet vs. Solana Launch Survival** benchmark, searchable GeckoTerminal ledger, and a funnel CTA straight into Live Shorts.
+- Adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (plus Helius for the weekly SOL stack, exchange and bridge gateways, and who funded the wallet), ending in a **1080×1350 Holo PNG share card**, **Wallet vs. Solana Launch Survival** benchmark, searchable GeckoTerminal ledger, and a funnel CTA straight into Live Shorts.
 - **Planned upgrade:** `Export Your 2026 Film (.webm)` powered by the shared procedural film engine.
 
 ### Experience 2 · `/shorts` — Live Shorts Studio (Fast-Cadence Retention Engine)
