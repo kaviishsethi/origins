@@ -3149,3 +3149,31 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   @keyframes wr-orbit { to { transform: rotate(360deg); } }
   @keyframes wr-visual-breathe { from { opacity: 0.16; } to { opacity: 0.55; } }
 }
+
+/* --- Funnel to Live Shorts (Holo rail) -------------------------------------------------------- */
+.wr-shorts-link {
+  appearance: none;
+  align-self: center;
+  margin-top: 14px;
+  padding: 6px 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  font: 600 14px/1 var(--font);
+  color: var(--wr-mute);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(244, 241, 234, 0.3);
+  text-underline-offset: 4px;
+}
+.wr-shorts-link:hover {
+  color: var(--wr-ivory);
+  text-decoration-color: var(--wr-gold);
+}
+.wr-shorts-link:focus-visible {
+  outline: 2px solid var(--wr-gold);
+  outline-offset: 2px;
+  border-radius: 6px;
+}

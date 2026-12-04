@@ -198,7 +198,6 @@ function buildBed(ac: AudioContext, spec: BedSpec): Bed {
 
 function crossfadeTo(id: string): void {
   if (!ctx || muted) return;
-  const spec = BEDS[id] ?? BEDS[DEFAULT_BED];
   const t = ctx.currentTime;
   if (bed) {
     const old = bed;
@@ -207,6 +206,11 @@ function crossfadeTo(id: string): void {
     old.gain.gain.linearRampToValueAtTime(0, t + CROSSFADE_S);
     old.stop(t + CROSSFADE_S + 0.1);
   }
+  if (id === FILM_CHAPTER) {
+    bed = null;
+    return;
+  }
+  const spec = BEDS[id] ?? BEDS[DEFAULT_BED];
   bed = buildBed(ctx, spec);
   bed.gain.gain.linearRampToValueAtTime(BED_LEVEL, t + CROSSFADE_S);
 }
@@ -267,6 +271,11 @@ export function onMuteChange(fn: (muted: boolean) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
+
+/** The chapter for a page whose film plays its own score: the ambient bed fades out under it. */
+export const FILM_CHAPTER = 'film';
+/** The ambient bed everywhere else. */
+export const AMBIENT_CHAPTER = DEFAULT_BED;
 
 /** Crossfade the ambient bed to a chapter. Unknown ids fall back to the warm pad. */
 export function setChapter(id: EraId | (string & {})): void {

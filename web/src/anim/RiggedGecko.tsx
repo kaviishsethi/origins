@@ -540,7 +540,7 @@ export function RiggedGecko(props: RiggedGeckoProps): ReactElement {
     P.shadow.setAttribute('opacity', hp.visible ? n2(SHADOW_OPACITY * k) : '0');
     P.shadow.setAttribute('transform', `translate(${n2(hp.x)} 0) scale(${n2(k)} ${n2(k)})`);
 
-    // Root: position, slope, facing (face passes through 0 for a flat Kurzgesagt turn).
+    // Root: position, slope, facing (face passes through 0 for a flat turn).
     const slope = clamp(pr.slopeDeg ?? 0, -22, 22);
     const face = Math.abs(m.face) < 0.02 ? 0.02 * Math.sign(m.face || 1) : m.face;
     P.root.setAttribute(

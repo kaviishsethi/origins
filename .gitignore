@@ -14,5 +14,6 @@ docs/*
 !docs/CHARACTER.md
 !docs/adr/
 !docs/brand/
+!docs/screenshots/
 !docs/storyboards/
 # docs/references/ stays local: third-party frames and screenshots we may study but not republish.

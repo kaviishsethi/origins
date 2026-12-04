@@ -1,5 +1,5 @@
 /* The Data Biome (web/src/lab/*) and its bare embeds (web/src/embed/*).
-   Two full-bleed vertical data stories: every chapter is a band whose Kurzgesagt scene runs edge to
+   Two full-bleed vertical data stories: every chapter is a band whose flat-vector scene runs edge to
    edge behind a centred 980 px editorial column (headline, real chart, exports, Deep dive). */
 
 /* App holds every world in a fixed full-screen .uni-stage; the Data Biome scrolls the window instead. */

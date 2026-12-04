@@ -1,6 +1,6 @@
 // Origins palettes — Phase 2A.
 //
-// Exact Kurzgesagt era colours from docs/storyboards/walk-v2.html (the benchmark), keyed by
+// Exact era colours from docs/storyboards/walk-v2.html (the benchmark), keyed by
 // EraId (shared/eras.ts). Each era has a 3-stop sky, a horizon glow, far/mid ridge colours and
 // five ground strata (lip, surface, band, band, deep). lerpHex/lerpPalette crossfade every colour
 // (in OKLab) as the camera scrolls across an era boundary.

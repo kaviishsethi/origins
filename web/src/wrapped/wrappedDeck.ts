@@ -19,7 +19,7 @@ import { NEWS_2026, type NewsId, type NewsItem } from './news2026.ts';
 export type CardRarity = 'common' | 'uncommon' | 'rare' | 'holo';
 export type WrappedPackKind = 'wallet' | 'solana';
 export type CardAccent = 'amber' | 'teal' | 'sky' | 'coral' | 'gold';
-/** A Kurzgesagt tritone: [highlight, midtone, deep background]. */
+/** A flat-vector tritone: [highlight, midtone, deep background]. */
 export type CardPalette = readonly [string, string, string];
 export type CardVisualKind = 'chart' | 'clock-rings' | 'solana-clock' | 'podium' | 'dual-client' | 'terrain' | 'rhythm' | 'bars' | 'split';
 /** Which of the slide layouts a card wants (the renderer falls back to `visualKind` when it has none). */
@@ -166,7 +166,7 @@ export interface WrappedCard {
   /** 24 UTC hour counts, index 0..23 (the Solana Clock) */
   clockHours?: number[];
   podium?: WrappedPodiumItem[];
-  /** Optional Kurzgesagt creature key from ART / AnimatedCreature (personaId or 'gecko') */
+  /** Optional creature key from ART / AnimatedCreature (personaId or 'gecko') */
   creature?: string;
   /** Whether to render the mini Solana terrain ridge inside the card art window */
   showTerrain?: boolean;

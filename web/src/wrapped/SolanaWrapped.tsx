@@ -1,8 +1,8 @@
 // Solana Wrapped: two collector packs over one living backplate.
 //
-// `/wrapped` lands straight on the sealed Solana pack (nine dated moments of the last 12 months, the last
+// `/` lands straight on the sealed Solana pack (nine dated moments of the last 12 months, the last
 // a Holo); a two-option switch above it opens the Wallet Pack picker (paste, a pre-warmed sample, or a
-// read-only connect). `/wrapped?wallet=` opens that wallet's sealed pack, which charges while the server
+// read-only connect). `/?wallet=` opens that wallet's sealed pack, which charges while the server
 // scans and unlocks once its adaptive deck is built. Three stages either way: the sealed foil booster
 // (drag across the perforation, click, Space/Enter or the Rip Pack button), the card-by-card reveal
 // (one primary CTA per screen; the Holo arrives face-down and flips into its share rail), and the binder
@@ -24,6 +24,7 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type ReactNode,
   type RefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -31,10 +32,9 @@ import type { ExtinctionLabData, RwaBiomeData, SampleWalletMeta, WorldData } fro
 import { AnimatedCreature, sound } from '../anim/index.ts';
 import { ART, ArtSprite, type CreatureKey } from '../art/registry.ts';
 import markUrl from '../art/gecko/mark.svg';
-import { Attribution } from '../components/Attribution.tsx';
-import { ModeSwitch, type AppMode } from '../components/ModeSwitch.tsx';
 import { useViewport } from '../hooks/useViewport.ts';
 import { ArrowIcon } from '../ui/icons.tsx';
+import { isTypingTarget } from '../ui/keys.ts';
 import { WalletLedgerDrawer } from '../wallet/WalletLedgerDrawer.tsx';
 import { prefetchShareFont } from '../wallet/exportCard.ts';
 import { useWalletLife } from '../wallet/useWalletLife.ts';
@@ -61,12 +61,15 @@ type Stage = 'sealed' | 'reveal' | 'spread';
 
 export interface SolanaWrappedProps {
   world: WorldData;
-  /** A wallet named by `?wallet=` or picked here: its pack opens instead of Solana's. */
+  /** The app's shared wallet (`?wallet=`, the top bar's pill, or picked here): its pack opens instead of Solana's. */
   address: string | null;
   onPick: (address: string) => void;
-  /** Clear the picked wallet (back to `/wrapped`). */
-  onAnotherWallet: () => void;
-  onNavigate: (mode: AppMode) => void;
+  /** The app's top bar, placed in this page's first grid row. */
+  topBar: ReactNode;
+  /** Bumped by the top bar's wallet pill: open the Wallet Pack (its picker when there is no wallet). */
+  walletRequest: number;
+  /** The funnel to Live Shorts. */
+  onShorts: () => void;
 }
 
 const ACCENT: Record<CardAccent, string> = {
@@ -112,11 +115,6 @@ const STORY_MS = 7000;
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
-}
 
 function isControlTarget(target: EventTarget | null, allowChart = false): boolean {
   return target instanceof Element && (
@@ -285,7 +283,7 @@ function ConcentricRings({ color, triggerKey, delayMs = 0 }: { color: string; tr
 // Root
 // ---------------------------------------------------------------------------
 
-export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavigate }: SolanaWrappedProps) {
+export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, onShorts }: SolanaWrappedProps) {
   const { desktop, reducedMotion } = useViewport();
   const [packKind, setPackKind] = useState<WrappedPackKind>(address ? 'wallet' : 'solana');
   const [stage, setStage] = useState<Stage>('sealed');
@@ -297,8 +295,6 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
   /** The Holo boss pull plays once per ripped pack. */
   const [holoRevealed, setHoloRevealed] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
-  const [muted, setMuted] = useState(sound.isMuted());
-  useEffect(() => sound.onMuteChange(setMuted), []);
 
   const rwa = useOptionalJson<RwaBiomeData>('/api/rwa');
   const lab = useOptionalJson<ExtinctionLabData>('/api/extinction-lab');
@@ -346,15 +342,22 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
     if (!deck && stage !== 'sealed') resetPack();
   }, [deck, stage, resetPack]);
 
+  // Switching packs keeps the shared wallet; the top bar's pill is where it is cleared.
   const choosePack = useCallback(
     (kind: WrappedPackKind) => {
-      if (kind === 'solana' && address) onAnotherWallet();
       setLedgerOpen(false);
       setPackKind(kind);
       resetPack();
     },
-    [address, onAnotherWallet, resetPack],
+    [resetPack],
   );
+
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (walletRequest <= handledRequest.current) return;
+    handledRequest.current = walletRequest;
+    choosePack('wallet');
+  }, [walletRequest, choosePack]);
 
   const goTo = useCallback(
     (index: number) => {
@@ -402,33 +405,7 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
       <MoranAurora palette={activePalette} reducedMotion={reducedMotion} landscape={desktop} veil={stage === 'sealed'} />
       <div className="wr-scrim" aria-hidden />
 
-      <header className="wr-topbar">
-        <div className="origins-brand wr-brand">
-          <img src={markUrl} alt="" className="origins-brand-mark" />
-          <div className="origins-brand-text">
-            <span className="origins-brand-name">Origins</span>
-            {desktop && (
-              <span className="origins-brand-src">
-                <Attribution variant="compact" />
-              </span>
-            )}
-          </div>
-        </div>
-        <ModeSwitch mode="wallet" onNavigate={onNavigate} compact={!desktop} />
-        <button
-          type="button"
-          className="origins-icon-btn origins-sound wr-sound"
-          onClick={() => sound.toggleMute()}
-          aria-pressed={!muted}
-          aria-label={muted ? 'Turn sound on' : 'Mute sound'}
-          title={muted ? 'Sound off' : 'Sound on'}
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" stroke="none" />
-            {muted ? <path d="M17 9l5 6M22 9l-5 6" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
-          </svg>
-        </button>
-      </header>
+      {topBar}
 
       <main className="wr-stage">
         {stage === 'sealed' && (
@@ -482,6 +459,7 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
             onSpread={() => setStage('spread')}
             onRipAgain={resetPack}
             onWalletPack={() => choosePack('wallet')}
+            onShorts={onShorts}
             onLedger={life && packKind === 'wallet' ? () => setLedgerOpen(true) : undefined}
           />
         )}
@@ -499,6 +477,7 @@ export function SolanaWrapped({ world, address, onPick, onAnotherWallet, onNavig
               setStage('reveal');
             }}
             onRipAgain={resetPack}
+            onShorts={onShorts}
           />
         )}
       </main>
@@ -1630,7 +1609,7 @@ function CardVisual({ card, world, seed, reducedMotion, interactive, sweep }: {
   );
 }
 
-/** The Kurzgesagt card back: obsidian field, double hairline frame, compass-star ring and the Origins mark. */
+/** The flat-vector card back: obsidian field, double hairline frame, compass-star ring and the Origins mark. */
 function CardBack({ holo }: { holo: boolean }) {
   const uid = useId().replace(/:/g, '');
   const ticks = Array.from({ length: 24 }, (_, i) => i * 15);
@@ -2070,6 +2049,7 @@ function RevealStage({
   onSpread,
   onRipAgain,
   onWalletPack,
+  onShorts,
   onLedger,
 }: {
   deck: WrappedDeck;
@@ -2086,6 +2066,7 @@ function RevealStage({
   onSpread: () => void;
   onRipAgain: () => void;
   onWalletPack: () => void;
+  onShorts: () => void;
   onLedger?: () => void;
 }) {
   const total = deck.cards.length;
@@ -2365,6 +2346,9 @@ function RevealStage({
                 )}
               </div>
             </div>
+            <button type="button" className="wr-shorts-link" onClick={onShorts}>
+              Watch Live Solana Shorts <ArrowIcon />
+            </button>
           </div>
         ) : (
           <div className="wr-controls">
@@ -2395,6 +2379,7 @@ function SpreadStage({
   reducedMotion,
   onInspect,
   onRipAgain,
+  onShorts,
 }: {
   deck: WrappedDeck;
   shareInFlightRef: RefObject<boolean>;
@@ -2402,6 +2387,7 @@ function SpreadStage({
   reducedMotion: boolean;
   onInspect: (i: number) => void;
   onRipAgain: () => void;
+  onShorts: () => void;
 }) {
   const share = useShareActions(deck, world, true, shareInFlightRef);
   const n = deck.cards.length;
@@ -2440,6 +2426,9 @@ function SpreadStage({
         </button>
         <button type="button" className="wr-btn wr-btn-ghost" onClick={onRipAgain}>
           Rip Again
+        </button>
+        <button type="button" className="wr-btn wr-btn-ghost" onClick={onShorts}>
+          Watch Live Solana Shorts <ArrowIcon />
         </button>
         {share.note && (
           <span className={`wr-share-note ${share.note.ok ? 'is-ok' : 'is-bad'}`} role="status">

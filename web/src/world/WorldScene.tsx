@@ -242,7 +242,7 @@ const MIN_TYPE_PX = 11.5;
 /** The meteor's entry glint sits at least this far (CSS px) inside the visible frame edge it enters by. */
 const METEOR_ENTRY_INSET_PX = 28;
 /**
- * The ideal approach angle (deg, motion direction): from the upper right, Kurzgesagt-steep, in a
+ * The ideal approach angle (deg, motion direction): from the upper right, steep, in a
  * landscape frame; a clean ~62° diagonal from the upper left in a portrait one (never a near-vertical
  * drop hugging the right edge), held to a 52–72° band there.
  */
@@ -713,7 +713,7 @@ export function WorldScene(props: WorldSceneProps) {
     return html;
   }, [palette.cloud, CLOUD_CELL, sc, yTop]);
 
-  // ---- chapter landmarks: one signature Kurzgesagt set per chapter, on its own depth plane ------
+  // ---- chapter landmarks: one signature flat-vector set per chapter, on its own depth plane ------
   const landmark = paletteOverride ? paletteOverride.id : (activeEra?.id ?? palette.id);
   const farOffset = -camDays * refPxPerDay * PARALLAX.far;
   const wantSkyline = palette.skyline || landmark === 'first-cities';

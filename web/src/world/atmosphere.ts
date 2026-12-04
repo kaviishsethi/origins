@@ -1,6 +1,6 @@
 // Origins atmosphere — Phase 2A.
 //
-// Deterministic PRNG + Kurzgesagt SVG environment builders matching docs/storyboards/walk-v2.html
+// Deterministic PRNG + flat-vector SVG environment builders matching docs/storyboards/walk-v2.html
 // (the benchmark). Every builder returns a plain SVG string; Phase 2B assembles them inside the
 // world <svg>. Gradients/filters use an "origins-" prefix so they never collide with asset ids
 // (e.g. the flag's "gg-solg"). Cast shadows and vignette use ink (#15122a), never pure black.
@@ -89,7 +89,7 @@ const CUMULUS = [[0.17, 0.5], [0.4, 0.96], [0.64, 0.82], [0.85, 0.42], [1, 0]] a
 const CUMULUS_LIT = [[0.15, 0.56], [0.37, 0.9], [0.58, 0.62]] as const;
 
 /**
- * One soft Kurzgesagt cumulus: a flat base under round lobes of different sizes, and a lit crown on
+ * One soft flat-vector cumulus: a flat base under round lobes of different sizes, and a lit crown on
  * the sun side. `h` is the base thickness (the lobes rise ~1.8× it).
  */
 export function wisp(x: number, y: number, w: number, h: number, c: string, o: number): string {
@@ -279,7 +279,7 @@ export function filmFinish(width: number, height: number, vignette = true, grain
 }
 
 // ---------------------------------------------------------------------------
-// Chapter landmarks (Milestone 2B-1). Flat-vector Kurzgesagt silhouettes, ink-tinted, never black.
+// Chapter landmarks (Milestone 2B-1). Flat-vector silhouettes, ink-tinted, never black.
 // Each takes screen-space anchors the scene has already resolved on its own parallax layer.
 // ---------------------------------------------------------------------------
 
@@ -290,7 +290,7 @@ export const DEF_LAVA_MOON =
   '<linearGradient id="origins-city" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3a9a"/><stop offset=".35" stop-color="#222e80"/><stop offset="1" stop-color="#171e5e"/></linearGradient>' +
   '<linearGradient id="origins-glacier" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset="1" stop-color="#bfe4fa" stop-opacity=".55"/></linearGradient>';
 
-/** Giant glowing lava moon (docs/references/kurzgesagt-intro/sheet2–3): halo, disc, cooler crust, craters. */
+/** Giant glowing lava moon (the intro reference sheets 2–3): halo, disc, cooler crust, craters. */
 export function lavaMoon(cx: number, cy: number, r: number): string {
   const c = (dx: number, dy: number, rr: number, fill: string, o = 1) =>
     `<circle cx="${f1(cx + dx * r)}" cy="${f1(cy + dy * r)}" r="${f1(rr * r)}" fill="${fill}" opacity="${o}"/>`;

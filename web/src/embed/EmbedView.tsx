@@ -15,7 +15,7 @@ import { Attribution } from '../components/Attribution.tsx';
 import { ExternalLinkIcon } from '../ui/icons.tsx';
 import markUrl from '../art/gecko/mark.svg';
 import { useApi } from '../lab/useExtinctionLab.ts';
-import { SurvivalBars } from '../lab/HatcheryWorld.tsx';
+import { SurvivalBars } from '../lab/SurvivalBars.tsx';
 import { DayNightChart } from '../lab/RwaBiome.tsx';
 import { checkpoint, cohortWindow, fmtCount, fmtRate, fmtShare, isDexId, margin, pct0, rankDexes, rwaHeadline } from '../lab/labData.ts';
 import { eraGround } from '../export/mediaCards.ts';
@@ -81,7 +81,7 @@ function Loading({ text, error, retry }: { text: string; error: string | null; r
 
 function LabEmbed({ dex }: { dex: DexSurvivalReport['dexId'] | null }) {
   const { data, error, retry } = useApi<ExtinctionLabData>('/api/extinction-lab', REFRESH_MS);
-  const open = { href: '/lab', label: 'Open full Extinction Lab' };
+  const open = { href: '/shorts', label: 'Open Live Shorts' };
   if (!data) {
     return (
       <EmbedFrame open={open}>

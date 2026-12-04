@@ -1,8 +1,8 @@
 # Origins character bible
 
 Written 1 Dec 2026 from the master SVGs. This is the only spec for the gecko and for every creature, plant and prop in
-the world. If a drawing breaks a rule here, fix the drawing, not the rule. The look is set by the Decisions database
-(Kurzgesagt's "4.5 Billion Years in 1 Hour" intro); the storyboard that proves it is `docs/storyboards/walk-v2.html`.
+the world. If a drawing breaks a rule here, fix the drawing, not the rule. The visual look is flat saturated vector shapes
+with no outlines and top-down lighting; the early storyboard reference is `docs/storyboards/walk-v2.html`.
 
 **In one line:** a lime-green gecko with three darker spots, a curled tail and one big round eye, drawn in flat fills
 with no outline and lit from above.
@@ -151,5 +151,5 @@ Attach `walk.svg` rendered at 1024 px and paste:
 
 > A cute lime-green gecko (#7cc63a) seen from the side, facing right: egg-shaped body, three darker green spots on the
 > back, a tail that curls into a loop, one big round white eye with a dark pupil and a white catchlight, pink cheek.
-> Flat vector shapes with no outlines, lit from above: a darker belly and a thin light line along the back. Kurzgesagt
-> style, saturated colours, no text.
+> Flat vector shapes with no outlines, lit from above: a darker belly and a thin light line along the back. Saturated
+> editorial vector style, bold colours, no text.

@@ -1,11 +1,7 @@
-// The story kit shared by both Data Worlds (RWAs vs. Wall Street, Token Launchpads & DEXs): element
-// sizing, world keys, deep links, PNG export, and the full-bleed vertical story. Each chapter is one
-// Band: a Kurzgesagt scene drawn edge to edge behind a centred 980 px editorial column (headline, the
-// real chart, its exports and a "Deep dive" disclosure). An IntersectionObserver tracks the band being
-// read, for the quick-jump rail and ?board= links. Also the Brief's slide-over drawer.
+// Shared kit for the Field Dispatch drawer and the RWA charts the embeds reuse: element sizing, key
+// handling, deep-link params, KPI strips, board PNG export, and the slide-over drawer.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { delay, type Tower } from './BiomeBackdrop.tsx';
 import { createRng } from '../world/atmosphere.ts';
 import { CloseIcon } from '../ui/icons.tsx';
 import { FONT, INK } from './chartKit.tsx';
@@ -345,7 +341,7 @@ export interface BandExport {
 }
 
 /**
- * One full-bleed chapter. `scene` is the band's Kurzgesagt backdrop (edge to edge, behind everything,
+ * One full-bleed chapter. `scene` is the band's flat-vector backdrop (edge to edge, behind everything,
  * never interactive); the column holds the board (its headline and real chart), the source and export
  * row, and a "Deep dive" disclosure with the methodology, extra tables and the link / embed copies.
  * `tone` names the band's palette in CSS (lab.css: .band-tone-…).
@@ -613,67 +609,3 @@ export function LabDrawer({ title, onClose, children }: { title: string; onClose
     </dialog>
   );
 }
-
-// --- City towers with grouped window flicker ---------------------------------------------------
-
-/** How many shared twinkle phases the lit windows are bucketed into (one animated layer each). */
-const FLICKER_LAYERS = 5;
-
-/**
- * BiomeBackdrop's First Cities tower row, drawn so the twinkle costs FLICKER_LAYERS animated elements
- * instead of one per window: every tower body first, then the steady windows, then the twinkling ones
- * bucketed by phase into layers that each animate opacity once. A window a later (nearer) tower would
- * cover is dropped, so pulling windows above the bodies never shows one through a neighbour.
- * Windows sit in one `.lab-fc-windows` group, so the day sky dims them all with a single opacity.
- */
-export const GroupedTowerRow = memo(function GroupedTowerRow({ towers, baseY, sc, fill = '#2a3a9a', cap = '#3a4cb4' }: { towers: Tower[]; baseY: number; sc: number; fill?: string; cap?: string }) {
-  const ww = 5 * sc;
-  const wh = 8 * sc;
-  // The occlusion pass is O(windows × towers); memo (and the component memo) keep it off re-renders.
-  const { steady, layers } = useMemo(() => {
-    const steady: Array<{ x: number; y: number }> = [];
-    const layers: Array<Array<{ x: number; y: number }>> = Array.from({ length: FLICKER_LAYERS }, () => []);
-    towers.forEach((t, i) => {
-      for (const w of t.windows) {
-        const hidden = towers.slice(i + 1).some((o) => w.x + ww > o.x && w.x < o.x + o.w && w.y + wh > baseY - o.h);
-        if (hidden) continue;
-        if (w.phase === null) steady.push(w);
-        else layers[Math.min(FLICKER_LAYERS - 1, Math.floor((w.phase / 9) * FLICKER_LAYERS))].push(w);
-      }
-    });
-    return { steady, layers };
-  }, [towers, baseY, ww, wh]);
-  const roundedRect = (x: number, y: number, width: number, height: number, maxRadius: number) => {
-    const radius = Math.min(maxRadius, width / 2, height / 2);
-    const arc = `a${radius},${radius} 0 0 1`;
-    const across = width - radius * 2;
-    const down = height - radius * 2;
-    return `M${f1(x + radius)},${f1(y)}h${across}${arc} ${radius},${radius}v${down}${arc} ${-radius},${radius}h${-across}${arc} ${-radius},${-radius}v${-down}${arc} ${radius},${-radius}Z`;
-  };
-  const windowPath = (points: Array<{ x: number; y: number }>) =>
-    points.map(({ x, y }) => roundedRect(x, y, ww, wh, 1.5 * sc)).join('');
-  const caps = towers.map((tower) => {
-    const x = tower.x + tower.w / 2;
-    const top = baseY - tower.h;
-    if (tower.cap === 'spire') return `M${x - 3 * sc},${top}L${x},${top - 46 * sc}L${x + 3 * sc},${top}Z`;
-    if (tower.cap !== 'dome') return '';
-    const radius = tower.w * 0.42;
-    return `M${x - radius},${top}a${radius},${radius} 0 1 1 ${radius * 2},0a${radius},${radius} 0 1 1 ${-radius * 2},0Z`;
-  }).join('');
-  const bodies = (widthRatio: number) => towers.map((t) =>
-    roundedRect(t.x, baseY - t.h, t.w * widthRatio, t.h + 400 * sc, 7 * sc),
-  ).join('');
-  return (
-    <g>
-      <path d={caps} fill={cap} />
-      <path d={bodies(1)} fill={fill} />
-      <path d={bodies(0.28)} fill="#fff" opacity=".06" />
-      <g className="lab-fc-windows" fill="#ffd98a">
-        <path d={windowPath(steady)} />
-        {layers.map((ws, l) => ws.length ? (
-          <path key={l} className="lab-bd-window" style={delay((l + 0.5) * (9 / FLICKER_LAYERS))} d={windowPath(ws)} />
-        ) : null)}
-      </g>
-    </g>
-  );
-});

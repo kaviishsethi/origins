@@ -1,0 +1,328 @@
+/* Live Shorts (/shorts): cinema stage, clean title block, and a restrained five-episode strip. */
+
+.st-shell {
+  --st-ink: #15122a;
+  --st-deep: #0b0e24;
+  --st-ivory: #f4f1ea;
+  --st-gold: #f4b942;
+  --st-mint: #4fd1a5;
+  --st-mute: rgba(244, 241, 234, 0.72);
+  --st-dim: rgba(244, 241, 234, 0.52);
+  --st-hair: rgba(244, 241, 234, 0.12);
+  min-height: 100dvh;
+  background: linear-gradient(180deg, var(--st-deep) 0%, var(--st-ink) 100%);
+  color: var(--st-ivory);
+}
+
+.st-app {
+  width: min(1160px, 100%);
+  margin: 0 auto;
+  padding: 10px 24px 36px;
+  display: grid;
+  gap: 18px;
+}
+
+/* --- stage --------------------------------------------------------------------------------------- */
+.st-stage {
+  position: relative;
+  justify-self: center;
+  width: min(100%, calc((100dvh - 320px) * 16 / 9));
+  min-width: min(100%, 560px);
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--st-ink);
+  box-shadow: 0 24px 64px rgba(5, 4, 18, 0.58);
+}
+
+.st-loading {
+  position: absolute;
+  inset: 0;
+  background: var(--st-ink);
+}
+
+/* Quiet stage card for upcoming episodes. */
+.st-card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #0f0c26 0%, #1a1438 100%);
+}
+.st-card-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.st-card-body {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 0 32px;
+  margin-top: -3%;
+  text-align: center;
+}
+.st-card-title {
+  margin: 0;
+  max-width: 15ch;
+  font-size: clamp(30px, 5vw, 56px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.st-card-meta {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--st-mute);
+}
+.st-card-btn {
+  appearance: none;
+  margin-top: 6px;
+  height: 44px;
+  padding: 0 20px 0 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+  font: 700 14px/1 var(--font);
+  color: var(--st-ink);
+  background: var(--st-ivory);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.st-card-btn:hover {
+  background: #fff;
+}
+.st-card-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* --- title block -------------------------------------------------------------------------------- */
+.st-info {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-top: 4px;
+}
+.st-copy {
+  display: grid;
+  gap: 8px;
+  max-width: 66ch;
+}
+.st-info h1 {
+  margin: 0;
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.st-teaser {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--st-mute);
+  text-wrap: pretty;
+}
+.st-sector-inline {
+  color: var(--st-ivory);
+  font-weight: 600;
+}
+.st-sep {
+  margin: 0 8px;
+  color: var(--st-dim);
+}
+.st-cta {
+  appearance: none;
+  flex: none;
+  height: 46px;
+  padding: 0 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+  font: 800 15px/1 var(--font);
+  color: var(--st-ink);
+  background: var(--st-gold);
+  box-shadow: 0 10px 24px rgba(10, 8, 28, 0.36);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.st-cta:hover {
+  background: #ffcb5e;
+  transform: translateY(-1px);
+}
+
+/* --- episodes (clean editorial strip, no card boxes or status-badge clutter) -------------------- */
+.st-rail {
+  border-top: 1px solid var(--st-hair);
+  padding-top: 16px;
+}
+.st-rail ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.st-ep {
+  appearance: none;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--st-ivory);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.st-ep:not([data-live]):not([aria-current]) {
+  opacity: 0.72;
+}
+.st-ep:hover {
+  opacity: 1;
+  background: rgba(244, 241, 234, 0.06);
+}
+.st-ep[aria-current] {
+  opacity: 1;
+  background: rgba(244, 241, 234, 0.09);
+}
+.st-ep-num {
+  flex: none;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--ep-accent);
+}
+.st-ep-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.st-ep-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--st-ivory);
+}
+.st-play-mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: var(--st-mint);
+}
+.st-ep-sector {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--st-dim);
+}
+
+.st-shell :is(button, a):focus-visible {
+  outline: 2px solid var(--st-gold);
+  outline-offset: 2px;
+}
+
+/* --- narrow ------------------------------------------------------------------------------------- */
+@media (max-width: 960px) {
+  .st-rail ol {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin: 0 -24px;
+    padding: 0 24px 4px;
+  }
+  .st-rail ol::-webkit-scrollbar {
+    display: none;
+  }
+  .st-rail li {
+    flex: 0 0 min(228px, 68vw);
+    scroll-snap-align: start;
+  }
+}
+@media (max-width: 720px) {
+  .st-app {
+    padding: 8px 16px 32px;
+    gap: 18px;
+  }
+  .st-stage {
+    width: 100%;
+    min-width: 0;
+    border-radius: 12px;
+  }
+  .st-info {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .st-cta {
+    justify-content: center;
+  }
+  .st-rail ol {
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+  }
+  .st-card-body {
+    gap: 10px;
+  }
+  /* Phone 16:9 stage is too short to float controls over: bar sits cleanly below the film. */
+  .st-stage:has(.gf-bar) {
+    aspect-ratio: auto;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
+  .st-stage .gf-player {
+    position: relative;
+    overflow: visible;
+    background: none;
+  }
+  .st-stage .gf-stage {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--st-ink);
+  }
+  .st-stage .gf-bar,
+  .st-stage .is-idle .gf-bar {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    width: 100%;
+    margin-top: 8px;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+    box-shadow: none;
+    border: 1px solid var(--st-hair);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-cta,
+  .st-ep {
+    transition: none;
+  }
+}

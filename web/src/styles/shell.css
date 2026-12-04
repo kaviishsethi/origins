@@ -1,0 +1,257 @@
+/* The shared top bar (TopBar.tsx): brand · two modes · wallet + sound.
+   Themed browser surfaces (selection, caret, scrollbars, underline offset) live here too. */
+
+::selection {
+  background: rgba(244, 185, 66, 0.34);
+  color: #fff8eb;
+}
+
+input,
+textarea {
+  caret-color: #f4b942;
+}
+
+a {
+  text-underline-offset: 0.2em;
+}
+
+html {
+  scrollbar-color: rgba(244, 241, 234, 0.22) #0b0e24;
+  scrollbar-width: thin;
+}
+
+.ob-bar {
+  --ob-ink: #15122a;
+  --ob-ivory: #f4f1ea;
+  --ob-gold: #f4b942;
+  --ob-mint: #4fd1a5;
+  --ob-surface: rgba(21, 18, 42, 0.78);
+  --ob-hair: rgba(244, 241, 234, 0.14);
+  position: relative;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px 8px;
+  font-family: var(--font);
+  color: var(--ob-ivory);
+}
+
+:where(.ob-bar) button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ob-bar :is(button, a):focus-visible {
+  outline: 2px solid var(--ob-gold);
+  outline-offset: 2px;
+}
+
+/* --- brand --------------------------------------------------------------------------------------- */
+.ob-brand {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ob-mark {
+  width: 34px;
+  height: 22px;
+  object-fit: contain;
+}
+.ob-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.1;
+}
+.ob-name {
+  font: 700 19px/1 var(--font);
+  color: #fff;
+}
+.ob-credit {
+  font: 500 12px/1 var(--font);
+  color: rgba(244, 241, 234, 0.68);
+}
+
+/* --- modes --------------------------------------------------------------------------------------- */
+.ob-center {
+  display: flex;
+  align-items: center;
+}
+.ob-modes {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--ob-surface);
+  border: 1px solid var(--ob-hair);
+}
+.ob-bar.wr-topbar .ob-modes,
+.ob-bar.wr-topbar .ob-wallet,
+.ob-bar.wr-topbar .ob-icon {
+  background: rgba(20, 16, 40, 0.56);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.ob-mode {
+  appearance: none;
+  border: 0;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: rgba(244, 241, 234, 0.78);
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.ob-mode:hover:not([aria-current]) {
+  color: var(--ob-ivory);
+  background: rgba(244, 241, 234, 0.08);
+}
+.ob-mode[aria-current] {
+  background: var(--ob-gold);
+  color: var(--ob-ink);
+  cursor: default;
+}
+.ob-short {
+  display: none;
+}
+
+.ob-wallet,
+.ob-icon {
+  appearance: none;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ob-hair);
+  background: var(--ob-surface);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.ob-wallet {
+  padding: 0 15px;
+}
+.ob-icon {
+  width: 42px;
+  justify-content: center;
+  padding: 0;
+}
+.ob-wallet:not(.is-active):hover,
+.ob-icon:hover,
+.ob-wallet-main:hover,
+.ob-wallet-clear:hover {
+  background: rgba(244, 241, 234, 0.12);
+}
+
+/* --- wallet + sound ------------------------------------------------------------------------------ */
+.ob-right {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ob-wallet.is-active {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.ob-wallet-main,
+.ob-wallet-clear {
+  appearance: none;
+  border: 0;
+  height: 100%;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+}
+.ob-wallet-main {
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ob-wallet-clear {
+  padding: 0 12px 0 8px;
+  border-left: 1px solid var(--ob-hair);
+  color: rgba(244, 241, 234, 0.72);
+}
+.ob-wallet-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ob-mint);
+}
+
+/* --- narrow ------------------------------------------------------------------------------------- */
+@media (max-width: 1080px) {
+  .ob-credit {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .ob-bar {
+    padding: 10px 16px 6px;
+    gap: 8px;
+  }
+  .ob-long {
+    display: none;
+  }
+  .ob-short {
+    display: inline;
+  }
+  .ob-mode {
+    padding: 0 14px;
+  }
+  .ob-wallet:not(.is-active) {
+    width: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+  .ob-wallet-addr {
+    display: none;
+  }
+  .ob-wallet-main {
+    padding: 0 8px 0 14px;
+  }
+}
+@media (max-width: 480px) {
+  .ob-brand-text {
+    display: none;
+  }
+  .ob-bar {
+    grid-template-columns: auto 1fr auto;
+  }
+  .ob-center {
+    justify-self: center;
+  }
+  .ob-right {
+    gap: 6px;
+  }
+  .ob-mode {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .ob-wallet,
+  .ob-icon {
+    height: 40px;
+  }
+  .ob-wallet:not(.is-active),
+  .ob-icon {
+    width: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-mode,
+  .ob-wallet,
+  .ob-icon {
+    transition: none;
+  }
+}

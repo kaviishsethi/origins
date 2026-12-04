@@ -13,6 +13,7 @@ import { Attribution } from '../components/Attribution.tsx';
 import { ArrowIcon, CloseIcon, ExternalLinkIcon } from '../ui/icons.tsx';
 import { fmtCompactUsd, fmtDateStr } from '../world/terrain.ts';
 import { formatBestTradeBig, formatWorstTradeBig, isCrater } from './stops.ts';
+import '../styles/wallet.css';
 
 export interface WalletLedgerDrawerProps {
   life: WalletLife;
