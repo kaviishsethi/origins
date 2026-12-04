@@ -28,26 +28,23 @@ function parseJson<T>(data: string): T | null {
 }
 
 export function useWalletLife(address: string | null): WalletLifeState {
-  const [life, setLife] = useState<WalletLife | null>(null);
-  const [progress, setProgress] = useState<WalletProgressEvent | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<{
+    address: string | null;
+    life: WalletLife | null;
+    progress: WalletProgressEvent | null;
+    loading: boolean;
+    error: string | null;
+  }>({ address: null, life: null, progress: null, loading: false, error: null });
   const [attempt, setAttempt] = useState(0);
 
   const reset = useCallback(() => {
-    setLife(null);
-    setProgress(null);
-    setError(null);
-    setLoading(Boolean(address));
+    setState({ address, life: null, progress: null, error: null, loading: Boolean(address) });
     setAttempt((n) => n + 1);
   }, [address]);
 
   useEffect(() => {
     if (!address) {
-      setLife(null);
-      setProgress(null);
-      setError(null);
-      setLoading(false);
+      setState({ address: null, life: null, progress: null, error: null, loading: false });
       return;
     }
 
@@ -55,11 +52,15 @@ export function useWalletLife(address: string | null): WalletLifeState {
     let stream: EventSource | null = null;
     let finished = false;
     let fallbackStarted = false;
+    const controller = new AbortController();
 
-    setLife(null);
-    setProgress({ stage: 'hatching', message: 'connecting to CoinGecko…', percent: 4 });
-    setError(null);
-    setLoading(true);
+    setState({
+      address,
+      life: null,
+      progress: { stage: 'hatching', message: 'connecting to CoinGecko…', percent: 4 },
+      error: null,
+      loading: true,
+    });
 
     const finish = () => {
       finished = true;
@@ -73,20 +74,30 @@ export function useWalletLife(address: string | null): WalletLifeState {
       try {
         const response = await fetch(`/api/wallet/${encodeURIComponent(address)}`, {
           headers: { accept: 'application/json' },
+          signal: controller.signal,
         });
         const body = (await response.json().catch(() => ({}))) as WalletLife | { error?: string };
         if (cancelled || finished) return;
         if (!response.ok || !('hatchDate' in body)) {
           throw new Error('error' in body && body.error ? body.error : 'CoinGecko could not read this wallet right now.');
         }
-        setLife(body as WalletLife);
-        setProgress({ stage: 'done', message: 'Your life is ready.', percent: 100 });
-        setLoading(false);
+        setState({
+          address,
+          life: body as WalletLife,
+          progress: { stage: 'done', message: 'Your life is ready.', percent: 100 },
+          error: null,
+          loading: false,
+        });
         finished = true;
       } catch (err) {
-        if (cancelled || finished) return;
-        setError(err instanceof Error ? err.message : 'Could not read this wallet.');
-        setLoading(false);
+        if (cancelled || finished || (err instanceof DOMException && err.name === 'AbortError')) return;
+        setState({
+          address,
+          life: null,
+          progress: null,
+          error: err instanceof Error ? err.message : 'Could not read this wallet.',
+          loading: false,
+        });
         finished = true;
       }
     };
@@ -97,6 +108,7 @@ export function useWalletLife(address: string | null): WalletLifeState {
       void fallbackFetch();
       return () => {
         cancelled = true;
+        controller.abort();
       };
     }
 
@@ -104,17 +116,20 @@ export function useWalletLife(address: string | null): WalletLifeState {
       if (cancelled || finished) return;
       const data = parseJson<WalletProgressEvent>((event as MessageEvent).data);
       if (!data) return;
-      setProgress(data);
-      setLoading(true);
+      setState((prev) => ({ ...prev, address, progress: data, loading: true, error: null }));
     });
 
     stream.addEventListener('result', (event) => {
       if (cancelled || finished) return;
       const data = parseJson<WalletLife>((event as MessageEvent).data);
       if (!data) return;
-      setLife(data);
-      setProgress({ stage: 'done', message: 'Your life is ready.', percent: 100 });
-      setLoading(false);
+      setState({
+        address,
+        life: data,
+        progress: { stage: 'done', message: 'Your life is ready.', percent: 100 },
+        error: null,
+        loading: false,
+      });
       finish();
     });
 
@@ -124,8 +139,7 @@ export function useWalletLife(address: string | null): WalletLifeState {
         ? parseJson<StreamErrorPayload>((event as MessageEvent).data)
         : null;
       if (data?.error) {
-          setError(data.error);
-        setLoading(false);
+        setState({ address, life: null, progress: null, error: data.error, loading: false });
         finish();
         return;
       }
@@ -137,9 +151,17 @@ export function useWalletLife(address: string | null): WalletLifeState {
 
     return () => {
       cancelled = true;
+      controller.abort();
       stream?.close();
     };
   }, [address, attempt]);
 
-  return { life, progress, loading, error, reset };
+  const matched = state.address === address;
+  return {
+    life: matched ? state.life : null,
+    progress: matched ? state.progress : address ? { stage: 'hatching', message: 'connecting to CoinGecko…', percent: 4 } : null,
+    loading: matched ? state.loading : Boolean(address),
+    error: matched ? state.error : null,
+    reset,
+  };
 }

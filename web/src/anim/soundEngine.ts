@@ -503,6 +503,52 @@ export function playHoloReveal(): void {
   });
 }
 
+/** Soft wooden detent for rolling digit reels. */
+export function playOdometerTick(): void {
+  const s = sfx();
+  if (!s) return;
+  const { ac, t, out } = s;
+  const filter = ac.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = 1250;
+  filter.Q.value = 2.2;
+  const gain = env(ac, out, t, 0.06, 0.001, 0.024);
+  filter.connect(gain);
+  noiseBurst(ac, filter, t, 0.025).addEventListener('ended', () => {
+    filter.disconnect();
+    gain.disconnect();
+  });
+  tone(ac, out, t, 2800, 0.009, 0.015);
+}
+
+/** Rising marimba chirp for a hop along the ridge. */
+export function playGeckoHop(): void {
+  const s = sfx();
+  if (!s) return;
+  const { ac, t, out } = s;
+  const hop = ac.createOscillator();
+  hop.frequency.setValueAtTime(520, t);
+  hop.frequency.exponentialRampToValueAtTime(780, t + 0.09);
+  const gain = env(ac, out, t, 0.15, 0.005, 0.11);
+  hop.connect(gain);
+  hop.start(t);
+  hop.stop(t + 0.12);
+  hop.onended = () => {
+    hop.disconnect();
+    gain.disconnect();
+  };
+  tone(ac, out, t, 1560, 0.023, 0.045);
+}
+
+/** Crystalline two-tone ping for Alpenglow. */
+export function playAlpenglowPulse(): void {
+  const s = sfx();
+  if (!s) return;
+  const { ac, t, out } = s;
+  tone(ac, out, t, 880, 0.13, 0.15);
+  tone(ac, out, t + 0.008, 1318.5, 0.08, 0.15);
+}
+
 /** Tear everything down and return to the muted, context-free initial state. */
 export function dispose(): void {
   clearTimeout(suspendTimer);

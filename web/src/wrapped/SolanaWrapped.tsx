@@ -30,6 +30,7 @@ import {
 } from 'react';
 import type { ExtinctionLabData, RwaBiomeData, SampleWalletMeta, WorldData } from '../../../shared/types.ts';
 import { AnimatedCreature, sound } from '../anim/index.ts';
+import { AMBIENT_CHAPTER } from '../anim/soundEngine.ts';
 import { ART, ArtSprite, type CreatureKey } from '../art/registry.ts';
 import markUrl from '../art/gecko/mark.svg';
 import { useViewport } from '../hooks/useViewport.ts';
@@ -41,12 +42,22 @@ import { useWalletLife } from '../wallet/useWalletLife.ts';
 import { connectWallet, getWalletOptions, isSolanaAddress, type WalletId } from '../wallet/walletConnect.ts';
 import { buildPriceSampler, computeLogBounds, eraAt } from '../world/terrain.ts';
 import { WorldScene } from '../world/WorldScene.tsx';
-import { collectorCardFileName, downloadCollectorCard, renderCollectorCardBlob } from './exportCollectorCard.ts';
+import { CollectorStudio } from './CollectorStudio.tsx';
+import { MechanicalOdometer } from './MechanicalOdometer.tsx';
+import { WrappedJourney } from './WrappedJourney.tsx';
+import {
+  collectorCardFileName,
+  downloadCollectorCard,
+  renderCollectorCardBlob,
+  sanitizeDeckForExport,
+  type CollectorPrivacy,
+} from './exportCollectorCard.ts';
 import {
   PALETTES,
   WRAPPED_YEAR_DAYS,
   buildSolanaWrappedDeck,
   buildWalletWrappedDeck,
+  effectiveCloseDate,
   wrappedYearDaily,
   type CardAccent,
   type CardPalette,
@@ -55,6 +66,7 @@ import {
   type WrappedDeck,
   type WrappedPackKind,
 } from './wrappedDeck.ts';
+import { buildJourneyStops, type JourneyEffect, type JourneySoundCue } from './wrappedJourney.ts';
 import '../styles/wrapped.css';
 
 type Stage = 'sealed' | 'reveal' | 'spread';
@@ -98,7 +110,7 @@ const SEAM = 0.17;
 /** The outgoing card stays mounted this long while it is dealt off the table. */
 const EXIT_MS = 340;
 /** The Holo waits face-down this long before it flips on its own. */
-const SUSPENSE_MS = 460;
+const SUSPENSE_MS = 720;
 /** Boss flip: the face turns forward (chime, burst, data) at APEX; the rail follows at END. */
 const BOSS_APEX_MS = 280;
 const BOSS_END_MS = 700;
@@ -106,19 +118,26 @@ const BOSS_END_MS = 700;
 const BURST_MS = 1150;
 /** Cards face forward about halfway through their 520 ms flip. */
 const ENTER_FACE_MS = 240;
-const COUNT_MS = 600;
 /** Four ring pulses, 120 ms apart, 900 ms each: unmounted once the last has faded. */
 const RINGS_MS = 900 + 3 * 120 + 80;
 /** Aurora crossfade between two cards' tritones. */
 const AURORA_FADE_MS = 900;
-const STORY_MS = 7000;
+const STORY_MS = 7500;
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
+
+function playStopCue(cue: JourneySoundCue): void {
+  // Summit and impact cues fire from WrappedJourney's onEffectPeak so audio lands on the flag/meteor frame.
+  // Alpenglow fires from ClockRings when its 150ms pulse lands.
+  if (cue === 'hatch') sound.playEggCrack();
+  else if (cue === 'rare') sound.playCardFlip(true);
+  else if (cue === 'card') sound.playCardFlip(false);
+}
 
 
 function isControlTarget(target: EventTarget | null, allowChart = false): boolean {
   return target instanceof Element && (
-    !!target.closest('button, a, input, select, textarea, [role=button], [tabindex], .wr-visual.is-rhythm')
+    !!target.closest('button, a, input, select, textarea, [role=button], [role=slider], [tabindex], .wr-visual.is-rhythm, .wr-visual.is-clock, .wr-visual.is-rings, .wr-journey')
     || (!allowChart && !!target.closest('.wr-visual.is-chart'))
   );
 }
@@ -141,14 +160,14 @@ function useOptionalJson<T>(path: string): T | null {
   return data;
 }
 
-const shareUrl = (deck: WrappedDeck, card?: WrappedCard): string => {
+const shareUrl = (deck: WrappedDeck, card?: WrappedCard, privacy?: CollectorPrivacy): string => {
   const url = new URL('/wrapped', window.location.origin);
-  if (deck.kind === 'wallet' && deck.address) url.searchParams.set('wallet', deck.address);
-  if (card) url.searchParams.set('card', card.id);
+  const redacted = deck.kind === 'wallet' && (privacy?.hideAddress || privacy?.hideAmounts);
+  if (deck.kind === 'wallet' && deck.address && !redacted) url.searchParams.set('wallet', deck.address);
+  if (card && !redacted) url.searchParams.set('card', card.id);
   return url.href;
 };
 
-const easeOutCubic = (p: number) => 1 - (1 - p) ** 3;
 const easeInOutQuad = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
 
 function paletteVars(palette: CardPalette): CSSProperties {
@@ -290,24 +309,35 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   const deepLink = useRef(new URLSearchParams(window.location.search).get('card'));
   const shareInFlightRef = useRef(false);
   const [cardIndex, setCardIndex] = useState(0);
-  /** Furthest card reached in this pack: the story bars can jump back to any of them. */
+  /** Furthest card reached in this pack: the story bars and ridge beacons can jump back to any of them. */
   const [maxSeen, setMaxSeen] = useState(0);
   /** The Holo boss pull plays once per ripped pack. */
   const [holoRevealed, setHoloRevealed] = useState(false);
+  /** True once the Holo card hits its flip apex (when the ridge cameo & chime land). */
+  const [finaleApex, setFinaleApex] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [ripping, setRipping] = useState(false);
+  const [pickerOverride, setPickerOverride] = useState(false);
+  const [privacy, setPrivacy] = useState<CollectorPrivacy>({ hideAmounts: false, hideAddress: false });
+  const [scrubTs, setScrubTs] = useState<number | null>(null);
+  const [celebrateTick, setCelebrateTick] = useState(0);
 
   const rwa = useOptionalJson<RwaBiomeData>('/api/rwa');
   const lab = useOptionalJson<ExtinctionLabData>('/api/extinction-lab');
   // Warm the embedded Outfit font so the share PNG is instant.
   useEffect(() => prefetchShareFont(), []);
 
-  const wallet = useWalletLife(packKind === 'wallet' ? address : null);
+  const wallet = useWalletLife(packKind === 'wallet' && !pickerOverride ? address : null);
   const { life } = wallet;
 
   const resetPack = useCallback(() => {
     setCardIndex(0);
     setMaxSeen(0);
     setHoloRevealed(false);
+    setFinaleApex(false);
+    setStudioOpen(false);
+    setRipping(false);
     setStage('sealed');
   }, []);
 
@@ -317,6 +347,7 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
     const changed = previousAddress.current !== address;
     previousAddress.current = address;
     if (!address || !changed) return;
+    setPickerOverride(false);
     setPackKind('wallet');
     resetPack();
   }, [address, resetPack]);
@@ -324,8 +355,14 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   const solanaDeck = useMemo(() => buildSolanaWrappedDeck(world, rwa, lab), [world, rwa, lab]);
   const walletDeck = useMemo(() => (life ? buildWalletWrappedDeck(life, world) : null), [life, world]);
   const deck = packKind === 'solana' ? solanaDeck : walletDeck;
-  const picking = packKind === 'wallet' && !address;
+  const journeyDeck = deck ?? solanaDeck;
+  const stops = useMemo(() => buildJourneyStops(journeyDeck, world), [journeyDeck, world]);
+  const picking = packKind === 'wallet' && (!address || pickerOverride);
   const last = deck ? deck.cards.length - 1 : 0;
+  const activePrivacy = useMemo<CollectorPrivacy>(
+    () => (packKind === 'wallet' ? privacy : { hideAmounts: false, hideAddress: false }),
+    [packKind, privacy],
+  );
 
   useLayoutEffect(() => {
     if (!deck || !deepLink.current || deck.kind !== (address ? 'wallet' : 'solana')) return;
@@ -334,6 +371,7 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
     if (index < 0) return;
     setCardIndex(index);
     setMaxSeen(index);
+    if (index === deck.cards.length - 1) setFinaleApex(true);
     setStage('reveal');
   }, [address, deck]);
 
@@ -346,6 +384,8 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   const choosePack = useCallback(
     (kind: WrappedPackKind) => {
       setLedgerOpen(false);
+      setStudioOpen(false);
+      if (kind === 'solana') setPickerOverride(false);
       setPackKind(kind);
       resetPack();
     },
@@ -356,16 +396,38 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   useEffect(() => {
     if (walletRequest <= handledRequest.current) return;
     handledRequest.current = walletRequest;
+    setPickerOverride(false);
     choosePack('wallet');
   }, [walletRequest, choosePack]);
+
+  const activeStop = stage === 'reveal' ? stops[cardIndex] : stage === 'spread' ? stops[stops.length - 1] : undefined;
+
+  // Crossfade era ambient bed when walking through cards; reset only on unmount to avoid bed rebuilds.
+  useEffect(() => {
+    if (stage === 'reveal' && activeStop?.eraId) sound.setChapter(activeStop.eraId);
+    else sound.setChapter(AMBIENT_CHAPTER);
+  }, [stage, activeStop?.eraId]);
+  useEffect(() => () => sound.setChapter(AMBIENT_CHAPTER), []);
+
+  // Play non-effect card cues on arrival; summit/impact cues fire from WrappedJourney's onEffectPeak.
+  useEffect(() => {
+    if (stage !== 'reveal' || !deck || !activeStop) return;
+    if (cardIndex === deck.cards.length - 1) return;
+    const timer = window.setTimeout(() => playStopCue(activeStop.soundCue), 70);
+    return () => window.clearTimeout(timer);
+  }, [stage, deck, cardIndex, activeStop]);
+
+  const onEffectPeak = useCallback((effect: JourneyEffect) => {
+    if (effect === 'impact') sound.playImpact();
+    else if (effect === 'summit') sound.playSummit();
+  }, []);
 
   const goTo = useCallback(
     (index: number) => {
       if (!deck) return;
       const next = Math.max(0, Math.min(last, index));
       if (next === cardIndex) return;
-      // The Holo's own flip sound plays when it turns over; the moments flick as they are dealt.
-      if (next > cardIndex && next < last) sound.playCardFlip(deck.cards[next].rarity === 'rare');
+      if (next !== last) setFinaleApex(false);
       setCardIndex(next);
       setMaxSeen((m) => Math.max(m, next));
     },
@@ -373,7 +435,15 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   );
 
   const latestTs = world.daily.length ? world.daily[world.daily.length - 1].ts : Date.now();
-  const focusTs = latestTs - 90 * 86_400_000;
+  const focusTs = activeStop?.ts ?? latestTs - 90 * 86_400_000;
+  const walletCharging = packKind === 'wallet' && !picking && !walletDeck && !wallet.error;
+  const chargingPct = walletCharging ? Math.max(4, Math.min(100, wallet.progress?.percent ?? 8)) : null;
+  const stormIntensity =
+    stage === 'reveal' && activeStop?.effect === 'impact'
+      ? 0.58
+      : chargingPct !== null
+        ? 0.14 + (chargingPct / 100) * 0.36
+        : 0;
 
   const packPalette = packKind === 'solana' ? SOLANA_PACK_PALETTE : WALLET_PACK_PALETTE;
   const activePalette: CardPalette =
@@ -384,6 +454,7 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
         : packPalette;
 
   const year = (world.latestDate || world.generatedAt).slice(0, 4);
+  const finaleCreature = deck?.personaId;
 
   return (
     <div className={`wr-app is-${stage}${picking ? ' is-picking' : ''}`}>
@@ -391,10 +462,11 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
         daily={world.daily}
         eras={world.eras}
         focusTs={focusTs}
-        spanDays={320}
+        spanDays={stage === 'reveal' ? 220 : 320}
         desktop={desktop}
         activeEraId={eraAt(focusTs, world.eras)?.id}
         geckoPose="none"
+        stormIntensity={stormIntensity}
         showTodayFog={false}
         showPriceRuler={false}
         showAthFlag={false}
@@ -403,6 +475,9 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
         ariaLabel="Solana’s living ground behind Solana Wrapped"
       />
       <MoranAurora palette={activePalette} reducedMotion={reducedMotion} landscape={desktop} veil={stage === 'sealed'} />
+      {stage === 'reveal' && deck && (deck.cards[cardIndex]?.id === 'impact' || deck.cards[cardIndex]?.id === 'worst-day') && (
+        <ImpactStormOverlay reducedMotion={reducedMotion} />
+      )}
       <div className="wr-scrim" aria-hidden />
 
       {topBar}
@@ -412,9 +487,15 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
           <div className="wr-sealed-wrap">
             <PackSwitch kind={packKind} year={year} onChoose={choosePack} />
             {picking ? (
-              <WalletPicker onPick={onPick} />
+              <WalletPicker
+                onPick={(next) => {
+                  setPickerOverride(false);
+                  onPick(next);
+                }}
+              />
             ) : packKind === 'solana' ? (
               <SealedStage
+                key="solana"
                 kind="solana"
                 title={solanaDeck.packTitle}
                 subtitle={solanaDeck.packSubtitle}
@@ -422,10 +503,15 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
                 stamp={solanaDeck.packStamp}
                 colors={solanaDeck.cards.map((c) => c.palette?.[0] ?? ACCENT[c.accent])}
                 reducedMotion={reducedMotion}
-                onRipped={() => setStage('reveal')}
+                onRipStart={() => setRipping(true)}
+                onRipped={() => {
+                  setRipping(false);
+                  setStage('reveal');
+                }}
               />
             ) : (
               <SealedStage
+                key={`wallet:${address ?? ''}`}
                 kind="wallet"
                 title="Your Wallet Pack"
                 subtitle={walletDeck ? walletDeck.packSubtitle : `${address ? `${address.slice(0, 4)}…${address.slice(-4)}` : ''} · your last 12 months`}
@@ -436,8 +522,13 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
                 reducedMotion={reducedMotion}
                 status={walletDeck ? null : wallet.error ? { error: wallet.error } : { progress: wallet.progress }}
                 onRetry={wallet.reset}
+                onChangeWallet={() => setPickerOverride(true)}
                 onSolana={() => choosePack('solana')}
-                onRipped={() => setStage('reveal')}
+                onRipStart={() => setRipping(true)}
+                onRipped={() => {
+                  setRipping(false);
+                  setStage('reveal');
+                }}
               />
             )}
           </div>
@@ -448,19 +539,25 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
             deck={deck}
             shareInFlightRef={shareInFlightRef}
             world={world}
+            privacy={activePrivacy}
             index={cardIndex}
             maxSeen={maxSeen}
             holoRevealed={holoRevealed}
             onHoloRevealed={() => setHoloRevealed(true)}
+            onFinaleApex={() => setFinaleApex(true)}
             desktop={desktop}
             reducedMotion={reducedMotion}
             onGo={goTo}
             ledgerOpen={ledgerOpen}
+            studioOpen={studioOpen}
+            onOpenStudio={() => setStudioOpen(true)}
             onSpread={() => setStage('spread')}
             onRipAgain={resetPack}
             onWalletPack={() => choosePack('wallet')}
             onShorts={onShorts}
             onLedger={life && packKind === 'wallet' ? () => setLedgerOpen(true) : undefined}
+            onScrubTs={setScrubTs}
+            onCelebrate={() => setCelebrateTick((n) => n + 1)}
           />
         )}
 
@@ -469,11 +566,14 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
             deck={deck}
             shareInFlightRef={shareInFlightRef}
             world={world}
+            privacy={activePrivacy}
             reducedMotion={reducedMotion}
+            onOpenStudio={() => setStudioOpen(true)}
             onInspect={(i) => {
               setCardIndex(i);
               setMaxSeen(last);
               setHoloRevealed(true);
+              setFinaleApex(i === last);
               setStage('reveal');
             }}
             onRipAgain={resetPack}
@@ -481,6 +581,46 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
           />
         )}
       </main>
+
+      {!picking && (
+        <div className="wr-journey-band">
+          <WrappedJourney
+            world={world}
+            deck={journeyDeck}
+            stage={stage}
+            activeIndex={cardIndex}
+            maxSeen={maxSeen}
+            palette={activePalette}
+            ripping={ripping}
+            chargingPct={chargingPct}
+            finaleCreature={finaleCreature}
+            finaleRevealed={stage === 'spread' || (stage === 'reveal' && cardIndex === last && finaleApex)}
+            scrubTs={stage === 'reveal' ? scrubTs : null}
+            celebrateTick={celebrateTick}
+            reducedMotion={reducedMotion}
+            onEffectPeak={onEffectPeak}
+            onJumpCard={(i) => {
+              if (stage === 'reveal' && i <= maxSeen) goTo(i);
+            }}
+          />
+          {stage === 'sealed' && !walletCharging && !ripping && (
+            <span className="wr-journey-hint" aria-hidden>
+              Drag the 2026 ridge
+            </span>
+          )}
+        </div>
+      )}
+
+      {deck && (
+        <CollectorStudio
+          deck={deck}
+          world={world}
+          open={studioOpen}
+          onClose={() => setStudioOpen(false)}
+          privacy={activePrivacy}
+          onPrivacyChange={setPrivacy}
+        />
+      )}
 
       {life && packKind === 'wallet' && (
         <WalletLedgerDrawer
@@ -520,7 +660,10 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
   const [samples, setSamples] = useState<SampleWalletMeta[] | null>(null);
   const [connecting, setConnecting] = useState<WalletId | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const connectSeq = useRef(0);
   const walletOptions = useMemo(() => getWalletOptions().filter((o) => o.id !== 'injected'), []);
+
+  useEffect(() => () => { connectSeq.current += 1; }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -545,6 +688,8 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
       inputRef.current?.focus();
       return;
     }
+    connectSeq.current += 1;
+    setConnecting(null);
     setError(null);
     onPick(clean);
   };
@@ -554,14 +699,16 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
       setError(`${name} isn’t installed here. Paste an address or open a sample.`);
       return;
     }
+    const seq = ++connectSeq.current;
     setConnecting(id);
     setError(null);
     try {
-      onPick(await connectWallet(id));
+      const addr = await connectWallet(id);
+      if (connectSeq.current === seq) onPick(addr);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not connect read-only.');
+      if (connectSeq.current === seq) setError(err instanceof Error ? err.message : 'Could not connect read-only.');
     } finally {
-      setConnecting(null);
+      if (connectSeq.current === seq) setConnecting(null);
     }
   };
 
@@ -604,7 +751,17 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
           {samples === null && <span className="wr-muted">Warming three real wallets…</span>}
           {samples?.length === 0 && <span className="wr-muted">Samples are still warming up.</span>}
           {samples?.map((s) => (
-            <button key={s.id} type="button" className="wr-chip" onClick={() => onPick(s.address)} title={s.blurb}>
+            <button
+              key={s.id}
+              type="button"
+              className="wr-chip"
+              onClick={() => {
+                connectSeq.current += 1;
+                setConnecting(null);
+                onPick(s.address);
+              }}
+              title={s.blurb}
+            >
               {s.label}
             </button>
           ))}
@@ -707,6 +864,39 @@ function PackArt({ kind, title, stamp, count }: { kind: WrappedPackKind; title: 
   );
 }
 
+const STORM_STREAKS = Array.from({ length: 28 }, (_, i) => ({
+  x: (i * 49 + 23) % 1280,
+  y: (i * 83 + 17) % 620,
+  len: 44 + (i % 5) * 18,
+  op: 0.14 + (i % 4) * 0.06,
+}));
+
+/** Flat-vector Origins storm atmosphere for crash slides: diagonal crimson rain + storm horizon glow. */
+function ImpactStormOverlay({ reducedMotion }: { reducedMotion: boolean }) {
+  return (
+    <svg
+      className={`wr-storm-overlay${reducedMotion ? ' is-still' : ''}`}
+      viewBox="0 0 1280 800"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id="wr-storm-glow" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#6b1420" stopOpacity="0.42" />
+          <stop offset="55%" stopColor="#350c1a" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#100d24" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <rect width="1280" height="800" fill="url(#wr-storm-glow)" />
+      <g className="wr-storm-rain" stroke="#ff9a90" strokeWidth="1.4" strokeLinecap="round">
+        {STORM_STREAKS.map((s, i) => (
+          <line key={i} x1={s.x} y1={s.y} x2={s.x - s.len * 0.34} y2={s.y + s.len} opacity={s.op} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Stage 1 · The sealed pack and the rip
 // ---------------------------------------------------------------------------
@@ -741,7 +931,9 @@ function SealedStage({
   reducedMotion,
   status = null,
   onRetry,
+  onChangeWallet,
   onSolana,
+  onRipStart,
   onRipped,
 }: {
   kind: WrappedPackKind;
@@ -756,7 +948,9 @@ function SealedStage({
   /** Wallet pack only: still scanning (progress) or failed (error). Null once the deck is ready. */
   status?: SealedStatus;
   onRetry?: () => void;
+  onChangeWallet?: () => void;
   onSolana?: () => void;
+  onRipStart?: () => void;
   onRipped: () => void;
 }) {
   const packRef = useRef<HTMLDivElement>(null);
@@ -767,11 +961,13 @@ function SealedStage({
   const [phase, setPhase] = useState<RipPhase>('idle');
   const drag = useRef<{ x: number; y: number; w: number; id: number; moved: boolean } | null>(null);
   const timer = useRef(0);
+  const crackTimer = useRef(0);
   const raf = useRef(0);
   const locked = status !== null;
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
+      window.clearTimeout(crackTimer.current);
       cancelAnimationFrame(raf.current);
     },
     [],
@@ -785,8 +981,10 @@ function SealedStage({
   const burst = useCallback(() => {
     setTear(1);
     setPhase('burst');
+    onRipStart?.();
+    crackTimer.current = window.setTimeout(() => sound.playEggCrack(), 110);
     timer.current = window.setTimeout(onRipped, reducedMotion ? RIP_MS_REDUCED : RIP_MS);
-  }, [setTear, onRipped, reducedMotion]);
+  }, [setTear, onRipStart, onRipped, reducedMotion]);
 
   /** Drag past the threshold, a click, Space, Enter or the button: finish the slice, then burst. */
   const rip = useCallback(() => {
@@ -857,11 +1055,23 @@ function SealedStage({
   const error = status && 'error' in status ? status.error : null;
   const charging = locked && !error;
 
+  const subParts = subtitle.includes(' · ') ? subtitle.split(' · ') : null;
+
   return (
     <section className={`wr-sealed is-${kind}`} aria-labelledby="wr-title">
       <div className="wr-sealed-head">
         <h1 id="wr-title">{title}</h1>
-        <p>{subtitle}</p>
+        <p>
+          {subParts && subParts.length === 2 ? (
+            <>
+              <span className="wr-sub-part">{subParts[0]}</span>
+              <span className="wr-sub-dot" aria-hidden> · </span>
+              <span className="wr-sub-part">{subParts[1]}</span>
+            </>
+          ) : (
+            subtitle
+          )}
+        </p>
       </div>
 
       <div
@@ -953,6 +1163,11 @@ function SealedStage({
               {onRetry && (
                 <button type="button" className="wr-btn wr-btn-primary" onClick={onRetry}>
                   Try again
+                </button>
+              )}
+              {onChangeWallet && (
+                <button type="button" className="wr-btn wr-btn-ghost" onClick={onChangeWallet}>
+                  Change wallet
                 </button>
               )}
               {onSolana && (
@@ -1064,56 +1279,18 @@ function heroSize(text: string): string {
   return `${Math.min(12.5, 88 / Math.max(1, text.length * 0.6)).toFixed(2)}cqw`;
 }
 
-/**
- * The hero figure's kinetic count-up: 0 → value over 600 ms (ease-out cubic) once `run` turns on, with
- * thousands separators and the hero's own prefix, decimals and suffix. The final frame shows `heroValue`
- * verbatim, so the card always lands on its exact text.
- */
-function useCountUp(card: WrappedCard, run: boolean, delayMs: number): string {
-  const target = card.heroValue;
-  const cu = card.countUp;
-  const format = useMemo(() => {
-    if (!cu) return null;
-    const d = cu.decimals ?? 0;
-    const nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-    return (n: number) => `${cu.prefix ?? ''}${nf.format(n)}${cu.suffix ?? ''}`;
-  }, [cu]);
-  const [text, setText] = useState(() => (run && format ? format(0) : target));
-  useEffect(() => {
-    if (!run || !cu || !format) {
-      setText(target);
-      return;
-    }
-    setText(format(0));
-    let raf = 0;
-    let start = 0;
-    const step = (now: number) => {
-      if (!start) start = now;
-      const p = Math.min(1, (now - start) / COUNT_MS);
-      if (p >= 1) {
-        setText(target);
-        return;
-      }
-      setText(format(cu.value * easeOutCubic(p)));
-      raf = requestAnimationFrame(step);
-    };
-    const t = window.setTimeout(() => {
-      raf = requestAnimationFrame(step);
-    }, delayMs);
-    return () => {
-      window.clearTimeout(t);
-      cancelAnimationFrame(raf);
-    };
-  }, [run, cu, format, target, delayMs]);
-  return text;
-}
-
-function HeroValue({ card, run, delayMs }: { card: WrappedCard; run: boolean; delayMs: number }) {
-  const text = useCountUp(card, run, delayMs);
+function HeroValue({ card, run, delayMs, mini }: { card: WrappedCard; run: boolean; delayMs: number; mini?: boolean }) {
+  const giant = !mini && card.layout === 'giant-number';
+  const size = giant ? 'clamp(52px, min(7.6vw, 16.5cqw), 82px)' : heroSize(card.heroValue);
   return (
-    <strong className="wr-hero-value wr-tab" style={{ '--hero': heroSize(card.heroValue) } as CSSProperties}>
-      {text}
-    </strong>
+    <MechanicalOdometer
+      value={card.heroValue}
+      animate={run && !mini && !!card.countUp}
+      delayMs={delayMs}
+      fontSize={size}
+      onSettle={() => sound.playOdometerTick()}
+      className="wr-hero-value wr-tab"
+    />
   );
 }
 
@@ -1169,7 +1346,40 @@ function RhythmChart({ card, interactive }: { card: WrappedCard; interactive: bo
  * so the line and bands are a stretched SVG while dots, badges and the cursor are HTML placed in percent.
  * Hovering scrubs the series; the footer then reads the hovered point instead of the shade note.
  */
-function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChart; accent: string; interactive: boolean }) {
+const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Maps a chart point label like "14 Jan" or "5 Feb" to its matching ridge timestamp.
+ *  Line charts use CoinGecko midnight-UTC close dates (`effectiveCloseDate`); DEX spike charts use UTC day labels. */
+function chartLabelToTs(label: string, world: WorldData, kind: WrappedChart['kind']): number | null {
+  const m = /^(\d{1,2})\s+([A-Za-z]{3})$/.exec(label.trim());
+  if (!m) return null;
+  const day = Number(m[1]);
+  const mon = SHORT_MONTHS.indexOf(m[2].toLowerCase()) + 1;
+  if (mon < 1) return null;
+  const suffix = `-${pad2(mon)}-${pad2(day)}`;
+  const daily = wrappedYearDaily(world, WRAPPED_YEAR_DAYS);
+  for (let i = daily.length - 1; i >= 0; i--) {
+    const key = kind === 'spikes' ? new Date(daily[i].ts).toISOString().slice(0, 10) : effectiveCloseDate(daily[i]);
+    if (key.endsWith(suffix)) return daily[i].ts;
+  }
+  return null;
+}
+
+function WrappedMomentChart({
+  chart,
+  accent,
+  interactive,
+  world,
+  isSummit = false,
+  onScrubTs,
+}: {
+  chart: WrappedChart;
+  accent: string;
+  interactive: boolean;
+  world: WorldData;
+  isSummit?: boolean;
+  onScrubTs?: (ts: number | null) => void;
+}) {
   const uid = useId().replace(/:/g, '');
   const [hover, setHover] = useState<number | null>(null);
   const n = chart.points.length;
@@ -1200,6 +1410,7 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
   }, [chart, line, n]);
 
   // Two pins close together stack their badges on opposite sides of their dots.
+  // On dense spike charts (Velocity), lift the peak callout cleanly ABOVE the bars so it never covers neighbors.
   const pins = useMemo(() => {
     const sorted = [...chart.pins].sort((a, b) => a.index - b.index);
     let prev: { x: number; below: boolean } | null = null;
@@ -1207,13 +1418,25 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
       const p = chart.points[pin.index];
       const x = geo.xPct(pin.index);
       const y = p ? geo.yPct(p.value) : 50;
-      let below = y < 46;
-      if (prev && Math.abs(x - prev.x) < 34 && prev.below === below) below = !below;
+      let below = line ? y < 46 : false;
+      if (line && prev && Math.abs(x - prev.x) < 34 && prev.below === below) below = !below;
       prev = { x, below };
       const anchor = x < 20 ? 'is-start' : x > 80 ? 'is-end' : '';
       return { ...pin, x, y, below, anchor, color: pin.accent ? ACCENT[pin.accent] : accent };
     });
-  }, [chart, geo, accent]);
+  }, [chart, geo, accent, line]);
+
+  useEffect(() => {
+    if (!onScrubTs) return;
+    if (hover === null) {
+      onScrubTs(null);
+      return;
+    }
+    const pt = chart.points[hover];
+    onScrubTs(pt ? chartLabelToTs(pt.label, world, chart.kind) : null);
+  }, [hover, chart.points, chart.kind, world, onScrubTs]);
+
+  useEffect(() => () => onScrubTs?.(null), [onScrubTs]);
   const pinned = new Set(chart.pins.map((p) => p.index));
 
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -1231,11 +1454,51 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
     const t = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
     setHover(line ? Math.round(t * (n - 1)) : Math.min(n - 1, Math.floor(t * n)));
   };
+  const defaultIdx = chart.pins[0]?.index ?? Math.max(0, n - 1);
+  const activeIdx = hover ?? defaultIdx;
+  const activePt = chart.points[activeIdx] ?? null;
   const hp = hover !== null ? chart.points[hover] : null;
   const caption = hp && hover !== null && !pinned.has(hover) ? `${hp.label} · ${hp.valueText}` : chart.shadeNote ?? '';
+  const pinSummary = chart.pins
+    .map((pin) => {
+      const pt = chart.points[pin.index];
+      return pt ? `${pin.label}: ${pt.label} ${pt.valueText}` : pin.label;
+    })
+    .join('. ');
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!interactive || n < 2) return;
+    const step = Math.max(1, Math.round(n / 12));
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      setHover((prev) => Math.min(n - 1, (prev ?? defaultIdx) + 1));
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      setHover((prev) => Math.max(0, (prev ?? defaultIdx) - 1));
+    } else if (e.key === 'PageUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      setHover((prev) => Math.min(n - 1, (prev ?? defaultIdx) + step));
+    } else if (e.key === 'PageDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      setHover((prev) => Math.max(0, (prev ?? defaultIdx) - step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      e.stopPropagation();
+      setHover(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      setHover(n - 1);
+    }
+  };
 
   return (
     <div className={`wr-visual is-chart is-${chart.kind}`}>
+      {pinSummary && <span className="wr-sr">{pinSummary}</span>}
       <div className="wr-chart-body">
         <div className="wr-chart-y" aria-hidden>
           <span className="wr-tab" style={{ top: '30%' }}>
@@ -1247,6 +1510,15 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
         </div>
         <div
           className="wr-chart-plot"
+          role={interactive && n > 1 ? 'slider' : undefined}
+          tabIndex={interactive && n > 1 ? 0 : undefined}
+          aria-label={interactive && n > 1 ? `Inspect chart from ${chart.xStartLabel} to ${chart.xEndLabel}` : undefined}
+          aria-valuemin={interactive && n > 1 ? 0 : undefined}
+          aria-valuemax={interactive && n > 1 ? n - 1 : undefined}
+          aria-valuenow={interactive && n > 1 ? activeIdx : undefined}
+          aria-valuetext={interactive && activePt ? `${activePt.label}, ${activePt.valueText}` : undefined}
+          onKeyDown={onKeyDown}
+          onBlur={() => setHover(null)}
           onPointerDown={(event) => {
             if (interactive && event.isPrimary && event.pointerType === 'touch') {
               touchStart.current = { x: event.clientX, y: event.clientY };
@@ -1265,7 +1537,7 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
               </linearGradient>
             </defs>
             {geo.bands.map((b, i) => (
-              <rect key={i} className="wr-chart-band" x={b.x * 10} y="0" width={b.w * 10} height="1000" />
+              <rect key={i} className="wr-chart-band" x={b.x * 10} y="290" width={b.w * 10} height="670" />
             ))}
           </svg>
           {line ? (
@@ -1290,7 +1562,13 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
             </span>
           )}
           {pins.map((p) => (
-            <span key={`${p.index}-${p.label}`} className="wr-pin" style={{ left: `${p.x}%`, top: `${p.y}%`, '--pin': p.color } as CSSProperties} aria-hidden>
+            <span
+              key={`${p.index}-${p.label}`}
+              className={`wr-pin${isSummit ? ' is-summit-pin' : ''}`}
+              style={{ left: `${p.x}%`, top: `${p.y}%`, '--pin': p.color } as CSSProperties}
+              aria-hidden
+            >
+              {isSummit && <i className="wr-summit-beam" />}
               <i className="wr-pin-dot" />
               <b className={`wr-pin-badge wr-tab ${p.below ? 'is-below' : 'is-above'} ${p.anchor}`}>{p.label}</b>
             </span>
@@ -1308,13 +1586,124 @@ function WrappedMomentChart({ chart, accent, interactive }: { chart: WrappedChar
   );
 }
 
-/** Alpenglow: the full 12.8 s TowerBFT ring against the 150 ms sliver of it Alpenglow now needs. */
-function ClockRings({ card }: { card: WrappedCard }) {
+/** Alpenglow: live 12.8 s TowerBFT sweep racing against Alpenglow's 150 ms target sliver. */
+function ClockRings({
+  card,
+  interactive,
+  reducedMotion,
+  onRaceChange,
+}: {
+  card: WrappedCard;
+  interactive: boolean;
+  reducedMotion: boolean;
+  onRaceChange?: (running: boolean) => void;
+}) {
   const rc = card.ringCompare!;
   const sec = (v: string) => (/ms$/.test(v) ? parseFloat(v.replace('~', '')) / 1000 : parseFloat(v));
-  const frac = Math.max(0.006, Math.min(1, sec(rc.innerValue) / Math.max(1e-6, sec(rc.outerValue))));
+  const outerSec = Math.max(0.5, sec(rc.outerValue));
+  const innerSec = Math.max(0.05, sec(rc.innerValue));
+  const frac = Math.max(0.012, Math.min(1, innerSec / outerSec));
   const [multiplier, ...qualifier] = rc.multiplier.split(' ');
   const ticks = Array.from({ length: 64 }, (_, i) => i);
+  const START_BEAT_SEC = 0.42;
+  const maxBlocks = Math.max(1, Math.round(outerSec / innerSec));
+  const [raceRun, setRaceRun] = useState(0);
+  const [phase, setPhase] = useState<'ready' | 'racing' | 'won' | 'done'>(() =>
+    !interactive || reducedMotion ? 'done' : 'ready',
+  );
+  const [tenthText, setTenthText] = useState(() => (interactive && !reducedMotion ? '0.0' : outerSec.toFixed(1)));
+  const [liveBlocks, setLiveBlocks] = useState(() => (!interactive || reducedMotion ? maxBlocks : 0));
+  const outerRef = useRef<SVGCircleElement>(null);
+  const innerRef = useRef<SVGCircleElement>(null);
+  const innerGlowRef = useRef<SVGCircleElement>(null);
+  const onRaceRef = useRef(onRaceChange);
+  onRaceRef.current = onRaceChange;
+  const targetSliverPct = Math.max(2.4, frac * 100);
+
+  useEffect(() => {
+    if (!interactive || reducedMotion) {
+      if (outerRef.current) outerRef.current.style.strokeDashoffset = '0';
+      if (innerRef.current) innerRef.current.style.strokeDasharray = `${targetSliverPct.toFixed(2)} 100`;
+      if (innerGlowRef.current) innerGlowRef.current.style.strokeDasharray = `${targetSliverPct.toFixed(2)} 100`;
+      setPhase('done');
+      setTenthText(outerSec.toFixed(1));
+      setLiveBlocks(maxBlocks);
+      onRaceRef.current?.(false);
+      return;
+    }
+    if (outerRef.current) outerRef.current.style.strokeDashoffset = '100';
+    if (innerRef.current) innerRef.current.style.strokeDasharray = '0 100';
+    if (innerGlowRef.current) innerGlowRef.current.style.strokeDasharray = '0 100';
+    setPhase('ready');
+    setTenthText('0.0');
+    setLiveBlocks(0);
+    onRaceRef.current?.(true);
+    let raf = 0;
+    let startedRace = false;
+    let firedInner = false;
+    let lastTenth = -1;
+    let lastBlocks = 0;
+    let totalElapsed = 0;
+    let lastNow = performance.now();
+    const step = (now: number) => {
+      const dt = document.hidden ? 0 : Math.min(0.1, (now - lastNow) / 1000);
+      lastNow = now;
+      totalElapsed += dt;
+      if (totalElapsed < START_BEAT_SEC) {
+        raf = requestAnimationFrame(step);
+        return;
+      }
+      if (!startedRace) {
+        startedRace = true;
+        setPhase('racing');
+      }
+      const elapsed = Math.min(outerSec, totalElapsed - START_BEAT_SEC);
+      const outerPct = Math.min(100, (elapsed / outerSec) * 100);
+      if (outerRef.current) outerRef.current.style.strokeDashoffset = (100 - outerPct).toFixed(2);
+      const innerProgress = Math.min(1, elapsed / Math.max(0.12, innerSec));
+      const innerLen = (targetSliverPct * innerProgress).toFixed(2);
+      if (innerRef.current) innerRef.current.style.strokeDasharray = `${innerLen} 100`;
+      if (innerGlowRef.current) innerGlowRef.current.style.strokeDasharray = `${innerLen} 100`;
+      const tenth = Math.floor(elapsed * 10);
+      if (tenth !== lastTenth) {
+        lastTenth = tenth;
+        setTenthText((tenth / 10).toFixed(1));
+      }
+      const blocks = Math.min(maxBlocks, Math.floor(elapsed / innerSec));
+      if (blocks !== lastBlocks) {
+        lastBlocks = blocks;
+        setLiveBlocks(blocks);
+      }
+      if (!firedInner && elapsed >= innerSec) {
+        firedInner = true;
+        setPhase('won');
+        sound.playAlpenglowPulse();
+      }
+      if (elapsed < outerSec) {
+        raf = requestAnimationFrame(step);
+      } else {
+        setPhase('done');
+        setTenthText(outerSec.toFixed(1));
+        setLiveBlocks(maxBlocks);
+        onRaceRef.current?.(false);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(raf);
+      onRaceRef.current?.(false);
+    };
+  }, [interactive, reducedMotion, outerSec, innerSec, maxBlocks, targetSliverPct, raceRun, card.id]);
+
+  const alpenglowDone = phase === 'won' || phase === 'done';
+  const raceFinished = phase === 'done';
+  const announcement =
+    phase === 'won'
+      ? `Alpenglow finished at ${rc.innerValue}; TowerBFT still running to ${rc.outerValue}.`
+      : phase === 'done'
+        ? `Race complete: ${rc.innerValue} versus ${rc.outerValue}.`
+        : '';
+
   return (
     <div className="wr-visual is-rings">
       <div className="wr-dial">
@@ -1323,24 +1712,87 @@ function ClockRings({ card }: { card: WrappedCard }) {
             <line key={i} x1="60" y1="3.5" x2="60" y2={i % 8 === 0 ? 8 : 6} className="wr-dial-tick" transform={`rotate(${(i * 360) / 64} 60 60)`} />
           ))}
           <circle cx="60" cy="60" r="46" className="wr-ring-track" />
-          <circle cx="60" cy="60" r="46" className="wr-ring-outer" pathLength={100} transform="rotate(-90 60 60)" />
-          <circle cx="60" cy="60" r="31" className="wr-ring-inner-track" />
-          <circle cx="60" cy="60" r="31" className="wr-ring-sliver-glow" pathLength={100} strokeDasharray={`${(frac * 100).toFixed(2)} 100`} transform="rotate(-90 60 60)" />
-          <circle cx="60" cy="60" r="31" className="wr-ring-sliver" pathLength={100} strokeDasharray={`${(frac * 100).toFixed(2)} 100`} transform="rotate(-90 60 60)" />
-          <circle cx="60" cy="29" r="4" className="wr-ring-pulse" />
+          <circle
+            ref={outerRef}
+            cx="60"
+            cy="60"
+            r="46"
+            className="wr-ring-outer is-live"
+            pathLength={100}
+            strokeDasharray="100 100"
+            style={{ strokeDashoffset: interactive && !reducedMotion ? '100' : '0' }}
+            transform="rotate(-90 60 60)"
+          />
+          <circle cx="60" cy="60" r="32" className={`wr-ring-inner-track${alpenglowDone ? ' is-lit' : ''}${alpenglowDone && !raceFinished ? ' is-beating' : ''}`} />
+          <circle
+            ref={innerGlowRef}
+            cx="60"
+            cy="60"
+            r="32"
+            className="wr-ring-sliver-glow"
+            pathLength={100}
+            strokeDasharray={interactive && !reducedMotion ? '0 100' : `${targetSliverPct.toFixed(2)} 100`}
+            transform="rotate(-90 60 60)"
+          />
+          <circle
+            ref={innerRef}
+            cx="60"
+            cy="60"
+            r="32"
+            className="wr-ring-sliver"
+            pathLength={100}
+            strokeDasharray={interactive && !reducedMotion ? '0 100' : `${targetSliverPct.toFixed(2)} 100`}
+            transform="rotate(-90 60 60)"
+          />
+          {alpenglowDone && <circle key={raceRun} cx="60" cy="28" r="2.8" className="wr-ring-pulse is-fired" />}
         </svg>
         <span className="wr-dial-badge wr-tab"><strong>{multiplier}</strong><small>{qualifier.join(' ')}</small></span>
+        {alpenglowDone && (
+          <span key={raceRun} className="wr-dial-callout wr-tab">
+            {rc.innerValue} target
+          </span>
+        )}
       </div>
-      <dl className="wr-ring-legend">
-        <div className="is-outer">
-          <dt>{rc.outerLabel}</dt>
-          <dd className="wr-tab">{rc.outerValue}</dd>
-        </div>
-        <div className="is-inner">
-          <dt>{rc.innerLabel}</dt>
-          <dd className="wr-tab">{rc.innerValue}</dd>
-        </div>
-      </dl>
+      <div className="wr-ring-side">
+        <dl className="wr-ring-legend">
+          <div className="is-outer">
+            <dt><i className="wr-ring-dot is-outer" aria-hidden />{rc.outerLabel}</dt>
+            <dd className="wr-tab">{rc.outerValue}</dd>
+          </div>
+          <div className={`is-inner${alpenglowDone ? ' is-won' : ''}`}>
+            <dt><i className="wr-ring-dot is-inner" aria-hidden />{rc.innerLabel}</dt>
+            <dd className="wr-tab">{rc.innerValue}</dd>
+          </div>
+        </dl>
+        {interactive && !reducedMotion && (
+          <div className="wr-ring-race-foot">
+            <div className="wr-ring-tally wr-tab">
+              <div className="wr-ring-tally-head">
+                <strong>{liveBlocks}</strong>
+                <span>{liveBlocks === 1 ? 'finality cycle' : 'finality cycles'}</span>
+              </div>
+              <span className="wr-ring-tally-sub">
+                {raceFinished
+                  ? `${rc.outerValue} TowerBFT vs ${rc.innerValue} Alpenglow`
+                  : `TowerBFT ${tenthText}s / ${rc.outerValue}`}
+              </span>
+            </div>
+            <span className="wr-sr" aria-live="polite" aria-atomic="true">
+              {announcement}
+            </span>
+            <button
+              type="button"
+              className="wr-ring-replay"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRaceRun((n) => n + 1);
+              }}
+            >
+              ↺ {raceFinished ? 'Replay race' : 'Restart'}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1459,32 +1911,103 @@ function Podium({ card }: { card: WrappedCard }) {
   );
 }
 
-/** The wallet's day: 24 UTC-hour spokes, the peak hour in warm gold. */
-function SolanaClock({ card }: { card: WrappedCard }) {
+/** The wallet's day: 24 interactive UTC-hour spokes, single keyboard slider, sticky touch tap. */
+function SolanaClock({ card, interactive }: { card: WrappedCard; interactive: boolean }) {
   const hours = card.clockHours ?? [];
   const max = Math.max(1, ...hours);
   const peak = hours.reduce((best, v, h) => (v > hours[best] ? h : best), 0);
+  const [pinned, setPinned] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const activeHour = hovered ?? pinned ?? peak;
+  const activeCount = hours[activeHour] ?? 0;
   const r0 = 18;
   const len = 26;
+  const nightR = r0 + len + 2;
+  const arcPoint = (deg: number) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return `${(60 + Math.cos(a) * nightR).toFixed(2)},${(60 + Math.sin(a) * nightR).toFixed(2)}`;
+  };
   return (
     <div className="wr-visual is-clock">
-      <div className="wr-clock">
+      <div
+        className="wr-clock"
+        role={interactive ? 'slider' : undefined}
+        tabIndex={interactive ? 0 : undefined}
+        aria-label={interactive ? 'Inspect UTC hour activity' : undefined}
+        aria-valuemin={interactive ? 0 : undefined}
+        aria-valuemax={interactive ? 23 : undefined}
+        aria-valuenow={interactive ? activeHour : undefined}
+        aria-valuetext={interactive ? `${pad2(activeHour)}:00 UTC, ${activeCount} ${activeCount === 1 ? 'move' : 'moves'}` : undefined}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') setHovered(null);
+        }}
+        onKeyDown={(e) => {
+          if (!interactive) return;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            const next = (activeHour + 1) % 24;
+            setHovered(null);
+            setPinned(next);
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            e.stopPropagation();
+            const prev = (activeHour + 23) % 24;
+            setHovered(null);
+            setPinned(prev);
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            setHovered(null);
+            setPinned(0);
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            setHovered(null);
+            setPinned(23);
+          }
+        }}
+      >
         <svg viewBox="0 0 120 120" aria-hidden>
-          <circle cx="60" cy="60" r={r0 + len + 2} className="wr-clock-face" />
+          <circle cx="60" cy="60" r={nightR} className="wr-clock-face" />
+          <path
+            d={`M60,60 L${arcPoint(315)} A${nightR},${nightR} 0 0 1 ${arcPoint(90)} Z`}
+            className="wr-clock-night"
+          />
           <circle cx="60" cy="60" r={r0 - 3} className="wr-clock-core" />
           {hours.map((v, h) => {
             const a = ((h * 15 - 90) * Math.PI) / 180;
-            const r1 = r0 + Math.max(1.2, (v / max) * len);
+            const r1 = r0 + Math.max(1.8, (v / max) * len);
+            const isActive = h === activeHour && (hovered !== null || pinned !== null);
             return (
-              <line
+              <g
                 key={h}
-                className={`wr-clock-spoke${h === peak ? ' is-peak' : ''}`}
-                x1={(60 + Math.cos(a) * r0).toFixed(2)}
-                y1={(60 + Math.sin(a) * r0).toFixed(2)}
-                x2={(60 + Math.cos(a) * r1).toFixed(2)}
-                y2={(60 + Math.sin(a) * r1).toFixed(2)}
-                style={{ '--i': h } as CSSProperties}
-              />
+                className={interactive ? 'wr-clock-hit' : undefined}
+                onPointerEnter={(e) => {
+                  if (interactive && e.pointerType === 'mouse') setHovered(h);
+                }}
+                onClick={(e) => {
+                  if (!interactive) return;
+                  e.stopPropagation();
+                  setHovered(null);
+                  setPinned((prev) => (prev === h ? null : h));
+                }}
+              >
+                <line
+                  x1={(60 + Math.cos(a) * (r0 - 2)).toFixed(2)}
+                  y1={(60 + Math.sin(a) * (r0 - 2)).toFixed(2)}
+                  x2={(60 + Math.cos(a) * (r0 + len + 2)).toFixed(2)}
+                  y2={(60 + Math.sin(a) * (r0 + len + 2)).toFixed(2)}
+                  stroke="transparent"
+                  strokeWidth="8"
+                />
+                <line
+                  className={`wr-clock-spoke${h === peak ? ' is-peak' : ''}${isActive ? ' is-active' : ''}${v === 0 ? ' is-zero' : ''}`}
+                  x1={(60 + Math.cos(a) * r0).toFixed(2)}
+                  y1={(60 + Math.sin(a) * r0).toFixed(2)}
+                  x2={(60 + Math.cos(a) * r1).toFixed(2)}
+                  y2={(60 + Math.sin(a) * r1).toFixed(2)}
+                  style={{ '--i': h } as CSSProperties}
+                />
+              </g>
             );
           })}
           <circle cx="60" cy="60" r="2.4" fill={GOLD} />
@@ -1494,6 +2017,11 @@ function SolanaClock({ card }: { card: WrappedCard }) {
         {peak !== 12 && <span className="wr-clock-label is-bottom wr-tab">12:00</span>}
         {peak !== 18 && <span className="wr-clock-label is-left wr-tab">18:00</span>}
       </div>
+      {interactive && (
+        <span className="wr-clock-readout wr-tab" aria-live="polite">
+          {hovered === null && pinned === null ? 'Peak · ' : ''}{pad2(activeHour)}:00 UTC · {activeCount.toLocaleString('en-US')} {activeCount === 1 ? 'move' : 'moves'}
+        </span>
+      )}
     </div>
   );
 }
@@ -1545,23 +2073,25 @@ function DualClient({ card }: { card: WrappedCard }) {
   );
 }
 
-function CardVisual({ card, world, seed, reducedMotion, interactive, sweep }: {
+function CardVisual({ card, world, seed, reducedMotion, interactive, sweep, onRaceChange, onScrubTs }: {
   card: WrappedCard;
   world: WorldData;
   seed: string;
   reducedMotion: boolean;
   interactive: boolean;
   sweep: boolean;
+  onRaceChange?: (running: boolean) => void;
+  onScrubTs?: (ts: number | null) => void;
 }) {
   const bright = card.palette?.[0] ?? ACCENT[card.accent];
   if (card.firstSwapVisual) return <FirstSwapDial data={card.firstSwapVisual} />;
   if (card.ladderVisual) return <PriceLadder data={card.ladderVisual} />;
   if (card.shieldVisual) return <SpamShield data={card.shieldVisual} />;
-  if (card.ringCompare) return <ClockRings card={card} />;
+  if (card.ringCompare) return <ClockRings card={card} interactive={interactive} reducedMotion={reducedMotion} onRaceChange={onRaceChange} />;
   if (card.podium?.length) return <Podium card={card} />;
-  if (card.visualKind === 'solana-clock' && card.clockHours?.length === 24) return <SolanaClock card={card} />;
+  if (card.visualKind === 'solana-clock' && card.clockHours?.length === 24) return <SolanaClock card={card} interactive={interactive} />;
   if (card.visualKind === 'dual-client' && (card.bars?.length ?? 0) >= 2) return <DualClient card={card} />;
-  if (card.chart) return <WrappedMomentChart chart={card.chart} accent={bright} interactive={interactive} />;
+  if (card.chart) return <WrappedMomentChart chart={card.chart} accent={bright} interactive={interactive} world={world} isSummit={card.id === 'summit'} onScrubTs={onScrubTs} />;
   if (card.split) {
     const side = (s: NonNullable<WrappedCard['split']>['left']) => (
       <div className={`wr-split-side is-${s.tone ?? 'default'}`}>
@@ -1609,63 +2139,96 @@ function CardVisual({ card, world, seed, reducedMotion, interactive, sweep }: {
   );
 }
 
-/** The flat-vector card back: obsidian field, double hairline frame, compass-star ring and the Origins mark. */
-function CardBack({ holo }: { holo: boolean }) {
+/** The flat-vector card back: obsidian collector slab with provenance header, compass-star emblem, and data ledger. */
+function CardBack({ holo, card, deck }: { holo: boolean; card?: WrappedCard; deck?: WrappedDeck }) {
   const uid = useId().replace(/:/g, '');
   const ticks = Array.from({ length: 24 }, (_, i) => i * 15);
+  const serial = card?.serial ?? 'SOL-2026';
+  const stamp = deck?.packStamp ?? 'EDITION 2026';
+  const windowLabel = deck?.windowLabel ?? 'LAST 12 MONTHS';
+  const source = card?.source ?? 'CoinGecko Pro · DeFiLlama';
+  const count = deck?.cards.length ?? 9;
+  const backLabel = `${stamp}. ${serial}. Origins, ${count} verified moments. ${windowLabel}. Sources: ${source}.`;
   return (
-    <div className={`wr-card-back${holo ? ' is-holo' : ''}`} aria-hidden>
-      <svg viewBox="0 0 250 350" preserveAspectRatio="xMidYMid slice" aria-hidden>
+    <div className={`wr-card-back${holo ? ' is-holo' : ''}`} aria-hidden={!holo || undefined}>
+      <svg
+        viewBox="0 0 280 340"
+        preserveAspectRatio="xMidYMid meet"
+        role={holo ? 'img' : undefined}
+        aria-label={holo ? backLabel : undefined}
+        aria-hidden={holo ? undefined : true}
+      >
         <defs>
-          <pattern id={`l${uid}`} width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45 125 175)">
+          <pattern id={`l${uid}`} width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45 140 170)">
             <path d="M0 0H18M0 0V18" stroke="#f4f1ea" strokeOpacity="0.05" strokeWidth="1" fill="none" />
           </pattern>
         </defs>
-        <rect x="16" y="16" width="218" height="318" rx="8" fill={`url(#l${uid})`} />
-        <rect x="9.5" y="9.5" width="231" height="331" rx="12" fill="none" stroke="#f4f1ea" strokeOpacity="0.3" />
-        <rect x="16" y="16" width="218" height="318" rx="8" fill="none" style={{ stroke: 'var(--accent)' }} strokeOpacity="0.55" strokeWidth="0.9" />
+        <rect x="16" y="16" width="248" height="308" rx="8" fill={`url(#l${uid})`} />
+        <rect x="9.5" y="9.5" width="261" height="321" rx="12" fill="none" stroke="#f4f1ea" strokeOpacity="0.3" />
+        <rect x="16" y="16" width="248" height="308" rx="8" fill="none" style={{ stroke: 'var(--accent)' }} strokeOpacity="0.55" strokeWidth="0.9" />
         {[
           [16, 16],
-          [234, 16],
-          [16, 334],
-          [234, 334],
-          [125, 16],
-          [125, 334],
+          [264, 16],
+          [16, 324],
+          [264, 324],
+          [140, 16],
+          [140, 324],
         ].map(([x, y]) => (
-          <path key={`${x}-${y}`} d={`M${x} ${y - 5} L${x + 5} ${y} L${x} ${y + 5} L${x - 5} ${y}Z`} style={{ fill: 'var(--accent)' }} />
+          <path key={`${x}-${y}`} d={`M${x} ${y - 4.5} L${x + 4.5} ${y} L${x} ${y + 4.5} L${x - 4.5} ${y}Z`} style={{ fill: 'var(--accent)' }} />
         ))}
-        <circle cx="125" cy="160" r="74" style={{ fill: 'var(--accent)' }} opacity="0.07" />
-        <circle cx="125" cy="160" r="64" fill="none" style={{ stroke: 'var(--accent)' }} strokeOpacity="0.55" strokeWidth="1" />
+        {holo && (
+          <>
+            <text x="140" y="38" textAnchor="middle" fill={GOLD} fontSize="8.5" fontWeight="700" letterSpacing="1.6">
+              {stamp.toUpperCase()}
+            </text>
+            <text x="140" y="52" textAnchor="middle" fill="#f4f1ea" fillOpacity="0.82" fontSize="8" fontWeight="600" letterSpacing="1.1">
+              {serial}
+            </text>
+          </>
+        )}
+        <circle cx="140" cy="146" r="64" style={{ fill: 'var(--accent)' }} opacity="0.08" />
+        <circle cx="140" cy="146" r="54" fill="none" style={{ stroke: 'var(--accent)' }} strokeOpacity="0.55" strokeWidth="1" />
         {ticks.map((a) => (
           <line
             key={a}
-            x1="125"
-            y1={a % 90 === 0 ? 92 : 96}
-            x2="125"
-            y2="101"
+            x1="140"
+            y1={a % 90 === 0 ? 88 : 92}
+            x2="140"
+            y2="97"
             stroke="#f4f1ea"
-            strokeOpacity={a % 90 === 0 ? 0.7 : 0.28}
+            strokeOpacity={a % 90 === 0 ? 0.72 : 0.28}
             strokeWidth="1"
-            transform={`rotate(${a} 125 160)`}
+            transform={`rotate(${a} 140 146)`}
           />
         ))}
         <path
-          d="M125 74 L134 151 L211 160 L134 169 L125 246 L116 169 L39 160 L116 151Z"
+          d="M140 72 L148 138 L214 146 L148 154 L140 220 L132 154 L66 146 L132 138Z"
           style={{ fill: 'var(--accent)', stroke: 'var(--accent)' }}
           fillOpacity="0.14"
           strokeOpacity="0.6"
           strokeWidth="0.9"
         />
-        <circle cx="125" cy="160" r="32" style={{ fill: 'var(--p3)' }} stroke={GOLD} strokeWidth="1.4" />
-        <svg x="102" y="145" width="46" height="30" viewBox="31 -54 53 35">
+        <circle cx="140" cy="146" r="28" style={{ fill: 'var(--p3)' }} stroke={GOLD} strokeWidth="1.4" />
+        <svg x="118" y="132" width="44" height="28" viewBox="31 -54 53 35">
           <ArtSprite name="mark" />
         </svg>
-        <text x="125" y="292" textAnchor="middle" className="wr-back-word" fill="#f4f1ea">
+        <text x="140" y="246" textAnchor="middle" className="wr-back-word" fill="#f4f1ea">
           ORIGINS
         </text>
-        <text x="125" y="311" textAnchor="middle" className="wr-back-sub" style={{ fill: 'var(--accent)' }}>
-          SOLANA WRAPPED
+        <text x="140" y="263" textAnchor="middle" className="wr-back-sub" style={{ fill: 'var(--accent)' }}>
+          {holo ? `${count} VERIFIED MOMENTS` : 'SOLANA WRAPPED'}
         </text>
+        {holo && (
+          <>
+            <line x1="52" y1="276" x2="228" y2="276" stroke="#f4f1ea" strokeOpacity="0.16" strokeWidth="0.8" />
+            <text x="140" y="292" textAnchor="middle" fill="#f4f1ea" fillOpacity="0.86" fontSize="8.5" fontWeight="600" letterSpacing="0.4">
+              {windowLabel}
+            </text>
+            <text x="140" y="307" textAnchor="middle" fill="#f4f1ea" fillOpacity="0.58" fontSize="7.5" fontWeight="500">
+              {source}
+            </text>
+          </>
+        )}
       </svg>
     </div>
   );
@@ -1677,7 +2240,35 @@ function CardBack({ holo }: { holo: boolean }) {
  */
 type FlipMode = 'none' | 'enter' | 'suspense' | 'boss';
 
-function CardTitle({ text, kinetic }: { text: string; kinetic: boolean }) {
+function CardTitle({
+  text,
+  kinetic,
+  breakSentences = false,
+  breakColon = false,
+}: {
+  text: string;
+  kinetic: boolean;
+  breakSentences?: boolean;
+  breakColon?: boolean;
+}) {
+  const sentences = breakSentences && text.includes('. ') ? text.split(/(?<=\.)\s+/) : null;
+  if (sentences && sentences.length === 2) {
+    return (
+      <h3 className="wr-card-title is-sentences" aria-label={text}>
+        <span>{sentences[0]}</span>
+        <span>{sentences[1]}</span>
+      </h3>
+    );
+  }
+  const colonParts = breakColon && text.includes(': ') ? text.split(/(?<=:)\s+/) : null;
+  if (colonParts && colonParts.length === 2) {
+    return (
+      <h3 className="wr-card-title is-sentences is-colon" aria-label={text}>
+        <span className="wr-title-lead">{colonParts[0]}</span>
+        <span>{colonParts[1]}</span>
+      </h3>
+    );
+  }
   if (!kinetic) return <h3 className="wr-card-title">{text}</h3>;
   const words = text.split(/\s+/).filter(Boolean);
   return (
@@ -1704,6 +2295,9 @@ function CollectorCard({
   interactive = false,
   mini = false,
   onActivate,
+  onRaceChange,
+  onScrubTs,
+  flippedBack = false,
   label,
   className = '',
 }: {
@@ -1720,6 +2314,10 @@ function CollectorCard({
   /** Binder miniature: short serial, fine print hidden. */
   mini?: boolean;
   onActivate?: () => void;
+  onRaceChange?: (running: boolean) => void;
+  onScrubTs?: (ts: number | null) => void;
+  /** Interactive inspection of the embossed Holo card back after reveal. */
+  flippedBack?: boolean;
   label?: string;
   className?: string;
 }) {
@@ -1753,16 +2351,20 @@ function CollectorCard({
   const run = kinetic && !reducedMotion;
   // A holo whose title is its hero value names the edition instead of saying it twice.
   const title = card.title === card.heroValue ? deck.packEdition : card.title;
+  const isWalletSpeciesHolo = holo && !mini && deck.kind === 'wallet' && card.title !== card.heroValue;
   const dual = card.visualKind === 'dual-client' && (card.bars?.length ?? 0) >= 2;
   const visualHasHero = !mini && !!(card.ringCompare || card.firstSwapVisual || card.ladderVisual || card.shieldVisual || card.podium?.length);
   const stats = !mini && (card.ladderVisual || card.shieldVisual) ? [] : card.stats.filter((stat) => mini || !card.ringCompare || stat.label !== 'Before');
-  const titleNode = <CardTitle text={title} kinetic={run} />;
-  const chartFirst = !mini && card.layout === 'chart-first';
-  const heroFirst = !mini && card.layout === 'giant-number';
-  const visual = <CardVisual card={card} world={world} seed={deck.packStamp} reducedMotion={reducedMotion} interactive={interactive} sweep={run} />;
+  const titleNode = <CardTitle text={title} kinetic={run} breakSentences={holo && !mini} breakColon={!mini && card.id === 'impact'} />;
+  const isSummitHero = !mini && !holo && card.id === 'summit';
+  const isImpactSplit = !mini && !holo && card.id === 'impact';
+  const isVelocityStage = !mini && !holo && card.id === 'dex-velocity';
+  const chartFirst = !mini && card.layout === 'chart-first' && !isSummitHero && !isImpactSplit;
+  const heroFirst = !mini && card.layout === 'giant-number' && !isVelocityStage;
+  const visual = <CardVisual card={card} world={world} seed={deck.packStamp} reducedMotion={reducedMotion} interactive={interactive} sweep={run} onRaceChange={onRaceChange} onScrubTs={onScrubTs} />;
   const hero = (!visualHasHero || card.newsTag) && (
     <div className="wr-card-hero">
-      {!visualHasHero && <HeroValue card={card} run={run} delayMs={kineticDelay} />}
+      {!visualHasHero && <HeroValue card={card} run={run} delayMs={kineticDelay} mini={mini} />}
       {!visualHasHero && card.heroSub && <span className="wr-hero-sub">{card.heroSub}</span>}
       {card.newsTag && (
         <span className="wr-news">
@@ -1772,10 +2374,35 @@ function CollectorCard({
       )}
     </div>
   );
+  const statsAndSource = (
+    <>
+      {card.callbackLine && !mini && <span className="wr-callback">{card.callbackLine}</span>}
+      {card.note && <p className="wr-card-note">{card.note}</p>}
+      {holo && card.traits && card.traits.length > 0 && (
+        <div className="wr-traits">
+          {card.traits.map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+        </div>
+      )}
+      {!dual && stats.length > 0 && (
+        <dl className={`wr-card-stats${holo ? ' is-grid' : ''}`}>
+          {stats.map((s, i) => (
+            <div key={s.label} className={`is-${s.tone ?? 'default'}`} style={{ '--i': i } as CSSProperties}>
+              <dt>{s.label}</dt>
+              <dd className="wr-tab">{s.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="wr-card-source">{card.source}</p>
+    </>
+  );
   return (
     <div
       ref={ref}
-      className={`wr-card is-${card.rarity}${card.layout ? ` layout-${card.layout}` : ''}${flip !== 'none' ? ` is-flip-${flip}` : ''}${run ? ' is-kinetic' : ''}${mini ? ' is-mini' : ''}${onActivate ? ' is-clickable' : ''} ${className}`}
+      data-card={card.id}
+      className={`wr-card is-${card.rarity}${card.layout ? ` layout-${card.layout}` : ''}${isSummitHero ? ' is-summit-hero' : ''}${isImpactSplit ? ' is-impact-split' : ''}${isVelocityStage ? ' is-velocity-stage' : ''}${flip !== 'none' ? ` is-flip-${flip}` : ''}${flippedBack ? ' is-inspected-back' : ''}${run ? ' is-kinetic' : ''}${mini ? ' is-mini' : ''}${onActivate ? ' is-clickable' : ''} ${className}`}
       style={{ ...paletteVars(palette), '--kd': `${kineticDelay}ms` } as CSSProperties}
       onPointerMove={onMove}
       onPointerLeave={onLeave}
@@ -1795,37 +2422,74 @@ function CollectorCard({
                 </span>
                 <span className={`wr-rarity is-${card.rarity}`}>{card.rarityLabel}</span>
               </div>}
-              {card.kicker && holo && !mini && <p className="wr-card-kicker wr-tab">{card.kicker}</p>}
-              {heroFirst && <div className="wr-slide-copy">{hero}{titleNode}</div>}
-              {!chartFirst && !heroFirst && titleNode}
-              {visual}
-              <div className="wr-slide-detail">
-                {chartFirst && titleNode}
-                {!heroFirst && hero}
-                {card.callbackLine && !mini && <span className="wr-callback">{card.callbackLine}</span>}
-                {card.note && <p className="wr-card-note">{card.note}</p>}
-                {holo && card.traits && card.traits.length > 0 && (
-                  <div className="wr-traits">
-                    {card.traits.map((t) => (
-                      <span key={t}>{t}</span>
-                    ))}
-                  </div>
-                )}
-                {!dual && stats.length > 0 && (
-                  <dl className={`wr-card-stats${holo ? ' is-grid' : ''}`}>
-                    {stats.map((s, i) => (
-                      <div key={s.label} className={`is-${s.tone ?? 'default'}`} style={{ '--i': i } as CSSProperties}>
-                        <dt>{s.label}</dt>
-                        <dd className="wr-tab">{s.value}</dd>
+              {card.kicker && holo && !mini && (
+                <p className="wr-card-kicker wr-tab">
+                  {isWalletSpeciesHolo ? `${card.kicker} · ${title.toUpperCase()} ARCHETYPE` : card.kicker}
+                </p>
+              )}
+              {isSummitHero ? (
+                <div className="wr-summit-panorama">
+                  <div className="wr-summit-chart">{visual}</div>
+                  {titleNode}
+                  <div className="wr-summit-shelf">
+                    <div className="wr-summit-main">
+                      <div className="wr-card-hero">
+                        <HeroValue card={card} run={run} delayMs={kineticDelay} mini={mini} />
+                        {card.heroSub && <span className="wr-hero-sub">{card.heroSub}</span>}
                       </div>
-                    ))}
-                  </dl>
-                )}
-                <p className="wr-card-source">{card.source}</p>
-              </div>
+                    </div>
+                    <div className="wr-summit-aside">
+                      {card.newsTag && (
+                        <span className="wr-news">
+                          <i aria-hidden />
+                          {card.newsTag}
+                        </span>
+                      )}
+                      {statsAndSource}
+                    </div>
+                  </div>
+                </div>
+              ) : isImpactSplit ? (
+                <div className="wr-impact-grid">
+                  <div className="wr-impact-copy">
+                    {titleNode}
+                    {hero}
+                    <div className="wr-slide-detail">{statsAndSource}</div>
+                  </div>
+                  <div className="wr-impact-chart">{visual}</div>
+                </div>
+              ) : isVelocityStage ? (
+                <div className="wr-velocity-layout">
+                  <div className="wr-velocity-banner">
+                    {titleNode}
+                    <HeroValue card={card} run={run} delayMs={kineticDelay} mini={mini} />
+                    <div className="wr-velocity-strip">
+                      {card.heroSub && <span className="wr-velocity-pill">{card.heroSub}</span>}
+                      {stats.map((s) => (
+                        <span key={s.label} className="wr-velocity-pill">
+                          <em>{s.label}</em> <strong className="wr-tab">{s.value}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="wr-velocity-chart">{visual}</div>
+                  <p className="wr-card-source wr-velocity-source">{card.source}</p>
+                </div>
+              ) : (
+                <>
+                  {heroFirst && <div className="wr-slide-copy">{titleNode}{hero}</div>}
+                  {!chartFirst && !heroFirst && !isWalletSpeciesHolo && titleNode}
+                  {visual}
+                  <div className="wr-slide-detail">
+                    {chartFirst && titleNode}
+                    {!heroFirst && hero}
+                    {statsAndSource}
+                  </div>
+                </>
+              )}
             </div>
           </div>
-          {flip !== 'none' && <CardBack holo={holo} />}
+          {(flip !== 'none' || holo) && <CardBack holo={holo} card={card} deck={deck} />}
         </div>
       </div>
     </div>
@@ -1868,12 +2532,18 @@ function useShareActions(
   world: WorldData,
   active: boolean,
   shareInFlightRef: RefObject<boolean>,
+  privacy?: CollectorPrivacy,
   card?: WrappedCard,
   onSharing?: (sharing: boolean) => void,
 ) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<ShareNote>(null);
   const noteTimer = useRef(0);
+  const safeDeck = useMemo(() => sanitizeDeckForExport(deck, privacy), [deck, privacy]);
+  const safeCard = useMemo(
+    () => (card ? safeDeck.cards.find((c) => c.id === card.id) ?? card : undefined),
+    [safeDeck, card],
+  );
   /** The 9:16 story PNG, rendered ahead of time on share-sheet devices so the tap still counts as a gesture. */
   const story = useRef<Promise<Blob> | null>(null);
   useEffect(() => () => window.clearTimeout(noteTimer.current), []);
@@ -1890,10 +2560,10 @@ function useShareActions(
   useEffect(() => {
     story.current = null;
     if (!active || !canShareFiles) return;
-    const p = renderCollectorCardBlob(deck, world, '9:16', card);
+    const p = renderCollectorCardBlob(deck, world, '9:16', card, { privacy });
     p.catch(() => undefined);
     story.current = p;
-  }, [active, canShareFiles, card, deck, world]);
+  }, [active, canShareFiles, card, deck, world, privacy]);
 
   const flash = (n: ShareNote) => {
     setNote(n);
@@ -1907,18 +2577,19 @@ function useShareActions(
     setBusy(true);
     setNote(null);
     onSharing?.(true);
-    const url = shareUrl(deck, card);
-    const text = card
-      ? [card.title, card.title.includes(card.heroValue) ? '' : card.heroValue, card.heroSub].filter(Boolean).join(' ')
-      : deck.shareText;
+    const snapPrivacy = privacy ? { ...privacy } : undefined;
+    const url = shareUrl(deck, card, snapPrivacy);
+    const text = safeCard
+      ? [safeCard.title, safeCard.title.includes(safeCard.heroValue) ? '' : safeCard.heroValue, safeCard.heroSub].filter(Boolean).join(' ')
+      : safeDeck.shareText;
     try {
       if (typeof navigator.share === 'function' && canShareFiles) {
         try {
           const files = [
-            new File([await (story.current ?? renderCollectorCardBlob(deck, world, '9:16', card))],
-              collectorCardFileName(deck, '9:16', card), { type: 'image/png' }),
+            new File([await (story.current ?? renderCollectorCardBlob(deck, world, '9:16', card, { privacy: snapPrivacy }))],
+              collectorCardFileName(deck, '9:16', card, snapPrivacy), { type: 'image/png' }),
           ];
-          await navigator.share({ files, title: deck.packTitle, text, url });
+          await navigator.share({ files, title: safeDeck.packTitle, text, url });
           flash({ ok: true, text: 'Shared!' });
           return;
         } catch (err) {
@@ -1927,7 +2598,7 @@ function useShareActions(
       }
       const copying = copyShareText(url);
       const ratio = window.matchMedia('(pointer: coarse)').matches ? '9:16' : '4:5';
-      const [saved, copied] = await Promise.allSettled([downloadCollectorCard(deck, world, ratio, card), copying]);
+      const [saved, copied] = await Promise.allSettled([downloadCollectorCard(deck, world, ratio, card, { privacy: snapPrivacy }), copying]);
       const didCopy = copied.status === 'fulfilled' && copied.value;
       flash(saved.status === 'fulfilled'
         ? { ok: true, text: didCopy ? 'Saved PNG & copied link!' : 'Saved PNG!' }
@@ -1942,8 +2613,9 @@ function useShareActions(
   const save = async (ratio: '4:5' | '9:16') => {
     if (busy) return;
     setBusy(true);
+    const snapPrivacy = privacy ? { ...privacy } : undefined;
     try {
-      await downloadCollectorCard(deck, world, ratio, card);
+      await downloadCollectorCard(deck, world, ratio, card, { privacy: snapPrivacy });
       flash({ ok: true, text: `Saved ${ratio} PNG!` });
     } catch (err) {
       flash({ ok: false, text: err instanceof Error ? err.message : 'Could not save the PNG.' });
@@ -1953,7 +2625,7 @@ function useShareActions(
   };
 
   const postX = () => {
-    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(deck.shareText)}&url=${encodeURIComponent(shareUrl(deck))}`;
+    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(safeDeck.shareText)}&url=${encodeURIComponent(shareUrl(deck, undefined, privacy))}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -2012,14 +2684,15 @@ const BURST = Array.from({ length: 16 }, (_, i) => ({
   shape: i % 2 ? 'star' : 'diamond',
 }));
 
-function MomentShare({ card, deck, world, shareInFlightRef, onSharing }: {
+function MomentShare({ card, deck, world, privacy, shareInFlightRef, onSharing }: {
   card: WrappedCard;
   deck: WrappedDeck;
   world: WorldData;
+  privacy: CollectorPrivacy;
   shareInFlightRef: RefObject<boolean>;
   onSharing: (sharing: boolean) => void;
 }) {
-  const { note, busy, share } = useShareActions(deck, world, true, shareInFlightRef, card, onSharing);
+  const { note, busy, share } = useShareActions(deck, world, true, shareInFlightRef, privacy, card, onSharing);
   return (
     <div className="wr-moment-share">
       <span role="status">{note?.text}</span>
@@ -2038,44 +2711,58 @@ function RevealStage({
   deck,
   shareInFlightRef,
   world,
+  privacy,
   index,
   maxSeen,
   holoRevealed,
   onHoloRevealed,
+  onFinaleApex,
   desktop,
   reducedMotion,
   onGo,
   ledgerOpen,
+  studioOpen,
+  onOpenStudio,
   onSpread,
   onRipAgain,
   onWalletPack,
   onShorts,
   onLedger,
+  onScrubTs,
+  onCelebrate,
 }: {
   deck: WrappedDeck;
   shareInFlightRef: RefObject<boolean>;
   world: WorldData;
+  privacy: CollectorPrivacy;
   index: number;
   maxSeen: number;
   holoRevealed: boolean;
   onHoloRevealed: () => void;
+  onFinaleApex: () => void;
   desktop: boolean;
   reducedMotion: boolean;
   onGo: (i: number) => void;
   ledgerOpen: boolean;
+  studioOpen: boolean;
+  onOpenStudio: () => void;
   onSpread: () => void;
   onRipAgain: () => void;
   onWalletPack: () => void;
   onShorts: () => void;
   onLedger?: () => void;
+  onScrubTs?: (ts: number | null) => void;
+  onCelebrate?: () => void;
 }) {
   const total = deck.cards.length;
   const card = deck.cards[index];
   const finale = index === total - 1;
-  const share = useShareActions(deck, world, finale, shareInFlightRef);
+  const share = useShareActions(deck, world, finale, shareInFlightRef, privacy);
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
   const [chartHover, setChartHover] = useState(false);
+  const [raceActive, setRaceActive] = useState(false);
+  const [flippedBack, setFlippedBack] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
@@ -2087,7 +2774,7 @@ function RevealStage({
   const ignoreTap = useRef(false);
   const touchTap = useRef(false);
   const timed = !finale && !reducedMotion;
-  const storyPaused = paused || held || chartHover || keyboardFocus || sharing || moreOpen || ledgerOpen || hidden;
+  const storyPaused = paused || held || chartHover || raceActive || keyboardFocus || sharing || moreOpen || ledgerOpen || studioOpen || hidden;
 
   useEffect(() => {
     const syncVisibility = () => setHidden(document.hidden);
@@ -2097,8 +2784,13 @@ function RevealStage({
 
   useEffect(() => {
     setChartHover(false);
-    if (!finale) setMoreOpen(false);
-  }, [card.id, finale]);
+    if (!card.ringCompare) setRaceActive(false);
+    if (!finale) {
+      setMoreOpen(false);
+      setFlippedBack(false);
+    }
+    onScrubTs?.(null);
+  }, [card.id, card.ringCompare, finale, onScrubTs]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -2150,6 +2842,8 @@ function RevealStage({
 
   // The boss pull: the first arrival at the Holo in a pack waits face-down, then flips.
   const [boss, setBoss] = useState<BossPhase>(null);
+  const onFinaleApexRef = useRef(onFinaleApex);
+  onFinaleApexRef.current = onFinaleApex;
   useLayoutEffect(() => {
     if (!finale) {
       setBoss(null);
@@ -2160,6 +2854,7 @@ function RevealStage({
       sound.playAnticipationPulse();
     } else {
       setBoss(null);
+      onFinaleApexRef.current();
       sound.playHoloReveal();
     }
     if (!holoRevealed) onHoloRevealed();
@@ -2182,7 +2877,10 @@ function RevealStage({
     if (boss === 'flip') {
       sound.playCardFlip(true);
       setBurst(true);
-      const apex = window.setTimeout(() => sound.playHoloReveal(), BOSS_APEX_MS);
+      const apex = window.setTimeout(() => {
+        onFinaleApexRef.current();
+        sound.playHoloReveal();
+      }, BOSS_APEX_MS);
       const end = window.setTimeout(() => setBoss('done'), BOSS_END_MS);
       return () => {
         window.clearTimeout(apex);
@@ -2200,7 +2898,7 @@ function RevealStage({
         moreButton.current?.focus();
         return;
       }
-      if (moreOpen || ledgerOpen || event.repeat || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
+      if (moreOpen || ledgerOpen || studioOpen || event.repeat || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
       const freeTarget = !isControlTarget(event.target);
       const advance = event.key === 'ArrowRight' || (event.key === ' ' && freeTarget);
       if (advance || (boss === 'suspense' && event.key === 'Enter' && freeTarget)) {
@@ -2214,9 +2912,9 @@ function RevealStage({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [boss, flipNow, index, ledgerOpen, moreOpen, onGo]);
+  }, [boss, flipNow, index, ledgerOpen, studioOpen, moreOpen, onGo]);
 
-  const flip: FlipMode = !finale || reducedMotion ? 'none' : boss === 'suspense' ? 'suspense' : boss ? 'boss' : 'enter';
+  const flip: FlipMode = !finale || reducedMotion || boss === 'done' ? 'none' : boss === 'suspense' ? 'suspense' : boss ? 'boss' : 'enter';
   const kineticDelay = boss ? BOSS_APEX_MS : finale ? ENTER_FACE_MS : 0;
   const kinetic = !reducedMotion && boss !== 'suspense';
   const railWaiting = boss === 'suspense' || boss === 'flip';
@@ -2266,7 +2964,7 @@ function RevealStage({
     >
       <div className="wr-story-header">
         <StoryBars deck={deck} index={index} maxSeen={maxSeen} onGo={onGo} timed={timed} paused={storyPaused} />
-        {!finale && (
+        {!finale ? (
           <>
             {timed && (
               <button type="button" className="wr-icon-step" onClick={() => setPaused((value) => !value)} aria-label="Pause story" aria-pressed={paused}>
@@ -2275,14 +2973,22 @@ function RevealStage({
                 </svg>
               </button>
             )}
-            <MomentShare key={card.id} card={card} deck={deck} world={world} shareInFlightRef={shareInFlightRef} onSharing={setSharing} />
+            <MomentShare key={card.id} card={card} deck={deck} world={world} privacy={privacy} shareInFlightRef={shareInFlightRef} onSharing={setSharing} />
           </>
+        ) : (
+          <span className="wr-story-spacer" aria-hidden />
         )}
       </div>
       <div className="wr-reveal-body">
         <div className="wr-deck">
+          {finale && !railWaiting && <div className="wr-finale-prism" aria-hidden />}
           {!reducedMotion && ringKey && <ConcentricRings key={ringKey} color={bright} triggerKey={ringKey} delayMs={Math.max(0, kineticDelay - 40)} />}
           {(boss === 'suspense' || boss === 'flip') && <i className={`wr-card-aura${boss === 'flip' ? ' is-fading' : ''}`} aria-hidden />}
+          {boss === 'suspense' && (
+            <button type="button" className="wr-suspense-note" onClick={flipNow}>
+              {deck.kind === 'wallet' ? 'Unearthing your 2026 species · Tap to flip' : 'Unearthing Solana 2026 · Tap to flip'}
+            </button>
+          )}
           {burst && (
             <div className="wr-holo-burst" aria-hidden>
               <i className="wr-burst-ring" />
@@ -2298,14 +3004,48 @@ function RevealStage({
             deck={deck}
             world={world}
             reducedMotion={reducedMotion}
-            tilt={finale && boss !== 'suspense'}
+            tilt={finale && boss !== 'suspense' && !flippedBack}
             flip={flip}
+            flippedBack={finale && !railWaiting && flippedBack}
             kinetic={kinetic}
             kineticDelay={kineticDelay}
             interactive
-            onActivate={boss === 'suspense' ? flipNow : undefined}
-            label={boss === 'suspense' ? 'Flip the Holo card' : undefined}
+            onRaceChange={setRaceActive}
+            onScrubTs={onScrubTs}
+            onActivate={
+              boss === 'suspense'
+                ? flipNow
+                : finale && !railWaiting
+                  ? () => {
+                      sound.playCardFlip(true);
+                      setFlippedBack((f) => !f);
+                      onCelebrate?.();
+                    }
+                  : undefined
+            }
+            label={
+              boss === 'suspense'
+                ? 'Flip the Holo card'
+                : finale && !railWaiting
+                  ? flippedBack
+                    ? 'Show Holo card front'
+                    : 'Inspect Holo card back'
+                  : undefined
+            }
           />
+          {finale && !railWaiting && (
+            <button
+              type="button"
+              className="wr-flip-hint"
+              onClick={() => {
+                sound.playCardFlip(true);
+                setFlippedBack((f) => !f);
+                onCelebrate?.();
+              }}
+            >
+              ↺ {flippedBack ? 'Show card front' : 'Flip card to inspect back'}
+            </button>
+          )}
           {ghost && (
             <CollectorCard key={`ghost-${ghost.n}`} card={ghost.card} deck={deck} world={world} reducedMotion={reducedMotion} tilt={false} className={`is-ghost wr-card-exit-${ghost.dir}`} />
           )}
@@ -2314,18 +3054,18 @@ function RevealStage({
         {finale ? (
           <div className={`wr-rail${railWaiting ? ' is-waiting' : boss === 'done' ? ' is-entering' : ''}`} aria-hidden={railWaiting || undefined}>
             <h2>
-              You pulled <span className="wr-gold">{deck.holoTier}</span>
+              You pulled <span className="wr-gold wr-nowrap">{deck.holoTier}</span>
             </h2>
             <p className="wr-rail-line">{deck.windowLabel} · last 12 months</p>
-            <button type="button" className="wr-btn wr-btn-primary wr-btn-xl wr-share" onClick={() => void share.share()} disabled={share.busy}>
-              {share.busy ? 'Preparing…' : 'Share Card'}
+            <button type="button" className="wr-btn wr-btn-gold wr-btn-xl wr-share" onClick={onOpenStudio}>
+              Collector Studio &amp; Film <ArrowIcon />
             </button>
             <p className={`wr-share-note${share.note ? (share.note.ok ? ' is-ok' : ' is-bad') : ''}`} role="status" aria-live="polite">
               {share.note?.text ?? ''}
             </p>
             <div className="wr-secondary">
               {deck.kind === 'solana' ? (
-                <button type="button" className="wr-btn wr-finale-secondary" onClick={onWalletPack}>Try Your Wallet <ArrowIcon /></button>
+                <button type="button" className="wr-btn wr-finale-secondary" onClick={onWalletPack}>Your Wallet <ArrowIcon /></button>
               ) : (
                 onLedger && <button type="button" className="wr-btn wr-finale-secondary" onClick={onLedger}>Full Ledger</button>
               )}
@@ -2337,18 +3077,17 @@ function RevealStage({
                 </button>
                 {moreOpen && (
                   <div id={moreId} className="wr-more-actions">
-                    <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); share.postX(); }}>Post on X</button>
+                    <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); void share.share(); }} disabled={share.busy}>Quick Share</button>
+                    <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); share.postX(); }}>Post caption on X</button>
                     <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); void share.save('4:5'); }} disabled={share.busy}>Save 4:5 PNG</button>
                     <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); void share.save('9:16'); }} disabled={share.busy}>Save 9:16 Story PNG</button>
                     <button type="button" onClick={onSpread}>View All {total} Cards</button>
+                    <button type="button" onClick={onShorts}>Watch Live Solana Shorts</button>
                     <button type="button" onClick={onRipAgain}>Rip Again</button>
                   </div>
                 )}
               </div>
             </div>
-            <button type="button" className="wr-shorts-link" onClick={onShorts}>
-              Watch Live Solana Shorts <ArrowIcon />
-            </button>
           </div>
         ) : (
           <div className="wr-controls">
@@ -2376,7 +3115,9 @@ function SpreadStage({
   deck,
   shareInFlightRef,
   world,
+  privacy,
   reducedMotion,
+  onOpenStudio,
   onInspect,
   onRipAgain,
   onShorts,
@@ -2384,12 +3125,14 @@ function SpreadStage({
   deck: WrappedDeck;
   shareInFlightRef: RefObject<boolean>;
   world: WorldData;
+  privacy: CollectorPrivacy;
   reducedMotion: boolean;
+  onOpenStudio: () => void;
   onInspect: (i: number) => void;
   onRipAgain: () => void;
   onShorts: () => void;
 }) {
-  const share = useShareActions(deck, world, true, shareInFlightRef);
+  const share = useShareActions(deck, world, true, shareInFlightRef, privacy);
   const n = deck.cards.length;
   const cols = n > 8 ? 5 : 4;
   const [position, setPosition] = useState(0);
@@ -2421,8 +3164,8 @@ function SpreadStage({
         ))}
       </div>
       <div className="wr-spread-actions">
-        <button type="button" className="wr-btn wr-btn-primary" onClick={() => void share.share()} disabled={share.busy}>
-          {share.busy ? 'Preparing…' : 'Share Card'}
+        <button type="button" className="wr-btn wr-btn-gold" onClick={onOpenStudio}>
+          Collector Studio &amp; Film <ArrowIcon />
         </button>
         <button type="button" className="wr-btn wr-btn-ghost" onClick={onRipAgain}>
           Rip Again

@@ -1,23 +1,136 @@
-// Solana Wrapped exports 4:5 feed PNGs and 9:16 story PNGs. Moments draw directly to
-// Canvas 2D. The Holo finale rasterizes a self-contained SVG with its creature, terrain,
-// foil and embedded Outfit font.
-
 import { ART, type ArtKey } from '../art/registry.ts';
 import { INK } from '../world/palettes.ts';
 import { buildPriceSampler, computeLogBounds } from '../world/terrain.ts';
 import type { WorldData } from '../../../shared/types.ts';
 import { embeddedOutfitCss } from '../wallet/exportCard.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
-import { WRAPPED_YEAR_DAYS, wrappedYearDaily, type CardAccent, type WrappedCard, type WrappedChart, type WrappedDeck, type WrappedHoloTier } from './wrappedDeck.ts';
+import { PALETTES, WRAPPED_YEAR_DAYS, wrappedYearDaily, type CardAccent, type CardPalette, type WrappedCard, type WrappedChart, type WrappedDeck, type WrappedHoloTier } from './wrappedDeck.ts';
+import { buildJourneyStops } from './wrappedJourney.ts';
 
-export type CardExportFormat = '4:5' | '9:16';
+export type CardExportFormat = '4:5' | '9:16' | '1:1' | '16:9';
+export type CollectorFormat = CardExportFormat;
+export type CollectorStyle = 'holo' | 'strata' | 'specimen';
+
+export interface CollectorPrivacy {
+  hideAmounts: boolean;
+  hideAddress: boolean;
+}
+
+export interface CollectorExportOptions {
+  format?: CardExportFormat;
+  style?: CollectorStyle;
+  palette?: CardPalette;
+  privacy?: CollectorPrivacy;
+  card?: WrappedCard;
+}
 
 export const COLLECTOR_CARD_WIDTH = 1080;
 export const COLLECTOR_CARD_HEIGHT = 1350;
 export const COLLECTOR_CARD_SIZES: Readonly<Record<CardExportFormat, { width: number; height: number }>> = {
   '4:5': { width: COLLECTOR_CARD_WIDTH, height: COLLECTOR_CARD_HEIGHT },
   '9:16': { width: COLLECTOR_CARD_WIDTH, height: 1920 },
+  '1:1': { width: 1080, height: 1080 },
+  '16:9': { width: 1920, height: 1080 },
 };
+
+// Reject ticker continuations and partial matches produced by backtracking over a number.
+const USD_AMOUNT = /[+\-−]?\$[+\-−]?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:e[+\-]\d+|[KMBT])?(?:\/day)?(?![a-z0-9]|[.,]\d)/gi;
+const hasUsd = (text: string) => text.search(USD_AMOUNT) !== -1;
+const TOKEN_LABEL = /^(?:top holding|top token|favorite token|most traded(?: token)?|best trade)$/i;
+const TOKEN_CONTEXT = /\b(?:top holding|top token|favorite token|most traded(?: token)?|best trade)[:·\s]+$/i;
+const AMBIGUOUS_TICKER = /^\$\d+[KMBT]?$/;
+
+function redactUsd(text: string, key: string, parent: Record<string, unknown>, numericTickers: ReadonlySet<string>): string {
+  return text.replace(USD_AMOUNT, (amount: string, offset: number) => {
+    // Numeric tickers and symbols like $1M can look exactly like USD values.
+    if (AMBIGUOUS_TICKER.test(amount)) {
+      const before = text.slice(0, offset);
+      const after = text.slice(offset + amount.length);
+      const caption = key === 'shareText' || key === 'shareLine';
+      const symbolField = key === 'symbol'
+        || (key === 'label' && 'pct' in parent) || (key === 'heroValue' && parent.id === 'intro');
+      const tokenStat = key === 'value' && typeof parent.label === 'string' && TOKEN_LABEL.test(parent.label)
+        && !before && (!after || after.startsWith(' · '));
+      const titleTicker = key === 'title' && ((parent.id === 'intro' && before === 'Your year began with ')
+        || (parent.id === 'top' && !before && /^ (?:led your swaps|anchored your bag)/.test(after))
+        || (parent.id === 'podium' && !before && after.startsWith(' won the year')));
+      const subtitleTicker = key === 'heroSub' && ((parent.id === 'top' && (before === 'of your swaps involved '
+        || (!before && /^ is \d+% of it/.test(after))))
+        || (parent.id === 'hallOfFame' && before === 'Matched profit on ')
+        || (parent.id === 'podium' && !before && after.startsWith(" led the year's")));
+      if ((symbolField && !before && !after) || tokenStat || titleTicker || subtitleTicker || TOKEN_CONTEXT.test(before)
+        || (caption && numericTickers.has(amount))) return amount;
+    }
+    return '$•••';
+  });
+}
+
+// Decks are plain data. Walk nested labels as well as headlines and stats so each renderer
+// gets one redacted representation, including labels on rarely used wallet visuals.
+type ExportTextRewrite = (text: string, key: string, parent: Record<string, unknown>) => string;
+
+function mapExportText<T>(value: T, rewrite: ExportTextRewrite, key?: string, parent?: Record<string, unknown>): T;
+function mapExportText(value: unknown, rewrite: ExportTextRewrite, key = '', parent: Record<string, unknown> = {}): unknown {
+  if (typeof value === 'string') return rewrite(value, key, parent);
+  if (Array.isArray(value)) return value.map((item) => mapExportText(item, rewrite));
+  if (value && typeof value === 'object') {
+    const fields = value as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(fields).map(([field, item]) => [field, mapExportText(item, rewrite, field, fields)]));
+  }
+  return value;
+}
+
+export function sanitizeDeckForExport(deck: WrappedDeck, privacy?: CollectorPrivacy): WrappedDeck {
+  if (!privacy?.hideAmounts && !privacy?.hideAddress) return deck;
+  const hideAddress = privacy.hideAddress && deck.kind === 'wallet';
+  const numericTickers = new Set<string>();
+  if (privacy.hideAmounts) {
+    for (const card of deck.cards) {
+      const symbols = [
+        ...card.stats.filter(({ label }) => TOKEN_LABEL.test(label)).map(({ value }) => value.split(' · ', 1)[0]),
+        ...(card.bars?.map(({ label }) => label) ?? []),
+        ...(card.podium?.map(({ symbol }) => symbol) ?? []),
+        card.firstSwapVisual?.symbol,
+        card.ladderVisual?.symbol,
+        card.id === 'intro' ? card.heroValue : undefined,
+      ];
+      for (const symbol of symbols) {
+        if (symbol && /^\$\d+$/.test(symbol)) numericTickers.add(symbol);
+      }
+    }
+  }
+  const sanitized = mapExportText(deck, (text, key, parent) => {
+    if (privacy.hideAmounts) text = redactUsd(text, key, parent, numericTickers);
+    if (hideAddress) {
+      if (deck.address) text = text.replaceAll(deck.address, '••••');
+      if (deck.packStamp) text = text.replaceAll(deck.packStamp, '••••');
+      text = text.replace(/WLT-[a-z0-9]+/gi, 'WLT-••••');
+    }
+    return text;
+  });
+  if (hideAddress) {
+    sanitized.packStamp = 'WALLET · 2026';
+    delete sanitized.address;
+  }
+  if (privacy.hideAmounts) {
+    deck.cards.forEach((card, i) => {
+      const safe = sanitized.cards[i];
+      if (safe.heroValue.includes('$•••') || card.countUp?.prefix?.includes('$')) delete safe.countUp;
+      if (card.bars?.some((bar) => hasUsd(bar.valueText))) {
+        delete safe.bars;
+        if (deck.kind === 'wallet' && card.id === 'top') safe.heroSub = 'Total portfolio value';
+      }
+      if (card.rhythm?.some((bar) => hasUsd(bar.valueText))) delete safe.rhythm;
+      if (card.podium?.some((item) => hasUsd(item.valueText))) delete safe.podium;
+      const chart = card.chart;
+      if (chart && (hasUsd(chart.yMinLabel) || hasUsd(chart.yMaxLabel)
+        || chart.points.some((point) => hasUsd(point.valueText)) || chart.pins.some((pin) => hasUsd(pin.label)))) {
+        delete safe.chart;
+      }
+    });
+  }
+  return sanitized;
+}
 
 const FONT = "Outfit, system-ui, -apple-system, 'Segoe UI', sans-serif";
 
@@ -50,6 +163,7 @@ interface CardLayout {
   H: number;
   box: ArtBox;
   titleY: number;
+  heroY: number;
   shareY: number;
   traitsY: number;
   /** The stat grid's top edge, with and without a trait row above it. */
@@ -57,23 +171,29 @@ interface CardLayout {
   rowH: number;
 }
 
-/**
- * 4:5 is the base. 9:16's extra height is spread over every band, top to bottom: 60 px above the art, 330 px
- * of art, 40 px around the title, 40 px above the grid and 50 px on each of the two stat rows (570 in all).
- */
 function layoutFor(format: CardExportFormat): CardLayout {
   const H = COLLECTOR_CARD_SIZES[format].height;
+  if (format === '1:1') {
+    return {
+      H, box: { AX: 88, AY: 146, AW: 904, AH: 280 },
+      titleY: 472, heroY: 584, shareY: 630, traitsY: 651,
+      gridTop: (hasTraits) => hasTraits ? 712 : 670, rowH: 110,
+    };
+  }
   const tall = H > COLLECTOR_CARD_HEIGHT;
-  const box = { AX: 88, AY: 156 + (tall ? 60 : 0), AW: 904, AH: 548 + (tall ? 330 : 0) };
+  const box = { AX: 88, AY: 156 + (tall ? 60 : 0), AW: 904, AH: tall ? 830 : 488 };
   const artBottom = box.AY + box.AH;
-  const titleY = artBottom + 98 + (tall ? 40 : 0);
-  const traitsY = titleY + 98;
+  const titleY = artBottom + (tall ? 84 : 48);
+  const heroY = titleY + (tall ? 129 : 113);
+  const shareY = heroY + 49;
+  const traitsY = shareY + 26;
   const gridGap = tall ? 40 : 0;
   return {
     H,
     box,
     titleY,
-    shareY: titleY + 52,
+    heroY,
+    shareY,
     traitsY,
     gridTop: (hasTraits) => (hasTraits ? traitsY + 80 : traitsY + 48) + gridGap,
     rowH: 118 + (tall ? 50 : 0),
@@ -95,17 +215,17 @@ const fitSize = (s: string, max: number, maxWidth: number, spacing = 0): number 
 /** The card's creature: a persona master, or the gecko (cheer pose) for the Solana pack. */
 function creatureKey(key: string | undefined): ArtKey {
   if (!key || key === 'gecko') return 'cheer';
-  return key in ART ? (key as ArtKey) : 'cheer';
+  return Object.hasOwn(ART, key) ? (key as ArtKey) : 'cheer';
 }
 
-/** Fit an ART asset into a box, centred horizontally and standing on `bottom`. */
-function placeArt(key: ArtKey, cx: number, bottom: number, boxW: number, boxH: number): string {
+/** Fit an ART asset into a box, centred horizontally and aligned on its centre or bottom. */
+function placeArt(key: ArtKey, cx: number, y: number, boxW: number, boxH: number, align: 'center' | 'bottom' = 'bottom'): string {
   const asset = ART[key];
   const [minX, minY, w, h] = asset.viewBox.split(/[\s,]+/).map(Number);
   if (![minX, minY, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return '';
   const s = Math.min(boxW / w, boxH / h);
   const tx = cx - (minX + w / 2) * s;
-  const ty = bottom - (minY + h) * s;
+  const ty = y - (minY + (align === 'center' ? h / 2 : h)) * s;
   return `<g transform="translate(${r1(tx)} ${r1(ty)}) scale(${s.toFixed(3)})">${asset.body}</g>`;
 }
 
@@ -113,12 +233,15 @@ interface Terrain {
   strata: string[];
   priceLine: string;
   trail: string;
+  pointAt: (frac: number) => [number, number];
 }
 
 /** Three stacked ridges and the SOL price line on a log scale across the card's trailing window. */
 function miniTerrain(world: WorldData, days: number, sinceTs: number | null, { AX, AY, AW, AH }: ArtBox): Terrain {
   const daily = wrappedYearDaily(world, days);
-  if (daily.length < 2) return { strata: [], priceLine: '', trail: '' };
+  if (daily.length < 2) {
+    return { strata: [], priceLine: '', trail: '', pointAt: (frac) => [AX + frac * AW, AY + AH - 96] };
+  }
   const firstTs = daily[0].ts;
   const lastTs = daily[daily.length - 1].ts;
   const { lo, hi } = computeLogBounds(daily);
@@ -128,28 +251,49 @@ function miniTerrain(world: WorldData, days: number, sinceTs: number | null, { A
   const span = Math.max(1e-9, hi - lo);
   const Y = (p: number) => bottom - ((Math.log(Math.max(1e-6, p)) - lo) / span) * (bottom - top);
   const X = (ts: number) => AX + ((ts - firstTs) / Math.max(1, lastTs - firstTs)) * AW;
-  const N = 140;
-  const pts: Array<[number, number, number]> = [];
-  for (let i = 0; i <= N; i++) {
-    const ts = firstTs + ((lastTs - firstTs) * i) / N;
-    pts.push([X(ts), Y(priceAt(ts)), ts]);
-  }
+  const pointAt = (frac: number): [number, number] => [AX + frac * AW, Y(priceAt(firstTs + frac * (lastTs - firstTs)))];
+  const pts = daily.map(({ ts, price }) => [X(ts), Y(price), ts] as const);
   const ridge = (dy: number) =>
     `M${pts.map(([x, y]) => `${r1(x)},${r1(y + dy)}`).join(' L')} L${r1(AX + AW)},${r1(AY + AH)} L${r1(AX)},${r1(AY + AH)}Z`;
   const line = (ps: typeof pts) => (ps.length > 1 ? `M${ps.map(([x, y]) => `${r1(x)},${r1(y)}`).join(' L')}` : '');
+  const trailStart = sinceTs === null ? lastTs : Math.max(firstTs, sinceTs);
+  const trail = trailStart < lastTs
+    ? line([[X(trailStart), Y(priceAt(trailStart)), trailStart], ...pts.filter(([, , ts]) => ts > trailStart)])
+    : '';
   return {
     strata: [ridge(0), ridge(14), ridge(34)],
     priceLine: line(pts),
-    trail: sinceTs === null ? '' : line(pts.filter(([, , ts]) => ts >= sinceTs)),
+    trail,
+    pointAt,
   };
 }
 
-function statCell(label: string, value: string, tone: keyof typeof TONE_FILL, x: number, y: number): string {
-  const size = fitSize(value, 62, 400);
-  return (
-    `<text x="${x}" y="${y}" fill="${MUTED}" font-size="25" font-weight="500" letter-spacing="1.5">${esc(label.toUpperCase())}</text>` +
-    `<text x="${x}" y="${y + 70}" fill="${TONE_FILL[tone]}" font-size="${size}" font-weight="700" style="font-variant-numeric:tabular-nums">${esc(value)}</text>`
-  );
+function holoTerrain(deck: WrappedDeck, card: WrappedCard, world: WorldData, box: ArtBox): Terrain | null {
+  if (card.showTerrain === false) return null;
+  const sinceTs = deck.kind === 'wallet' && card.highlightSinceDate ? Date.parse(`${card.highlightSinceDate}T00:00:00Z`) : NaN;
+  return miniTerrain(world, card.terrainDays ?? WRAPPED_YEAR_DAYS, Number.isFinite(sinceTs) ? sinceTs : null, box);
+}
+
+function hatchTrail(terrain: Terrain | null): string {
+  return terrain?.trail ? `<path d="${terrain.trail}" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><path d="${terrain.trail}" fill="none" stroke="#f4b942" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+}
+
+function statValue(value: string, x: number, y: number, width: number, tone: keyof typeof TONE_FILL, maxSize = 40): string {
+  let lines = [value];
+  let size = fitSize(value, maxSize, width);
+  if (size < 34) {
+    const words = value.trim().split(/\s+/);
+    const breaks = words.slice(0, -1).flatMap((word, index) => /[+/&]$/.test(word)
+      ? [] : [[words.slice(0, index + 1).join(' '), words.slice(index + 1).join(' ')]]);
+    for (const pair of breaks) {
+      const pairSize = Math.min(...pair.map((line) => fitSize(line, maxSize, width)));
+      if (pairSize > size) {
+        lines = pair;
+        size = pairSize;
+      }
+    }
+  }
+  return `<text x="${x}" y="${y}" fill="${TONE_FILL[tone]}" font-size="${size}" font-weight="700" style="font-variant-numeric:tabular-nums">${lines.map((line, i) => `<tspan x="${x}" dy="${i ? '1.12em' : 0}"${textWidth(line, size) > width ? ` textLength="${width}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(line)}</tspan>`).join('')}</text>`;
 }
 
 function traitChips(traits: string[], y: number): string {
@@ -171,40 +315,32 @@ function traitChips(traits: string[], y: number): string {
     .join('');
 }
 
-/** The standalone collector card SVG (1080×1350 or 1080×1920): preview parity and PNG export share it. */
-export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontCss = '', format: CardExportFormat = '4:5'): string {
+function buildPortraitHoloSvg(deck: WrappedDeck, world: WorldData, holo: WrappedCard, fontCss: string, format: CardExportFormat, palette?: CardPalette): string {
   const W = COLLECTOR_CARD_WIDTH;
-  const { H, box, titleY, shareY, traitsY, gridTop: gridTopFor, rowH } = layoutFor(format);
+  const { H, box, titleY, heroY, shareY, traitsY, gridTop: gridTopFor, rowH } = layoutFor(format);
   const { AX, AY, AW, AH } = box;
-  const holo = deck.cards[deck.cards.length - 1];
+  const isFinale = holo.rarity === 'holo';
   const cardFill = holo.palette?.[2] ?? CARD_FILL;
-  const frame = TIER_FRAME[deck.holoTier];
-  const sinceTs = deck.kind === 'wallet' && holo.highlightSinceDate ? Date.parse(`${holo.highlightSinceDate}T00:00:00Z`) : null;
-  const terrain = holo.showTerrain === false ? null : miniTerrain(world, holo.terrainDays ?? WRAPPED_YEAR_DAYS, Number.isFinite(sinceTs) ? sinceTs : null, box);
-  const strataFill = ['#3b4a92', '#2b3577', '#1e2559'];
+  const frame = palette?.[0] ?? TIER_FRAME[deck.holoTier];
+  const terrain = holoTerrain(deck, holo, world, box);
+  const strataFill = palette ?? ['#3b4a92', '#2b3577', '#1e2559'];
   const groundY = AY + AH - 64;
   const creature = placeArt(creatureKey(holo.creature ?? deck.personaId), 540, groundY + 6, 500, AH * 0.5);
 
   const edition = deck.packEdition.toUpperCase();
-  const tierText = deck.holoTier;
+  const tierText = isFinale ? deck.holoTier : holo.rarityLabel;
   const pillW = tierText.length * (21 * 0.7 + 2) + 40;
   const pillX = 992 - pillW;
   const serial = `#${holo.serial}`;
 
-  // The finale's title names the species (wallet) or the year's thesis (Solana).
   const title = holo.title;
-  const titleSize = fitSize(title, 66, 860, -1);
-  // One line under the title: the card's own sub line (the persona's share line on a wallet), never the title.
-  const shareLine = deck.kind === 'solana'
-    ? `${holo.heroValue} · ${holo.heroSub}`
-    : [holo.heroSub, deck.shareLine].find((s) => !!s && s !== title) ?? '';
   const traits = (holo.traits ?? []).slice(0, 2);
   // A wallet card prints its four personal facts (top token, home DEX, swaps, best trade or their fallbacks).
   const stats = holo.stats.slice(0, 4);
   const gridTop = gridTopFor(traits.length > 0);
   const windowLine = `${deck.windowLabel} · last 12 months`;
   const footer = `Origins · ${COINGECKO_ATTRIBUTION_TEXT}${holo.source.includes('DeFiLlama') ? ' · DeFiLlama' : ''}`;
-  const cellPad = (rowH - 118) / 2;
+  const cellPad = (rowH - 110) / 2;
 
   // Foil: diagonal white bands across the art window, very low opacity.
   const stripes = [0, 1, 2, 3, 4, 5]
@@ -214,7 +350,7 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(FONT)}">
   <defs>
     ${fontCss ? `<style>${fontCss}</style>` : ''}
-    <linearGradient id="cc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171147"/><stop offset=".6" stop-color="#244da8"/><stop offset="1" stop-color="#495a9e"/></linearGradient>
+    <linearGradient id="cc-sky" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${palette?.[0] ?? '#495a9e'}"/><stop offset=".6" stop-color="${palette?.[1] ?? '#244da8'}"/><stop offset="1" stop-color="${palette?.[2] ?? '#171147'}"/></linearGradient>
     <radialGradient id="cc-glow"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
     <clipPath id="cc-art"><rect x="${AX}" y="${AY}" width="${AW}" height="${AH}" rx="28"/></clipPath>
   </defs>
@@ -238,7 +374,7 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
     <circle cx="${AX + 420}" cy="${AY + 128}" r="2.5" fill="${IVORY}" opacity=".5"/>
     ${terrain ? terrain.strata.map((d, i) => `<path d="${d}" fill="${strataFill[i]}"/>`).join('') : ''}
     ${terrain?.priceLine ? `<path d="${terrain.priceLine}" fill="none" stroke="${IVORY}" stroke-opacity=".5" stroke-width="3" stroke-linejoin="round"/>` : ''}
-    ${terrain?.trail ? `<path d="${terrain.trail}" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><path d="${terrain.trail}" fill="none" stroke="#f4b942" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+    ${hatchTrail(terrain)}
     <path d="M${AX},${groundY - 6} C${AX + 260},${groundY - 26} ${AX + AW - 260},${groundY - 26} ${AX + AW},${groundY - 6} L${AX + AW},${AY + AH} L${AX},${AY + AH}Z" fill="#141640"/>
     <ellipse cx="540" cy="${groundY + 4}" rx="200" ry="16" fill="${INK}" opacity=".45"/>
     ${creature}
@@ -246,8 +382,9 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   </g>
   <rect x="${AX}" y="${AY}" width="${AW}" height="${AH}" rx="28" fill="none" stroke="${frame}" stroke-opacity=".7" stroke-width="3"/>
 
-  <text x="540" y="${titleY}" text-anchor="middle" fill="${IVORY}" font-size="${titleSize}" font-weight="700" letter-spacing="-1">${esc(title)}</text>
-  ${shareLine ? `<text x="540" y="${shareY}" text-anchor="middle" fill="${MUTED}" font-size="${fitSize(shareLine, 30, 860)}" font-weight="500" font-style="italic">${esc(shareLine)}</text>` : ''}
+  ${lettered(title, 540, titleY, 40, 860, IVORY, 'middle')}
+  ${lettered(holo.heroValue, 540, heroY, format === '9:16' ? 140 : 119, 860, TONE_FILL.accent, 'middle', -1, 800)}
+  ${lettered(holo.heroSub, 540, shareY, 28, 860, MUTED, 'middle')}
   ${traitChips(traits, traitsY)}
 
   <line x1="88" y1="${gridTop}" x2="992" y2="${gridTop}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
@@ -255,12 +392,238 @@ export function buildCollectorCardSvg(deck: WrappedDeck, world: WorldData, fontC
   <line x1="88" y1="${gridTop + rowH * 2}" x2="992" y2="${gridTop + rowH * 2}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
   <line x1="540" y1="${gridTop}" x2="540" y2="${gridTop + rowH * 2}" stroke="${IVORY}" stroke-opacity=".22" stroke-width="1.5"/>
   ${stats
-    .map((s, i) => statCell(s.label, s.value, s.tone ?? 'default', i % 2 ? 572 : 112, gridTop + cellPad + 38 + Math.floor(i / 2) * rowH))
+    .map(({ label, value, tone }, i) => {
+      const x = i % 2 ? 572 : 112;
+      const y = gridTop + cellPad + Math.floor(i / 2) * rowH;
+      return lettered(formatStatLabel(label), x, y + 26, 22, 400, MUTED, 'start', 1.5)
+        + statValue(value, x, y + 62, 400, tone ?? 'default');
+    })
     .join('')}
 
-  <text x="540" y="${gridTop + rowH * 2 + 38}" text-anchor="middle" fill="${IVORY}" font-size="23" font-weight="700" letter-spacing="1.5" style="font-variant-numeric:tabular-nums">${esc(windowLine.toUpperCase())}</text>
-  <text x="540" y="${gridTop + rowH * 2 + 66}" text-anchor="middle" fill="${MUTED}" font-size="21" font-weight="500">${esc(footer)}</text>
+  <text x="540" y="${H - 94}" text-anchor="middle" fill="${IVORY}" font-size="23" font-weight="700" letter-spacing="1.5" style="font-variant-numeric:tabular-nums">${esc(windowLine.toUpperCase())}</text>
+  <text x="540" y="${H - 66}" text-anchor="middle" fill="${MUTED}" font-size="21" font-weight="500">${esc(footer)}</text>
 </svg>`;
+}
+
+function lettered(text: string, x: number, y: number, size: number, maxWidth: number, fill = IVORY, anchor = 'start', spacing = 0, weight = 700): string {
+  return `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${fill}" font-size="${fitSize(text, size, maxWidth, spacing)}" font-weight="${weight}" letter-spacing="${spacing}">${esc(text)}</text>`;
+}
+
+function formatStatLabel(label: string): string {
+  // Expand "12m" (months) before uppercasing so exports read "12 MO MOVES", not "12M MOVES" (millions).
+  return label.replace(/\b(\d+)m\b/gi, '$1 mo').toUpperCase();
+}
+
+function ledger(stats: WrappedCard['stats'], x: number, y: number, width: number, accent: string, story = false): string {
+  const columnWidth = width / 2;
+  const rowHeight = story ? 176 : 108;
+  const labelSize = story ? 26 : 20;
+  const labelWidth = columnWidth - (story ? 90 : 26);
+  const valueSize = story ? 52 : 40;
+  return stats.slice(0, 4).map(({ label, value, tone }, i) => {
+    const left = x + (i % 2) * columnWidth;
+    const top = y + Math.floor(i / 2) * rowHeight;
+    return `<path d="M${left} ${top}h${columnWidth - 24}" stroke="${accent}" opacity=".38"/>`
+      + lettered(formatStatLabel(label), left, top + (story ? 32 : 26), labelSize, labelWidth, MUTED, 'start', 1.5)
+      + statValue(value, left, top + (story ? 94 : 62), columnWidth - 26, tone ?? 'default', valueSize);
+  }).join('');
+}
+
+function collectorFooter(card: WrappedCard): string {
+  return `Origins · ${COINGECKO_ATTRIBUTION_TEXT}${card.source.includes('DeFiLlama') ? ' · DeFiLlama' : ''}`;
+}
+
+function layoutStrata(deck: WrappedDeck, world: WorldData, format: CollectorFormat) {
+  const { width: w, height: h } = COLLECTOR_CARD_SIZES[format];
+  const wide = format === '16:9';
+  const terrain = miniTerrain(world, WRAPPED_YEAR_DAYS, null, { AX: 0, AY: h * .36, AW: w, AH: h * .64 });
+  const milestones = new Map<string, { frac: number; dateLabel: string; names: Set<string> }>();
+  for (const stop of terrain.priceLine ? buildJourneyStops(deck, world) : []) {
+    if (!stop.date || stop.cardId === 'finale' || stop.label.startsWith('Hatched ')) continue;
+    const [dateLabel, name] = stop.label.split(' · ');
+    const milestone = milestones.get(stop.date) ?? { frac: stop.frac, dateLabel, names: new Set<string>() };
+    milestone.names.add(name);
+    milestones.set(stop.date, milestone);
+  }
+  const colors = ['#f4b942', '#4fd1a5', '#f07167'];
+  const maxFontSize = wide ? 40 : 33;
+  const pillHeight = maxFontSize + (wide ? 26 : 27);
+  const inset = 48;
+  const padding = 24;
+  const gap = 24;
+  const maxWidth = w - 2 * inset;
+  const minY = h * .47;
+  const maxY = h - 88 - pillHeight;
+  const [creatureX, creatureY] = terrain.pointAt(wide ? .5 : .73);
+  const creatureWidth = w * (wide ? .18 : .29);
+  const creatureHeight = h * .18;
+  // placeArt fits every creature inside this bottom-aligned box.
+  const mascot = { left: creatureX - creatureWidth / 2, right: creatureX + creatureWidth / 2, top: creatureY - creatureHeight, bottom: creatureY };
+  const entries = [...milestones.values()].map(({ frac, dateLabel, names }) => ({
+    point: terrain.pointAt(frac),
+    label: `${dateLabel} · ${[...names].join(' + ')}`,
+  }));
+  const markers = entries.map(({ point: [x, y] }) => ({ left: x - 17, right: x + 17, top: y - 17, bottom: y + 17 }));
+  const placed: { left: number; right: number; top: number; bottom: number }[] = [];
+  const pins: { label: string; stem: string; pill: string }[] = [];
+  // Keep earlier deck milestones when the ridge runs out of room.
+  for (const [i, { point: [x, y], label }] of entries.entries()) {
+    const fontSize = fitSize(label, maxFontSize, maxWidth - 2 * padding);
+    const naturalWidth = textWidth(label, fontSize) + 2 * padding;
+    const width = Math.min(maxWidth, naturalWidth);
+    const left = Math.max(inset, Math.min(w - inset - width, x - width / 2));
+    const right = left + width;
+    const obstacles = [mascot, ...markers, ...placed].filter((box) => left < box.right + gap && right > box.left - gap);
+    const preferred = y + 26;
+    const candidates = [preferred, ...obstacles.flatMap((box) => [box.bottom + gap, box.top - pillHeight - gap])];
+    const top = candidates.map((candidate) => Math.max(minY, Math.min(maxY, candidate)))
+      .sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))
+      .find((candidate) => obstacles.every((box) => candidate >= box.bottom + gap || candidate <= box.top - pillHeight - gap));
+    if (top === undefined) continue;
+    placed.push({ left, right, top, bottom: top + pillHeight });
+    const color = colors[i % colors.length];
+    const stemX = Math.max(left + padding, Math.min(right - padding, x));
+    const textFit = naturalWidth > maxWidth ? ` textLength="${width - 2 * padding}" lengthAdjust="spacingAndGlyphs"` : '';
+    pins.push({
+      label,
+      stem: `<path d="M${x} ${y}L${stemX} ${top > y ? top : top + pillHeight}" stroke="${color}" fill="none" opacity=".8"/><circle cx="${x}" cy="${y}" r="17" fill="${color}" opacity=".24"/><circle cx="${x}" cy="${y}" r="6" fill="${color}"/>`,
+      pill: `<rect x="${left}" y="${top}" width="${width}" height="${pillHeight}" rx="${pillHeight / 2}" fill="${OBSIDIAN}" stroke="${color}" stroke-opacity=".6"/><text x="${left + width / 2}" y="${top + pillHeight / 2}" dominant-baseline="central" text-anchor="middle" fill="${IVORY}" font-size="${fontSize}" font-weight="700"${textFit}>${esc(label)}</text>`,
+    });
+  }
+  return { terrain, creatureX, creatureY, creatureWidth, creatureHeight, pins };
+}
+
+/** Milestone text in the order the Strata SVG draws its pills. */
+export function getStrataDrawnMilestoneLabels(
+  deck: WrappedDeck,
+  world: WorldData,
+  format: CollectorFormat,
+  privacy?: CollectorPrivacy,
+): string[] {
+  return layoutStrata(sanitizeDeckForExport(deck, privacy), world, format).pins.map(({ label }) => label);
+}
+
+function buildStyledSvg(deck: WrappedDeck, world: WorldData, card: WrappedCard, fontCss: string, format: CardExportFormat, style: CollectorStyle, palette: CardPalette): string {
+  const { width: w, height: h } = COLLECTOR_CARD_SIZES[format];
+  const [accent, mid, deep] = palette;
+  const wide = format === '16:9';
+  const margin = wide ? 100 : 82;
+  const content = w - margin * 2;
+  const center = w / 2;
+  const tier = card.rarity === 'holo' ? deck.holoTier : card.rarityLabel;
+  const creature = creatureKey(card.creature ?? deck.personaId);
+  const footer = collectorFooter(card);
+  const edition = deck.packEdition.toUpperCase();
+  const base = (defs: string, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="${esc(FONT)}"><defs>${fontCss ? `<style>${fontCss}</style>` : ''}${defs}</defs>${body}</svg>`;
+  const halo = `<radialGradient id="cc-halo"><stop stop-color="${accent}" stop-opacity=".48"/><stop offset=".55" stop-color="${mid}" stop-opacity=".19"/><stop offset="1" stop-color="${deep}" stop-opacity="0"/></radialGradient>`;
+
+  if (style === 'specimen') {
+    const story = format === '9:16';
+    const markY = story ? 151 : 127;
+    const heroY = story ? 478 : wide ? 331 : Math.max(324, h * .27);
+    const portraitY = story ? 962 : h * (wide ? .54 : .51);
+    const haloR = story ? 373 : Math.min(298, h * .155);
+    const ledgerY = story ? 1400 : h - 302;
+    const speciesFinale = card.rarity === 'holo' && deck.kind === 'wallet';
+    const hero = speciesFinale ? card.title : card.heroValue;
+    const headline = hero === card.title ? '' : card.title;
+    return base(halo, `
+      <rect width="${w}" height="${h}" fill="#100d24"/>
+      <rect x="26" y="26" width="${w - 52}" height="${h - 52}" fill="none" stroke="${accent}" stroke-opacity=".75"/>
+      <rect x="40" y="40" width="${w - 80}" height="${h - 80}" fill="none" stroke="${mid}" stroke-opacity=".4"/>
+      ${placeArt('mark', center, markY, 78, 55)}
+      ${lettered(edition, center, markY + 39, 24, content, MUTED, 'middle', 4)}
+      ${lettered(tier, center, markY + 79, 27, content, accent, 'middle', 5)}
+      <circle cx="${center}" cy="${portraitY}" r="${haloR * 1.24}" fill="url(#cc-halo)"/>
+      <circle cx="${center}" cy="${portraitY}" r="${haloR * .88}" fill="none" stroke="${mid}" stroke-opacity=".38"/>
+      <circle cx="${center}" cy="${portraitY}" r="${haloR}" fill="none" stroke="${accent}" stroke-opacity=".2"/>
+      ${placeArt(creature, center, portraitY, haloR * 2, haloR * 1.62, 'center')}
+      ${lettered(hero, center, heroY, story ? 176 : wide ? 155 : 124, content, IVORY, 'middle', -2)}
+      ${headline ? lettered(headline, center, heroY + 44, 32, content, IVORY, 'middle') : ''}
+      ${lettered(card.heroSub, center, heroY + (headline ? 78 : 44), 27, content, MUTED, 'middle')}
+      ${ledger(card.stats, margin, ledgerY, content + 24, accent, story)}
+      ${lettered(footer, margin, h - 59, 20, content * .66, MUTED)}
+      ${lettered(card.serial, w - margin, h - 59, 20, content * .31, accent, 'end')}
+    `);
+  }
+
+  if (style === 'strata') {
+    const { terrain, creatureX, creatureY, creatureWidth, creatureHeight, pins } = layoutStrata(deck, world, format);
+    const sky = `<linearGradient id="cc-strata-sky" x2="0" y2="1"><stop stop-color="${deep}"/><stop offset="1" stop-color="${mid}"/></linearGradient>`;
+    return base(sky + halo, `
+      <rect width="${w}" height="${h}" fill="url(#cc-strata-sky)"/>
+      <circle cx="${w * .73}" cy="${h * .57}" r="${w * .4}" fill="url(#cc-halo)"/>
+      ${terrain.strata.map((path, i) => `<path d="${path}" fill="${[mid, accent, deep][i]}"/>`).join('')}
+      <path d="${terrain.priceLine}" fill="none" stroke="${accent}" stroke-width="4" stroke-linejoin="round"/>
+      ${placeArt(creature, creatureX, creatureY, creatureWidth, creatureHeight)}
+      ${pins.map(({ stem }) => stem).join('')}
+      ${pins.map(({ pill }) => pill).join('')}
+      ${placeArt('mark', margin + 31, 143, 62, 53)}
+      ${lettered(edition, margin + 86, 129, 24, content - 86, IVORY, 'start', 3)}
+      ${lettered(card.title, margin, h * .24, wide ? 100 : 82, content, IVORY, 'start', -1.5)}
+      ${lettered(card.heroValue, margin, h * .39, wide ? 149 : 125, content * .8, accent, 'start', -2)}
+      ${lettered(card.heroSub, margin, h * .44, 32, content, IVORY)}
+      <rect y="${h - 76}" width="${w}" height="76" fill="${OBSIDIAN}"/>
+      ${lettered(deck.windowLabel.toUpperCase(), margin, h - 31, 20, content / 2, accent, 'start', 2)}
+      ${lettered(footer, w - margin, h - 31, 20, content / 2, IVORY, 'end')}
+    `);
+  }
+
+  const box = { AX: margin, AY: 172, AW: 844, AH: 758 };
+  const terrain = holoTerrain(deck, card, world, box);
+  const right = box.AX + box.AW + 70;
+  const copyWidth = w - margin - right;
+  return base(halo + `
+    <linearGradient id="cc-holo-foil" x1="0" y1="1" x2="1" y2="0"><stop stop-color="${mid}" stop-opacity="0"/><stop offset=".48" stop-color="${mid}" stop-opacity="0"/><stop offset=".52" stop-color="${IVORY}" stop-opacity=".35"/><stop offset=".64" stop-color="${accent}" stop-opacity=".06"/><stop offset="1" stop-color="${mid}" stop-opacity="0"/></linearGradient>
+    <clipPath id="cc-holo-art"><rect x="${box.AX}" y="${box.AY}" width="${box.AW}" height="${box.AH}" rx="28"/></clipPath>`, `
+    <rect width="${w}" height="${h}" fill="${OBSIDIAN}"/>
+    <rect x="26" y="26" width="${w - 52}" height="${h - 52}" rx="49" fill="${deep}" stroke="${accent}" stroke-width="6"/>
+    <rect x="43" y="43" width="${w - 86}" height="${h - 86}" rx="38" fill="none" stroke="${mid}" stroke-opacity=".4"/>
+    ${placeArt('mark', margin + 30, 124, 60, 48)}
+    ${lettered(edition, margin + 86, 109, 23, content, IVORY, 'start', 3)}
+    ${lettered(card.serial, w - margin, 109, 23, content, MUTED, 'end')}
+    <g clip-path="url(#cc-holo-art)">
+      <rect x="${box.AX}" y="${box.AY}" width="${box.AW}" height="${box.AH}" fill="${deep}"/>
+      <circle cx="${box.AX + box.AW / 2}" cy="470" r="440" fill="url(#cc-halo)"/>
+      ${terrain?.strata.map((path, i) => `<path d="${path}" fill="${[mid, accent, deep][i]}" opacity=".24"/>`).join('') ?? ''}
+      ${terrain ? `<path d="${terrain.priceLine}" fill="none" stroke="${accent}" stroke-opacity=".7" stroke-width="3"/>` : ''}
+      ${hatchTrail(terrain)}
+      ${placeArt(creature, box.AX + box.AW / 2, 826, 660, 480)}
+      <rect x="${box.AX}" y="${box.AY}" width="${box.AW}" height="${box.AH}" fill="url(#cc-holo-foil)"/>
+    </g>
+    <rect x="${box.AX}" y="${box.AY}" width="${box.AW}" height="${box.AH}" rx="28" fill="none" stroke="${accent}" stroke-width="2"/>
+    ${lettered(tier, right, 277, 26, copyWidth, accent, 'start', 4)}
+    ${lettered(card.title, right, 414, 82, copyWidth, IVORY, 'start', -1)}
+    ${lettered(card.heroValue, right, 552, 122, copyWidth, TONE_FILL.accent, 'start', -1, 800)}
+    ${lettered(card.heroSub, right, 615, 30, copyWidth, MUTED)}
+    ${ledger(card.stats, right, 697, copyWidth + 24, accent)}
+    ${lettered(deck.windowLabel.toUpperCase(), margin, 984, 20, content, accent, 'start', 2)}
+    ${lettered(footer, w - margin, 984, 20, content, MUTED, 'end')}
+  `);
+}
+
+function exportSelection(deck: WrappedDeck, { privacy, card }: CollectorExportOptions): { deck: WrappedDeck; card: WrappedCard } {
+  const selected = card ?? deck.cards.at(-1);
+  if (!selected) throw new Error('There are no Wrapped cards to export.');
+  if (!card) {
+    const safe = sanitizeDeckForExport(deck, privacy);
+    return { deck: safe, card: safe.cards[safe.cards.length - 1] };
+  }
+  const safe = sanitizeDeckForExport({ ...deck, cards: [...deck.cards, selected] }, privacy);
+  return { deck: { ...safe, cards: safe.cards.slice(0, -1) }, card: safe.cards[safe.cards.length - 1] };
+}
+
+/** Build a standalone SVG at the selected export dimensions. */
+export function buildCollectorCardSvg(
+  deck: WrappedDeck, world: WorldData, fontCss = '', format: CardExportFormat = '4:5', options: CollectorExportOptions = {},
+): string {
+  const selected = exportSelection(deck, options);
+  const size = options.format ?? format;
+  const style = options.style ?? 'holo';
+  if (style === 'holo' && size !== '16:9') {
+    return buildPortraitHoloSvg(selected.deck, world, selected.card, fontCss, size, options.palette);
+  }
+  return buildStyledSvg(selected.deck, world, selected.card, fontCss, size, style, options.palette ?? selected.card.palette ?? PALETTES.finale);
 }
 
 const MOMENT_ACCENT: Record<CardAccent, string> = {
@@ -625,10 +988,23 @@ function drawMomentCard(ctx: CanvasRenderingContext2D, card: WrappedCard, height
   canvasText(ctx, card.source, x, height - 54, 22, IVORY, 500);
 }
 
-/** Render the selected moment, or the full Holo collector card for a pack share. */
+function resolveOptions(
+  formatOrOptions: CardExportFormat | CollectorExportOptions,
+  cardOrOptions?: WrappedCard | CollectorExportOptions,
+  options?: CollectorExportOptions,
+): CollectorExportOptions {
+  const selection = cardOrOptions && ('id' in cardOrOptions ? { card: cardOrOptions } : cardOrOptions);
+  const base = typeof formatOrOptions === 'string' ? { format: formatOrOptions } : formatOrOptions;
+  return { ...base, ...selection, ...options };
+}
+
+/** Render the selected moment, or a collector card for the pack. */
 export async function renderCollectorCardBlob(
-  deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5', card?: WrappedCard,
+  deck: WrappedDeck, world: WorldData, formatOrOptions: CardExportFormat | CollectorExportOptions = '4:5',
+  cardOrOptions?: WrappedCard | CollectorExportOptions, options?: CollectorExportOptions,
 ): Promise<Blob> {
+  const config = resolveOptions(formatOrOptions, cardOrOptions, options);
+  const format = config.format ?? '4:5';
   const { width, height } = COLLECTOR_CARD_SIZES[format];
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -636,11 +1012,12 @@ export async function renderCollectorCardBlob(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot export images.');
 
-  if (card && card.rarity !== 'holo') {
+  if (config.card && config.card.rarity !== 'holo' && !config.style && format !== '16:9') {
     await document.fonts.ready;
-    drawMomentCard(ctx, card, height);
+    const { card } = exportSelection(deck, config);
+    drawMomentCard(ctx, { ...card, palette: config.palette ?? card.palette }, height);
   } else {
-    const svg = buildCollectorCardSvg(deck, world, await embeddedOutfitCss(), format);
+    const svg = buildCollectorCardSvg(deck, world, await embeddedOutfitCss(), format, config);
     const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     try {
       const image = new Image();
@@ -657,19 +1034,33 @@ export async function renderCollectorCardBlob(
 }
 
 /** The PNG's file name includes the edition or wallet and, for moments, the selected card. */
-export function collectorCardFileName(deck: WrappedDeck, format: CardExportFormat = '4:5', card?: WrappedCard): string {
-  const tag = deck.kind === 'wallet' ? deck.address?.slice(0, 8) ?? 'wallet' : deck.packEdition.slice(-4);
-  return `solana-wrapped-${tag}${card && card.rarity !== 'holo' ? `-${card.id}` : ''}${format === '9:16' ? '-story' : ''}.png`;
+export function collectorCardFileName(
+  deck: WrappedDeck, formatOrOptions: CardExportFormat | CollectorExportOptions = '4:5',
+  cardOrOptions?: WrappedCard | CollectorExportOptions | CollectorPrivacy, options?: CollectorExportOptions | CollectorPrivacy,
+): string {
+  const selection = cardOrOptions && 'hideAddress' in cardOrOptions ? { privacy: cardOrOptions } : cardOrOptions;
+  const overrides = options && 'hideAddress' in options ? { privacy: options } : options;
+  const { format = '4:5', card, style, privacy } = resolveOptions(formatOrOptions, selection, overrides);
+  const tag = deck.kind === 'wallet'
+    ? privacy?.hideAddress ? '' : deck.address?.slice(0, 8) ?? 'wallet'
+    : deck.packEdition.slice(-4);
+  const shape = { '4:5': '', '9:16': 'story', '1:1': 'square', '16:9': 'landscape' }[format];
+  return ['solana-wrapped', tag, card?.rarity !== 'holo' ? card?.id : '', style === 'holo' ? '' : style, shape]
+    .filter(Boolean).join('-') + '.png';
 }
 
 /** Render and download the collector card PNG. */
-export async function downloadCollectorCard(deck: WrappedDeck, world: WorldData, format: CardExportFormat = '4:5', card?: WrappedCard): Promise<void> {
-  const blob = await renderCollectorCardBlob(deck, world, format, card);
+export async function downloadCollectorCard(
+  deck: WrappedDeck, world: WorldData, formatOrOptions: CardExportFormat | CollectorExportOptions = '4:5',
+  cardOrOptions?: WrappedCard | CollectorExportOptions, options?: CollectorExportOptions,
+): Promise<void> {
+  const config = resolveOptions(formatOrOptions, cardOrOptions, options);
+  const blob = await renderCollectorCardBlob(deck, world, config);
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement('a');
     a.href = url;
-    a.download = collectorCardFileName(deck, format, card);
+    a.download = collectorCardFileName(deck, config);
     document.body.appendChild(a);
     a.click();
     a.remove();
