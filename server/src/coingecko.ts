@@ -136,7 +136,8 @@ async function fetchJson(
     if (attempt > 0) await sleep(retryDelayMs(lastError, attempt - 1));
 
     try {
-      const res = await fetch(url, { headers });
+      // A hung connection would hold a queue slot forever; it is retried like any network error.
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
       if (!res.ok) {
         const body = (await res.text()).slice(0, 300);
         const error = new CoinGeckoError(

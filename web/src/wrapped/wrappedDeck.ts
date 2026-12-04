@@ -248,6 +248,8 @@ export const PALETTES = {
   clock: ['#e8b65e', '#d57595', '#281937'],
   spam: ['#38d9a9', '#2b8a89', '#091b22'],
   hallOfFame: ['#eca271', '#dba044', '#302018'],
+  stack: ['#f0c35a', '#6fcfb8', '#10233a'],
+  flows: ['#a493f2', '#e5a6c6', '#1b1638'],
 } as const satisfies Record<string, CardPalette>;
 
 // ---------------------------------------------------------------------------
@@ -258,6 +260,8 @@ const RARITY_LABEL: Record<Exclude<CardRarity, 'holo'>, string> = { common: 'COM
 const SRC_CG = 'CoinGecko Pro';
 const SRC_CG_LLAMA = 'CoinGecko Pro · DeFiLlama';
 const SRC_LLAMA_CG = 'DeFiLlama · CoinGecko Pro';
+const SRC_CG_HELIUS = 'CoinGecko Pro · Helius';
+const SRC_HELIUS_CG = 'Helius · CoinGecko Pro';
 
 /** The Wrapped year: the window's last day and the 364 before it. */
 export const WRAPPED_YEAR_DAYS = 365;
@@ -546,7 +550,7 @@ function extremeDay(days: DailyPoint[], dir: 1 | -1): { index: number; pct: numb
 
 
 // ---------------------------------------------------------------------------
-// Wallet Pack: 5–8 adaptive slides
+// Wallet Pack: 3–10 adaptive slides
 // ---------------------------------------------------------------------------
 
 export function computeWalletHoloTier(life: WalletLife): 'GENESIS FOIL' | 'APEX RARE' | 'FIELD RARE' | 'SPECIMEN' {
@@ -562,13 +566,22 @@ const shortAddress = (address: string): string => `${address.slice(0, 4)}…${ad
 const shortHabitat = (name: string): string => name.replace(/ (Savanna|Plains|Reef|Peaks)$/, '');
 
 /** Non-finale wallet slides, in the order they are kept when more than seven qualify. */
-type WalletSlide = 'intro' | 'age' | 'top' | 'day' | 'homeDex' | 'spam' | 'hallOfFame' | 'rhythm' | 'clock';
+type WalletSlide = 'intro' | 'age' | 'nonstop' | 'stack' | 'top' | 'day' | 'homeDex' | 'flows' | 'spam' | 'hallOfFame' | 'rhythm' | 'clock';
 // The year's habits (rhythm, clock) outrank the venue split, and Spam Shield (already gated on spam drowning
 // out real activity) comes last.
-const WALLET_PRIORITY: WalletSlide[] = ['intro', 'age', 'top', 'day', 'rhythm', 'clock', 'hallOfFame', 'homeDex', 'spam'];
+const WALLET_PRIORITY: WalletSlide[] = ['intro', 'age', 'nonstop', 'stack', 'top', 'day', 'rhythm', 'flows', 'clock', 'hallOfFame', 'homeDex', 'spam'];
 /** The order kept slides are dealt in: a story from first swap to the year's habits. */
-const WALLET_ORDER: WalletSlide[] = ['intro', 'age', 'rhythm', 'top', 'day', 'homeDex', 'clock', 'spam', 'hallOfFame'];
-const MAX_WALLET_SLIDES = 7;
+const WALLET_ORDER: WalletSlide[] = ['intro', 'age', 'nonstop', 'stack', 'rhythm', 'top', 'day', 'homeDex', 'flows', 'clock', 'spam', 'hallOfFame'];
+const MAX_WALLET_SLIDES = 9;
+/** Slides that need the whole year's rows: first swap, months, day, hours, venue share, transfer totals (the token rank falls back to the bag). */
+/** Slides built on transfer totals or on the hour mix of swaps and transfers. */
+const PARTIAL_MOVES_UNSAFE: WalletSlide[] = ['clock', 'spam', 'flows'];
+const PARTIAL_UNSAFE: WalletSlide[] = ['intro', 'rhythm', 'day', 'homeDex', 'clock', 'spam', 'flows'];
+
+/** SOL amounts that stay readable from dust to whales: '0.214', '12.4', '1,204'. */
+const fmtSol = (n: number): string =>
+  n >= 100 ? Math.round(n).toLocaleString('en-US') : n >= 10 ? n.toFixed(1) : n >= 1 ? n.toFixed(2) : n.toFixed(3);
+const axisSol = (n: number): string => `${fmtSol(n).replace(/\.0+$/, '')} SOL`;
 
 /** UTC hours counted as night: 21:00–05:59. */
 const isNightHour = (h: number): boolean => h >= 21 || h < 6;
@@ -606,6 +619,9 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   const transfers = yr?.transfersCount ?? 0;
   const yearDaily = wrappedYearDaily(world);
   const slides = new Map<WalletSlide, CardBody>();
+  const partial = yr?.truncated === true;
+  /** Transfers overflowed (swaps may still be whole): transfer totals and anything mixing them are lower bounds. */
+  const partialMoves = yr?.transfersTruncated === true;
 
   // Intro Token: the year's first non-dust swap, on a 24-hour dial.
   const intro = yr?.introSwap;
@@ -658,8 +674,75 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
           : undefined,
       stats: [
         ...(endPrice ? [{ label: 'SOL Today', value: fmtUsd(endPrice, 2) }] : []),
+        ...(life.fundedBy ? [{ label: 'First SOL From', value: life.fundedBy.name }] : []),
       ],
-      source: SRC_CG,
+      source: life.fundedBy ? SRC_CG_HELIUS : SRC_CG,
+    });
+  }
+
+  // SOL Stack: native SOL at each week's end (Helius), when the wallet held a real stack (1+ SOL at peak) that moved.
+  const stack = yr?.solStack ?? [];
+  const stackPeak = stack.reduce<(typeof stack)[number] | null>((best, p) => (!best || p.sol > best.sol ? p : best), null);
+  const stackLow = Math.min(...stack.map((p) => p.sol));
+  if (stack.length >= 8 && stackPeak && stackPeak.sol >= 1 && stackPeak.sol - stackLow >= 0.1 * stackPeak.sol) {
+    const first = stack[0];
+    const last = stack[stack.length - 1];
+    const solToday = world.daily[world.daily.length - 1]?.price;
+    const title = first.sol < 0.01 && last.sol > 0
+      ? 'You built a SOL stack.'
+      : last.sol >= first.sol * 1.25
+        ? 'Your SOL stack grew.'
+        : last.sol <= first.sol * 0.75
+          ? 'Your SOL stack thinned.'
+          : 'You held your SOL steady.';
+    const peakI = stack.indexOf(stackPeak);
+    slides.set('stack', {
+      kicker: 'SOL STACK · WEEKLY',
+      title,
+      heroValue: `${fmtSol(last.sol)} SOL`,
+      heroSub: first.sol >= 0.01 ? `from ${fmtSol(first.sol)} SOL on ${fmtShortDate(first.date)}` : `from zero on ${fmtShortDate(first.date)}`,
+      note: '',
+      accent: 'gold',
+      palette: PALETTES.stack,
+      layout: 'chart-first',
+      visualKind: 'chart',
+      chart: momentChart(
+        'line',
+        stack.map((p) => ({ label: fmtShortDate(p.date), value: p.sol, valueText: `${fmtSol(p.sol)} SOL` })),
+        peakI < stack.length - 1 ? [{ index: peakI, label: `Peak · ${fmtSol(stackPeak.sol)} SOL`, accent: 'gold' }] : [],
+        axisSol,
+        { start: monthYear(first.date), end: monthYear(last.date) },
+      ),
+      stats: [
+        ...(peakI < stack.length - 1 ? [{ label: `Peak · ${fmtShortDate(stackPeak.date)}`, value: `${fmtSol(stackPeak.sol)} SOL` }] : []),
+        ...(solToday && last.sol > 0 ? [{ label: 'Worth Today', value: fmtCompactUsd(last.sol * solToday) }] : []),
+      ],
+      source: SRC_HELIUS_CG,
+    });
+  }
+
+  // Gateways: the exchanges, bridges and payment apps the wallet moved the most value with.
+  const flows = yr?.counterparties ?? [];
+  if (flows.length && flows[0].volumeUsd >= 50) {
+    const lead = flows[0];
+    slides.set('flows', {
+      kicker: 'ON & OFF RAMPS',
+      title: `${lead.name} was your gateway.`,
+      heroValue: fmtCompactUsd(lead.volumeUsd),
+      heroSub: lead.inUsd > 0 && lead.outUsd > 0
+        ? `moved between ${lead.name} and your wallet`
+        : lead.inUsd > 0 ? `sent to you from ${lead.name}` : `sent from your wallet to ${lead.name}`,
+      note: '',
+      accent: 'sky',
+      palette: PALETTES.flows,
+      layout: 'podium',
+      visualKind: 'bars',
+      bars: relativeBars(flows.map((f, i) => ({ label: f.name, value: f.volumeUsd, valueText: fmtCompactUsd(f.volumeUsd), accent: BAR_ACCENTS[i] }))),
+      // A two-way gateway splits its total; a one-way one already says its direction above.
+      stats: lead.inUsd > 0 && lead.outUsd > 0
+        ? [{ label: `From ${lead.name}`, value: fmtCompactUsd(lead.inUsd) }, { label: `To ${lead.name}`, value: fmtCompactUsd(lead.outUsd) }]
+        : [{ label: 'Transfers', value: num(lead.transfers) }],
+      source: SRC_HELIUS_CG,
     });
   }
 
@@ -690,7 +773,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       }),
       rhythmCaption: `${traded ? 'Swaps' : 'Moves'} per month`,
       stats: [
-        { label: 'Active Days', value: num(yr.activeDays) },
+        ...(partialMoves ? [] : [{ label: 'Active Days', value: num(yr.activeDays) }]),
         ...(traded && yr.volumeUsd > 0 ? [{ label: '12m Volume', value: fmtCompactUsd(yr.volumeUsd) }] : []),
       ],
       source: SRC_CG,
@@ -698,21 +781,30 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   }
 
   // Top Tokens (≥ 2 traded), else the Bag Today (≥ 2 holdings worth $1+).
-  const held = [...life.aliveToday.holdings].filter((h) => h.balanceUsd >= 1).sort((a, b) => b.balanceUsd - a.balanceUsd);
+  // One row per ticker: native SOL and wSOL (or two mints of one stablecoin) are one position on a card.
+  const byTicker = new Map<string, (typeof life.aliveToday.holdings)[number]>();
+  for (const h of life.aliveToday.holdings) {
+    const k = ticker(h.symbol);
+    const prev = byTicker.get(k);
+    byTicker.set(k, prev ? { ...(prev.balanceUsd >= h.balanceUsd ? prev : h), balanceUsd: prev.balanceUsd + h.balanceUsd } : h);
+  }
+  const held = [...byTicker.values()].filter((h) => h.balanceUsd >= 1).sort((a, b) => b.balanceUsd - a.balanceUsd);
   const anchor = held.find((h) => !h.isStablecoin) ?? held[0];
-  if (yr && yr.topTokens.length >= 2) {
+  if (yr && yr.topTokens.length >= 2 && !partial) {
     const top = yr.topTokens[0];
     slides.set('top', {
       kicker: 'TOP TOKENS',
       title: `${ticker(top.symbol)} led your swaps.`,
-      heroValue: plural(top.trades, 'swap'),
-      heroSub: `Swaps involving ${ticker(top.symbol)}`,
+      // The bars carry each token's swap count, so the hero is the share: one fact per figure.
+      heroValue: `${Math.round((top.trades / Math.max(1, trades)) * 100)}%`,
+      heroSub: `of your swaps involved ${ticker(top.symbol)}`,
       note: '',
       accent: 'teal',
       palette: PALETTES.podium,
       layout: 'podium',
       visualKind: 'bars',
-      bars: relativeBars(yr.topTokens.slice(0, 4).map((t, i) => ({ label: ticker(t.symbol), value: t.volumeUsd, valueText: fmtCompactUsd(t.volumeUsd), accent: BAR_ACCENTS[i] }))),
+      // Ranked by swap count, so the bars draw swap counts: a volume bar would break the ranking's order.
+      bars: relativeBars(yr.topTokens.slice(0, 4).map((t, i) => ({ label: ticker(t.symbol), value: t.trades, valueText: plural(t.trades, 'swap'), accent: BAR_ACCENTS[i] }))),
       stats: [
         { label: 'Tokens Tried', value: num(yr.uniqueTokensTraded) },
         { label: 'Top Sector', value: shortHabitat(yr.primaryHabitatName) },
@@ -867,14 +959,36 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     });
   }
 
+  // A truncated year (more rows than the pipeline reads) only knows a lower bound on its counts, and its
+  // oldest rows per window are missing: drop every slide built on the year's shape or totals, and say so once.
+  if (partialMoves) {
+    for (const s of PARTIAL_MOVES_UNSAFE) slides.delete(s);
+    if (trades === 0) slides.delete('rhythm');
+  }
+  if (partial) {
+    for (const s of PARTIAL_UNSAFE) slides.delete(s);
+    slides.set('nonstop', {
+      kicker: 'NONSTOP',
+      title: 'More swaps than we could count.',
+      heroValue: `${num(trades)}+`,
+      heroSub: 'swaps in 12 months, and we stopped reading',
+      note: '',
+      accent: 'coral',
+      palette: PALETTES.impact,
+      layout: 'giant-number',
+      stats: [],
+      source: SRC_CG,
+    });
+  }
+
   const kept = WALLET_PRIORITY.filter((s) => slides.has(s)).slice(0, MAX_WALLET_SLIDES);
   const ordered: CardBody[] = WALLET_ORDER.filter((s) => kept.includes(s)).map((s) => ({ ...slides.get(s)!, id: s }));
 
   // Species finale: always last. Four personal facts, one per slot, never a placeholder.
   const traits = life.persona.traits.slice(0, 2).map((t) => t.label);
-  const topToken = yr?.topTokens[0];
+  const topToken = partial ? undefined : yr?.topTokens[0];
   const hasRhythm = kept.includes('rhythm');
-  const hasBag = kept.includes('top') && (yr?.topTokens.length ?? 0) < 2;
+  const hasBag = kept.includes('top') && (partial || (yr?.topTokens.length ?? 0) < 2);
   const pick = (...options: Array<WrappedStat | null | false | undefined>): WrappedStat | null => options.find((o): o is WrappedStat => !!o) ?? null;
   const finaleStats = [
     pick(
@@ -882,10 +996,10 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       anchor && { label: 'Top Holding', value: ticker(anchor.symbol) },
       { label: 'Hatch Chapter', value: life.hatchEraName },
     ),
-    pick(home && hasHome && { label: 'Home DEX', value: home.dex }, { label: 'Hatched', value: monthYear(life.hatchDate) }),
+    pick(!partial && home && hasHome && { label: 'Home DEX', value: home.dex }, { label: 'Hatched', value: monthYear(life.hatchDate) }),
     pick(
-      trades > 0 && { label: '12m Swaps', value: num(trades) },
-      hasRhythm && transfers > 0 && { label: '12m Moves', value: num(transfers) },
+      trades > 0 && { label: '12m Swaps', value: partial ? `${num(trades)}+` : num(trades) },
+      hasRhythm && transfers > 0 && { label: '12m Moves', value: partialMoves ? `${num(transfers)}+` : num(transfers) },
       activeMonths > 0 && { label: 'Active Months', value: num(activeMonths) },
       life.erasSurvived.length > 0 && { label: 'Eras Lived', value: num(life.erasSurvived.length) },
       { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
@@ -923,10 +1037,10 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   const shareText = [
     `My Solana Wrapped ${year} (last 12 months): ${life.persona.primary.name}, graded ${tier}.`,
     [
-      trades > 0 ? plural(trades, 'swap') : transfers > 0 ? plural(transfers, 'move') : null,
+      partial ? `${num(trades)}+ swaps` : trades > 0 ? plural(trades, 'swap') : transfers > 0 ? (partialMoves ? `${num(transfers)}+ moves` : plural(transfers, 'move')) : null,
       activeMonths > 0 ? `active in ${plural(activeMonths, 'calendar month')}` : null,
       topToken ? `top token ${ticker(topToken.symbol)}` : null,
-      home && hasHome ? `home DEX ${home.dex}` : null,
+      !partial && home && hasHome ? `home DEX ${home.dex}` : null,
     ]
       .filter(Boolean)
       .join(' · '),
