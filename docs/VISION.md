@@ -32,10 +32,10 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz
 ```
 
 ### Experience 1 · `/` — 2026 Wrapped (December Cultural & Viral Hook)
-- Opens straight onto the foil booster pack (`Solana 2026` or `Your Wallet`).
+- Opens straight onto the foil booster pack (`Solana 2026` or `Your Wallet`) set over a continuous living `<WorldScene>` and interactive 2026 SOL price ridge walked by Origins' Gecko (or your wallet's species companion).
 - Paste any Solana address, connect read-only (Phantom, Solflare, Backpack), or test 3 pre-warmed sample wallets.
-- Adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (plus Helius for the weekly SOL stack, exchange and bridge gateways, and who funded the wallet), ending in a **1080×1350 Holo PNG share card**, **Wallet vs. Solana Launch Survival** benchmark, searchable GeckoTerminal ledger, and a funnel CTA straight into Live Shorts.
-- **Planned upgrade:** `Export Your 2026 Film (.webm)` powered by the shared procedural film engine.
+- Adaptive deck built from live CoinGecko market & wallet trades, transfers, PnL, and balances (plus DeFiLlama, Tokens.xyz, and Helius for the weekly SOL stack, exchange and bridge gateways, and who funded the wallet), with open-air scrubbable charts, a live Alpenglow finality-cycle race, and a 3D flip-able Collector Slab finale.
+- **Collector Studio & Highlight Film:** 4 formats (`9:16`, `4:5`, `1:1`, `16:9`) × 3 styles (`Holo`, `Strata`, `Specimen`) × 5 Origins palettes, privacy switches (`Hide $ amounts`, `Hide address`), live caption preview, PNG export, and **1-click MP4/WebM highlight film export** — plus the **Wallet vs. Solana Launch Survival** benchmark, searchable GeckoTerminal ledger, and funnel CTA straight into Live Shorts.
 
 ### Experience 2 · `/shorts` — Live Shorts Studio (Fast-Cadence Retention Engine)
 - Reusable 60fps HTML5 `<canvas>` + synthesized WebAudio film engine (`web/src/short/engine/`) with 1-click **1080p `.webm` video export** (~12 MB with synced audio) and an **`Inspect data`** slide-over (endpoints, methodology, raw JSON, CSV).
@@ -60,13 +60,13 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 · Data pipeline & Wrapped | Server API proxy, disk caches, 150 tests, 2026 Solana & Wallet Wrapped foil pack | Done |
-| 2 · Unified shell & film engine | Remove 3D game/hub/Dispatch clutter; unify `/` Wrapped + `/shorts` Studio; extract reusable `<FilmPlayer />` & 1080p `.webm` exporter; Ep 01 prototype | Done |
+| 2 · Unified shell & immersive Wrapped | Remove 3D game/hub/Dispatch clutter; unify `/` Wrapped + `/shorts` Studio; ship living-world 2026 Wrapped, Collector Studio (4×3×5 + privacy), and MP4/WebM Wrapped Highlight Film; extract reusable `<FilmPlayer />` + Ep 01 prototype | Done |
 | 3 · Data audit & 5 episode scripts | Deep-verify raw API feeds for all 5 sectors, write beat-by-beat scripts & server data contracts (including upgraded 2,000+ pool Ep 01) | Next |
-| 4 · Build Ep 01–05 + Wrapped Film | Ship all 5 live sector shorts + `Export Your 2026 Film (.webm)` in Wrapped | Planned |
+| 4 · Build Ep 01–05 | Ship all 5 live sector shorts | Planned |
 | 5 · Submission | Attribution audit, Render deploy, final screenshots, 3-minute demo video, submit by Dec 15 | Planned |
 
 ## 5. History of decisions
 
 - **Dec 1, 2026:** Initial concept (Solana’s Life 2D scroll + Wallet walk + Extinction Lab & RWA Biome).
 - **Dec 2–3, 2026:** Explored a 3-island Universe Hub, a Three.js 3D Living Museum (`/life`), a Blockworks-style Data Biome (`/lab`), and the foil-pack 2026 Wrapped (`/wrapped`).
-- **Dec 4, 2026:** Unified into one focused product (**2026 Wrapped** at `/` + **Live Shorts** at `/shorts` on one shared procedural `.webm` film engine). Scrapped the 3D game (`three`), floating-island hub, stone doors, full-page dashboard chrome, and Dispatch drawer (all preserved in git history at `c0ea83a`). Locked 5 Solana sector episodes powered by CoinGecko + DeFiLlama + Tokens.xyz, with data audit & scripting before building Episodes 02–05.
+- **Dec 4, 2026:** Unified into one focused product (**2026 Wrapped** at `/` + **Live Shorts** at `/shorts` on one shared procedural film engine). Scrapped the 3D game (`three`), floating-island hub, stone doors, full-page dashboard chrome, and Dispatch drawer (all preserved in git history at `c0ea83a`). Locked 5 Solana sector episodes powered by CoinGecko + DeFiLlama + Tokens.xyz, with data audit & scripting before building Episodes 02–05. Reimagined 2026 Wrapped with continuous `<WorldScene>` atmosphere, interactive 2026 price ridge + companion, open-air charts, live Alpenglow finality race, 3D flip-able Collector Slab finale, and Collector Studio (4 formats × 3 styles × 5 palettes, wallet privacy toggles, PNG + MP4/WebM highlight film export).
