@@ -107,8 +107,6 @@ const RIP_MS = 700;
 const RIP_MS_REDUCED = 120;
 /** The seam sits this far down the pack. */
 const SEAM = 0.17;
-/** The outgoing card stays mounted this long while it is dealt off the table. */
-const EXIT_MS = 340;
 /** The Holo waits face-down this long before it flips on its own. */
 const SUSPENSE_MS = 720;
 /** Boss flip: the face turns forward (chime, burst, data) at APEX; the rail follows at END. */
@@ -1349,8 +1347,8 @@ function RhythmChart({ card, interactive }: { card: WrappedCard; interactive: bo
 const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /** Maps a chart point label like "14 Jan" or "5 Feb" to its matching ridge timestamp.
- *  Line charts use CoinGecko midnight-UTC close dates (`effectiveCloseDate`); DEX spike charts use UTC day labels. */
-function chartLabelToTs(label: string, world: WorldData, kind: WrappedChart['kind']): number | null {
+ *  SOL price charts use CoinGecko midnight-UTC close dates (`effectiveCloseDate`); DeFiLlama/gold charts use UTC day labels. */
+function chartLabelToTs(label: string, world: WorldData, useUtcDay: boolean): number | null {
   const m = /^(\d{1,2})\s+([A-Za-z]{3})$/.exec(label.trim());
   if (!m) return null;
   const day = Number(m[1]);
@@ -1359,7 +1357,7 @@ function chartLabelToTs(label: string, world: WorldData, kind: WrappedChart['kin
   const suffix = `-${pad2(mon)}-${pad2(day)}`;
   const daily = wrappedYearDaily(world, WRAPPED_YEAR_DAYS);
   for (let i = daily.length - 1; i >= 0; i--) {
-    const key = kind === 'spikes' ? new Date(daily[i].ts).toISOString().slice(0, 10) : effectiveCloseDate(daily[i]);
+    const key = useUtcDay ? new Date(daily[i].ts).toISOString().slice(0, 10) : effectiveCloseDate(daily[i]);
     if (key.endsWith(suffix)) return daily[i].ts;
   }
   return null;
@@ -1371,6 +1369,7 @@ function WrappedMomentChart({
   interactive,
   world,
   isSummit = false,
+  useUtcDay = false,
   onScrubTs,
 }: {
   chart: WrappedChart;
@@ -1378,6 +1377,7 @@ function WrappedMomentChart({
   interactive: boolean;
   world: WorldData;
   isSummit?: boolean;
+  useUtcDay?: boolean;
   onScrubTs?: (ts: number | null) => void;
 }) {
   const uid = useId().replace(/:/g, '');
@@ -1433,8 +1433,8 @@ function WrappedMomentChart({
       return;
     }
     const pt = chart.points[hover];
-    onScrubTs(pt ? chartLabelToTs(pt.label, world, chart.kind) : null);
-  }, [hover, chart.points, chart.kind, world, onScrubTs]);
+    onScrubTs(pt ? chartLabelToTs(pt.label, world, useUtcDay) : null);
+  }, [hover, chart.points, useUtcDay, world, onScrubTs]);
 
   useEffect(() => () => onScrubTs?.(null), [onScrubTs]);
   const pinned = new Set(chart.pins.map((p) => p.index));
@@ -2091,7 +2091,23 @@ function CardVisual({ card, world, seed, reducedMotion, interactive, sweep, onRa
   if (card.podium?.length) return <Podium card={card} />;
   if (card.visualKind === 'solana-clock' && card.clockHours?.length === 24) return <SolanaClock card={card} interactive={interactive} />;
   if (card.visualKind === 'dual-client' && (card.bars?.length ?? 0) >= 2) return <DualClient card={card} />;
-  if (card.chart) return <WrappedMomentChart chart={card.chart} accent={bright} interactive={interactive} world={world} isSummit={card.id === 'summit'} onScrubTs={onScrubTs} />;
+  if (card.chart) {
+    const useUtcDay =
+      (card.id === 'dex-velocity' && card.source.includes('DeFiLlama')) ||
+      card.id === 'stablecoin-rails' ||
+      card.id === 'wall-street';
+    return (
+      <WrappedMomentChart
+        chart={card.chart}
+        accent={bright}
+        interactive={interactive}
+        world={world}
+        isSummit={card.id === 'summit' || card.id === 'stablecoin-rails'}
+        useUtcDay={useUtcDay}
+        onScrubTs={onScrubTs}
+      />
+    );
+  }
   if (card.split) {
     const side = (s: NonNullable<WrappedCard['split']>['left']) => (
       <div className={`wr-split-side is-${s.tone ?? 'default'}`}>
@@ -2356,7 +2372,7 @@ function CollectorCard({
   const visualHasHero = !mini && !!(card.ringCompare || card.firstSwapVisual || card.ladderVisual || card.shieldVisual || card.podium?.length);
   const stats = !mini && (card.ladderVisual || card.shieldVisual) ? [] : card.stats.filter((stat) => mini || !card.ringCompare || stat.label !== 'Before');
   const titleNode = <CardTitle text={title} kinetic={run} breakSentences={holo && !mini} breakColon={!mini && card.id === 'impact'} />;
-  const isSummitHero = !mini && !holo && card.id === 'summit';
+  const isSummitHero = !mini && !holo && (card.id === 'summit' || card.id === 'stablecoin-rails');
   const isImpactSplit = !mini && !holo && card.id === 'impact';
   const isVelocityStage = !mini && !holo && card.id === 'dex-velocity';
   const chartFirst = !mini && card.layout === 'chart-first' && !isSummitHero && !isImpactSplit;
@@ -2826,20 +2842,6 @@ function RevealStage({
   }, []);
   const bright = card.palette?.[0] ?? ACCENT[card.accent];
 
-  // Deal-off: the outgoing card stays mounted as a ghost while it flies off the table.
-  const prevIndex = useRef(index);
-  const ghostTimer = useRef(0);
-  const [ghost, setGhost] = useState<{ card: WrappedCard; dir: 'next' | 'prev'; n: number } | null>(null);
-  useEffect(() => () => window.clearTimeout(ghostTimer.current), []);
-  useLayoutEffect(() => {
-    const prev = prevIndex.current;
-    prevIndex.current = index;
-    if (prev === index || reducedMotion) return;
-    setGhost((g) => ({ card: deck.cards[prev], dir: index > prev ? 'next' : 'prev', n: (g?.n ?? 0) + 1 }));
-    window.clearTimeout(ghostTimer.current);
-    ghostTimer.current = window.setTimeout(() => setGhost(null), EXIT_MS);
-  }, [index, deck, reducedMotion]);
-
   // The boss pull: the first arrival at the Holo in a pack waits face-down, then flips.
   const [boss, setBoss] = useState<BossPhase>(null);
   const onFinaleApexRef = useRef(onFinaleApex);
@@ -3045,9 +3047,6 @@ function RevealStage({
             >
               ↺ {flippedBack ? 'Show card front' : 'Flip card to inspect back'}
             </button>
-          )}
-          {ghost && (
-            <CollectorCard key={`ghost-${ghost.n}`} card={ghost.card} deck={deck} world={world} reducedMotion={reducedMotion} tilt={false} className={`is-ghost wr-card-exit-${ghost.dir}`} />
           )}
         </div>
 

@@ -394,14 +394,9 @@ function peakBy(daily: DailyPoint[], pick: (d: DailyPoint) => number | undefined
   return best;
 }
 
-function lowBy(daily: DailyPoint[], pick: (d: DailyPoint) => number | undefined): DailyPoint | null {
-  let low: DailyPoint | null = null;
-  for (const d of daily) {
-    const v = pick(d);
-    if (v !== undefined && Number.isFinite(v) && v > 0 && (!low || v < (pick(low) ?? Infinity))) low = d;
-  }
-  return low;
-}
+/** Compact SOL quantity for treasury headlines and bars ('18.8M SOL', '761K SOL'). */
+const compactSol = (n: number): string =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1)}M SOL` : n >= 1e3 ? `${Math.round(n / 1e3)}K SOL` : `${num(Math.round(n))} SOL`;
 
 /** The trailing 365 days of world.daily (the Wrapped year), shared by the deck, the card UI and the PNG. */
 export function wrappedYearDaily(world: WorldData, days = WRAPPED_YEAR_DAYS): DailyPoint[] {
@@ -524,41 +519,6 @@ const priceAxis = (days: DailyPoint[]): { start: string; end: string } => ({
   start: fmtShortDate(effectiveCloseDate(days[0])),
   end: fmtShortDate(effectiveCloseDate(days[days.length - 1])),
 });
-
-/** The 7-day window (by close) with the lowest (`dir` −1) or highest (+1) return. */
-function extremeWeek(days: DailyPoint[], dir: 1 | -1): { from: number; to: number; pct: number } | null {
-  let best: { from: number; to: number; pct: number } | null = null;
-  let from = 0;
-  for (let to = 1; to < days.length; to++) {
-    const target = days[to].ts - 7 * DAY_MS;
-    // The target advances with the closes, so the nearest start can only move forward.
-    while (from + 1 < to && Math.abs(days[from + 1].ts - target) <= Math.abs(days[from].ts - target)) {
-      from++;
-    }
-    const elapsed = days[to].ts - days[from].ts;
-    if (elapsed < 5.5 * DAY_MS || elapsed > 8.5 * DAY_MS) continue;
-    const a = days[from].price;
-    const b = days[to].price;
-    if (!(a > 0 && b > 0)) continue;
-    const pct = (b / a - 1) * 100;
-    if (!best || pct * dir > best.pct * dir) best = { from, to, pct };
-  }
-  return best;
-}
-
-/** The lowest (−1) or highest (+1) return between consecutive UTC closes. */
-function extremeDay(days: DailyPoint[], dir: 1 | -1): { index: number; pct: number } | null {
-  let best: { index: number; pct: number } | null = null;
-  for (let i = 1; i < days.length; i++) {
-    if (days[i].ts - days[i - 1].ts !== DAY_MS) continue;
-    const a = days[i - 1].price;
-    const b = days[i].price;
-    if (!(a > 0 && b > 0)) continue;
-    const pct = (b / a - 1) * 100;
-    if (!best || pct * dir > best.pct * dir) best = { index: i, pct };
-  }
-  return best;
-}
 
 
 // ---------------------------------------------------------------------------
@@ -1164,100 +1124,69 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
   const eff = effectiveCloseDate;
   const cards: CardBody[] = [];
 
-  // The year's market and onchain figures, all from the trailing 365 days.
-  const startPrice = yearDaily[0]?.price ?? 0;
+  // Core ecosystem figures from live APIs over the trailing 365 days.
   const endPrice = yearDaily[yearDaily.length - 1]?.price ?? world.livePrice.usd;
-  const yearReturnPct = startPrice > 0 ? (endPrice / startPrice - 1) * 100 : 0;
-  const yearHigh = peakBy(yearDaily, (d) => d.price);
   const dexDays = yearDaily.filter((d) => d.dexVolumeUsd !== undefined && Number.isFinite(d.dexVolumeUsd) && d.dexVolumeUsd > 0);
   const haveDex = dexDays.length > 0;
   const partialDex = haveDex && dexDays.length < WRAPPED_YEAR_DAYS - 5;
   const dexCoverage = plural(dexDays.length, 'day');
   const totalDexVolUsd = dexDays.reduce((sum, d) => sum + (d.dexVolumeUsd ?? 0), 0);
   const peakDexDay = peakBy(dexDays, (d) => d.dexVolumeUsd);
+  const stableDays = yearDaily.filter((d) => d.stablecoinUsd !== undefined && Number.isFinite(d.stablecoinUsd) && d.stablecoinUsd > 0);
   const tvlDays = yearDaily.filter((d) => d.tvlUsd !== undefined && Number.isFinite(d.tvlUsd) && d.tvlUsd > 0);
   const endTvl = tvlDays[tvlDays.length - 1]?.tvlUsd ?? null;
   const catalog = rwa?.solanaCatalog;
+  const equities = catalog?.equitiesSummary;
   const rwaTvl = rwa?.totalSolanaRwaTvlUsd;
   const catalogCap = catalog?.solanaMarketCapTotalUsd;
   const catalogCapText = catalogCap
     ? catalogCap >= 1e9 ? `$${(catalogCap / 1e9).toFixed(2)}B` : fmtCompactUsd(catalogCap)
     : null;
+  const firedancer = newsIn('firedancer-dec12', window.from, window.to);
+  const secStocks = newsIn('sec-tsv-sep17', window.from, window.to);
+  const slots200ms = newsIn('slots-200ms-oct9', window.from, window.to);
   const alpenglow = newsIn('alpenglow-oct21', window.from, window.to);
+  const samsungUsdc = newsIn('samsung-usdc-nov2', window.from, window.to);
+  const dtcc = newsIn('dtcc-nov12', window.from, window.to);
   const solanaOne = newsIn('solana-1-nov16', window.from, window.to);
   const speedup = `${Math.round(FINALITY_BEFORE_MS / FINALITY_AFTER_MS)}× target speedup`;
 
-  // 01 — Summit: the year's highest close on the full 365-day line.
-  if (yearHigh) {
-    const date = eff(yearHigh);
-    const day = Math.round((yearHigh.ts - yearDaily[0].ts) / DAY_MS);
-    const news = newsIn('pumpswap-jan5', addDays(date, -14), date);
+  // 01 — Stablecoin & Consumer Payment Rails: DeFiLlama 12-month Solana stablecoin supply + Samsung Wallet USDC.
+  if (stableDays.length > 1) {
+    const latestStable = stableDays[stableDays.length - 1];
+    const peakStable = peakBy(stableDays, (d) => d.stablecoinUsd)!;
+    const peakIdx = stableDays.indexOf(peakStable);
+    const latestVal = latestStable.stablecoinUsd ?? 0;
+    const peakVal = peakStable.stablecoinUsd ?? 0;
+    const showPeakStat = peakVal > latestVal * 1.02;
+    const peakText = fmtCompactUsd(peakVal);
+    const latestText = fmtCompactUsd(latestVal);
     cards.push({
-      id: 'summit',
-      focusDate: date,
-      kicker: `${kickerDate(date)} · YEAR SUMMIT`,
-      title: `Day ${day}: the year's summit.`,
-      heroValue: fmtUsd(yearHigh.price, 2),
-      heroSub: 'Yearly SOL high',
-      ...(news ? { newsTag: news.line } : {}),
+      id: 'stablecoin-rails',
+      focusDate: peakStable.date,
+      kicker: samsungUsdc ? samsungUsdc.kicker : 'STABLECOIN RAILS',
+      title: 'Dollars moved onto Solana.',
+      heroValue: latestText,
+      heroSub: 'Live Solana stablecoin supply',
+      ...(samsungUsdc ? { newsTag: samsungUsdc.line } : {}),
       note: '',
       accent: 'amber',
       palette: PALETTES.summit,
       layout: 'chart-first',
       visualKind: 'chart',
-      chart: momentChart('line', pricePoints(yearDaily), [{ index: yearDaily.indexOf(yearHigh), label: fmtShortDate(date), accent: 'gold' }], axisUsd, yearAxis),
-      stats: [
-        { label: 'Opened At', value: fmtUsd(startPrice, 2) },
-      ],
-      source: news ? `${SRC_CG} · ${news.source}` : SRC_CG,
-    });
-  }
-
-  // 02 — Impact: the worst daily close, and (when they coincide) the busiest DEX day.
-  const closes = yearDaily.filter(isCompletedClose);
-  const worstDay = extremeDay(closes, -1);
-  const worstWeek = extremeWeek(closes, -1);
-  if (worstDay) {
-    const crash = closes[worstDay.index];
-    const date = eff(crash);
-    const sameDay = dexDays.length >= 7 && peakDexDay?.date === date;
-    const headline = sameDay
-      ? `${fmtMonDay(date)}: worst day, busiest ${partialDex ? 'reported DEX ' : ''}day.`
-      : `${fmtMonDay(date)}: the year's worst day.`;
-    const news = newsIn('crash-feb5', addDays(date, -1), addDays(date, 1));
-    const lo = Math.max(0, worstDay.index - 15);
-    const hi = Math.min(closes.length - 1, worstDay.index + 15);
-    const zoom = closes.slice(lo, hi + 1);
-    cards.push({
-      id: 'impact',
-      focusDate: date,
-      kicker: `${kickerDate(date)} · ${sameDay ? 'CRASH & FRENZY' : 'IMPACT'}`,
-      title: headline,
-      heroValue: signedPct(worstDay.pct),
-      heroSub: sameDay ? 'SOL on peak DEX day' : 'SOL’s sharpest daily close',
-      ...(news ? { newsTag: news.line } : {}),
-      note: '',
-      accent: 'coral',
-      palette: PALETTES.impact,
-      layout: 'chart-first',
-      visualKind: 'chart',
       chart: momentChart(
         'line',
-        pricePoints(zoom, (i) => !!worstWeek && i + lo >= worstWeek.from && i + lo <= worstWeek.to),
-        [{ index: worstDay.index - lo, label: 'Crash close', accent: 'coral' }],
+        stableDays.map((d) => ({ label: fmtShortDate(d.date), value: d.stablecoinUsd!, valueText: fmtCompactUsd(d.stablecoinUsd!) })),
+        [{ index: peakIdx, label: fmtShortDate(peakStable.date), accent: 'gold' }],
         axisUsd,
-        priceAxis(zoom),
-        'Shaded = worst 7 days',
+        { start: monthYear(stableDays[0].date), end: monthYear(latestStable.date) },
       ),
-      stats: [
-        ...(worstWeek ? [{ label: 'Worst Week', value: signedPct(worstWeek.pct), tone: 'down' as const }] : []),
-        { label: 'Day Close', value: fmtUsd(crash.price, 2) },
-      ],
-      source: [sameDay ? SRC_CG_LLAMA : SRC_CG, news?.source].filter(Boolean).join(' · '),
+      stats: showPeakStat && peakText !== latestText ? [{ label: '12m Peak', value: peakText }] : [],
+      source: [SRC_LLAMA_CG, samsungUsdc?.source].filter(Boolean).join(' · '),
     });
   }
 
-  // 03 — Velocity: reported DEX volume as a spike skyline.
+  // 02 — Onchain DEX Settlement: $1T+ real trading volume skyline.
   {
     const volDays = haveDex ? dexDays : yearDaily;
     const volOf = (d: DailyPoint): number => (haveDex ? d.dexVolumeUsd ?? 0 : Number.isFinite(d.volume) ? d.volume : 0);
@@ -1295,126 +1224,132 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
     }
   }
 
-  // 04 — Squeeze: the best 7-day rally, zoomed with the year low.
-  const bestWeek = extremeWeek(closes, 1);
-  const yearLow = lowBy(closes, (d) => d.price);
-  if (bestWeek && yearLow) {
-    const lowI = closes.indexOf(yearLow);
-    const lowDate = eff(yearLow);
-    const startDay = addDays(eff(closes[bestWeek.from]), 1); // the rally's first trading day
-    const peak = closes[bestWeek.to];
-    const squeezeNews = newsIn('squeeze-aug19', startDay, eff(peak));
-    const bestDay = extremeDay(closes, 1);
-    const lo = Math.max(0, Math.min(lowI, bestWeek.from) - 10);
-    const hi = Math.min(closes.length - 1, Math.max(lowI, bestWeek.to) + 10);
-    const span = closes.slice(lo, hi + 1);
-    const lowMonth = MONTHS_LONG[Number(lowDate.slice(5, 7)) - 1];
-    const afterLow = bestWeek.from >= lowI;
+  // 03 — Public SOL Treasuries (CoinGecko Pro /companies/public_treasury/solana), else ecosystem builders.
+  const treasuries = world.publicTreasuries;
+  if (treasuries && treasuries.topHolders.length >= 2) {
     cards.push({
-      id: 'squeeze',
-      focusDate: squeezeNews?.date ?? eff(peak),
-      kicker: squeezeNews ? squeezeNews.kicker : `${kickerDate(startDay)} · BEST WEEK`,
-      title: squeezeNews ? `${fmtMonDay(squeezeNews.date)}: historic short squeeze.` : `${fmtMonDay(startDay)}: the year's best week.`,
-      heroValue: signedPct(bestWeek.pct),
-      heroSub: afterLow ? `Best week off ${lowMonth}'s floor` : 'SOL\'s best 7 days of the year',
-      ...(squeezeNews ? { newsTag: squeezeNews.line } : {}),
-      note: '',
-      accent: 'sky',
-      palette: PALETTES.seasons,
-      layout: 'chart-first',
-      visualKind: 'chart',
-      chart: momentChart(
-        'line',
-        pricePoints(span, (i) => i + lo >= bestWeek.from && i + lo <= bestWeek.to),
-        [
-          { index: lowI - lo, label: `${fmtShortDate(lowDate)} · ${fmtUsd(yearLow.price, 2)}`, accent: 'coral' },
-          ...(bestWeek.to !== lowI ? [{ index: bestWeek.to - lo, label: `${fmtShortDate(eff(peak))} · ${fmtUsd(peak.price, 2)}`, accent: 'teal' as const }] : []),
-        ],
-        axisUsd,
-        priceAxis(span),
-        'Shaded = best 7 days',
-      ),
-      stats: [
-        ...(bestDay ? [{ label: 'Best Day', value: signedPct(bestDay.pct), tone: 'up' as const }] : []),
-      ],
-      source: squeezeNews ? `${SRC_CG} · ${squeezeNews.source}` : SRC_CG,
-    });
-  }
-
-  // 05 — Top 5 Solana tokens by 1-year return, else the launchpad fee engine.
-  const top5 = (world.topTokens1y ?? []).filter((t) => Number.isFinite(t.change1yPct)).slice(0, 5);
-  if (top5.length >= 2) {
-    const lead = top5[0];
-    const beat = top5.filter((t) => t.change1yPct > 0).length;
-    // Collector Crypt tokenizes trading cards: a winner that fits a card pack, so the headline says so.
-    const cardsWon = lead.id === 'collector-crypt';
-    cards.push({
-      id: 'podium',
-      kicker: `${year} ECOSYSTEM WINNERS`,
-      title: cardsWon ? 'Trading cards beat memes.' : `${ticker(lead.symbol)} won the year.`,
-      heroValue: returnPct(lead.change1yPct),
-      heroSub: `${ticker(lead.symbol)} led the year's token rankings`,
+      id: 'public-treasuries',
+      kicker: 'CORPORATE TREASURIES',
+      title: 'Public companies stacked SOL.',
+      heroValue: compactSol(treasuries.totalHoldingsSol),
+      heroSub:
+        treasuries.marketCapDominancePct > 0
+          ? `${treasuries.marketCapDominancePct.toFixed(2)}% of total SOL supply`
+          : 'Corporate balance sheets on Solana',
       note: '',
       accent: 'teal',
       palette: PALETTES.podium,
       layout: 'podium',
-      visualKind: 'podium',
-      podium: top5.map((t) => ({ symbol: ticker(t.symbol), name: t.name, pct: t.change1yPct, valueText: returnPct(t.change1yPct) })),
-      bars: relativeBars(top5.map((t) => ({ label: ticker(t.symbol), value: t.change1yPct, valueText: returnPct(t.change1yPct), accent: t.change1yPct >= 0 ? 'teal' : 'coral' }))),
+      visualKind: 'bars',
+      bars: relativeBars(
+        treasuries.topHolders.slice(0, 5).map((h, i) => ({
+          label: h.symbol,
+          value: h.holdingsSol,
+          valueText: compactSol(h.holdingsSol),
+          accent: VENUE_ACCENTS[i % VENUE_ACCENTS.length],
+        })),
+      ),
       stats: [
-        { label: 'Gainers', value: `${beat} of ${top5.length}` },
-        { label: 'Min Cap', value: '$50M' },
+        ...(treasuries.totalValueUsd > 0 ? [{ label: 'Treasury Value', value: bigUsd(treasuries.totalValueUsd) }] : []),
+        { label: 'Public Companies', value: num(treasuries.companiesCount) },
       ],
       source: SRC_CG,
     });
   } else {
-    cards.push({ ...launchpadCard(world, lab), id: 'launchpads' });
+    const top5 = (world.topTokens1y ?? []).filter((t) => Number.isFinite(t.change1yPct)).slice(0, 5);
+    if (top5.length >= 2) {
+      const lead = top5[0];
+      const beat = top5.filter((t) => t.change1yPct > 0).length;
+      const cardsWon = lead.id === 'collector-crypt';
+      cards.push({
+        id: 'podium',
+        kicker: `${year} ECOSYSTEM WINNERS`,
+        title: cardsWon ? 'Trading cards beat memes.' : `${ticker(lead.symbol)} won the year.`,
+        heroValue: returnPct(lead.change1yPct),
+        heroSub: `${ticker(lead.symbol)} led the year's token rankings`,
+        note: '',
+        accent: 'teal',
+        palette: PALETTES.podium,
+        layout: 'podium',
+        visualKind: 'podium',
+        podium: top5.map((t) => ({ symbol: ticker(t.symbol), name: t.name, pct: t.change1yPct, valueText: returnPct(t.change1yPct) })),
+        bars: relativeBars(top5.map((t) => ({ label: ticker(t.symbol), value: t.change1yPct, valueText: returnPct(t.change1yPct), accent: t.change1yPct >= 0 ? 'teal' : 'coral' }))),
+        stats: [
+          { label: 'Gainers', value: `${beat} of ${top5.length}` },
+          { label: 'Min Cap', value: '$50M' },
+        ],
+        source: SRC_CG,
+      });
+    } else {
+      cards.push({ ...launchpadCard(world, lab), id: 'launchpads' });
+    }
   }
 
-  // 06 — Wall Street came onchain: matched tokenized gold closes with the Solana RWA catalog.
-  {
-    const news = newsIn('dtcc-nov12', window.from, window.to);
-    const gold = (rwa?.goldHistory365d?.length ? rwa.goldHistory365d : rwa?.goldHistory90d ?? []).filter((g) => Number.isFinite(g.marketCapUsd) && g.marketCapUsd > 0);
-    const goldStart = gold[0]?.marketCapUsd ?? 0;
-    const goldEnd = gold[gold.length - 1]?.marketCapUsd ?? 0;
-    const goldMovePct = goldStart > 0 ? (goldEnd / goldStart - 1) * 100 : 0;
-    const goldDays = gold.length > 1 ? daysBetween(gold[0].date, gold[gold.length - 1].date) : 0;
-    const goldPeriod = goldDays >= 350 ? '1Y' : `${goldDays}d`;
-    // Gold history is dated by the trading day each close ends, so its dates print as they are.
-    const chart =
-      gold.length > 1
-        ? momentChart(
-            'line',
-            gold.map((g) => ({ label: fmtShortDate(g.date), value: g.marketCapUsd, valueText: fmtCompactUsd(g.marketCapUsd) })),
-            [{ index: gold.length - 1, label: `Gold ${returnPct(goldMovePct)} · ${goldPeriod}`, accent: 'gold' }],
-            axisUsd,
-            { start: monthYear(gold[0].date), end: monthYear(gold[gold.length - 1].date) },
-          )
-        : undefined;
+  // 04 — Tokenized Equities: full Solana Foundation Asset Registry via Tokens.xyz + SEC Innovation Exemption (Sep 17).
+  if (equities && equities.totalCount > 0 && equities.topEquities.length >= 2) {
+    const eqCapText =
+      equities.solanaValueUsd >= 1e9
+        ? `$${(equities.solanaValueUsd / 1e9).toFixed(2)}B`
+        : fmtCompactUsd(equities.solanaValueUsd);
     cards.push({
-      id: 'wall-street',
-      kicker: '24/7 TOKENIZED MARKETS',
-      title: 'Wall Street came onchain.',
-      heroValue: catalog ? `${num(catalog.totalCount)} RWAs` : rwaTvl ? fmtCompactUsd(rwaTvl) : '24/7',
-      heroSub: catalogCapText
-        ? `${catalogCapText} Solana RWA Cap`
-        : catalog && rwaTvl ? `${fmtCompactUsd(rwaTvl)} DeFiLlama TVL` : 'Tokenized assets on Solana',
-      ...(news ? { newsTag: news.line } : {}),
+      id: 'tokenized-equities',
+      focusDate: secStocks?.date,
+      kicker: secStocks ? secStocks.kicker : 'TOKENS.XYZ EQUITIES',
+      title: 'Stocks traded round the clock.',
+      heroValue: num(equities.totalCount),
+      heroSub: equities.solanaValueUsd > 0 ? `${eqCapText} in tokenized equities` : 'Tokenized equities on Solana',
+      ...(secStocks ? { newsTag: secStocks.line } : {}),
       note: '',
-      accent: 'teal',
-      palette: PALETTES.wallStreet,
-      layout: 'chart-first',
-      visualKind: 'chart',
-      chart,
+      accent: 'sky',
+      palette: PALETTES.seasons,
+      layout: 'podium',
+      visualKind: 'bars',
+      bars: relativeBars(
+        equities.topEquities.slice(0, 5).map((eq, i) => ({
+          label: ticker(eq.symbol),
+          value: eq.solanaValueUsd,
+          valueText: fmtCompactUsd(eq.solanaValueUsd),
+          accent: VENUE_ACCENTS[i % VENUE_ACCENTS.length],
+        })),
+      ),
       stats: [
-        ...(goldEnd > 0 ? [{ label: 'Tokenized Gold', value: fmtCompactUsd(goldEnd) }] : []),
-        ...(rwa?.totalTrackedIssuers ? [{ label: 'Issuers', value: num(rwa.totalTrackedIssuers) }] : []),
+        ...(equities.stocksCount > 0 ? [{ label: 'Stocks', value: num(equities.stocksCount) }] : []),
+        ...(equities.etfCount > 0 ? [{ label: 'Equity ETFs', value: num(equities.etfCount) }] : []),
       ],
-      source: [SRC_CG_LLAMA, catalog?.note?.includes('Solana Foundation Asset Registry') ? 'Tokens.xyz' : null, news?.source].filter(Boolean).join(' · '),
+      source: ['Tokens.xyz', SRC_CG, secStocks?.source].filter(Boolean).join(' · '),
     });
   }
 
-  // 07 — Alpenglow: finality from ~12.8 s to a ~150 ms target.
+  // 05 — Reduced Slot Times: 400ms → 200ms via SIMD-0525 at epoch 1053 (Oct 9, 2026).
+  if (slots200ms) {
+    cards.push({
+      id: 'slot-speed',
+      focusDate: slots200ms.date,
+      kicker: slots200ms.kicker,
+      title: `${fmtMonDay(slots200ms.date)}: slot times halved.`,
+      heroValue: '200ms',
+      heroSub: 'Half the genesis slot duration',
+      newsTag: slots200ms.line,
+      note: '',
+      accent: 'coral',
+      palette: PALETTES.impact,
+      layout: 'podium',
+      visualKind: 'bars',
+      bars: [
+        { label: 'Genesis', valueText: '400ms', pct: 100, accent: 'sky' },
+        { label: 'Stage 1', valueText: '350ms', pct: 88, accent: 'sky' },
+        { label: 'Stage 2', valueText: '300ms', pct: 75, accent: 'amber' },
+        { label: 'Stage 3', valueText: '250ms', pct: 63, accent: 'teal' },
+      ],
+      stats: [
+        { label: 'Block Cadence', value: '5 / sec' },
+        { label: 'Leader Window', value: '800ms' },
+      ],
+      source: slots200ms.source,
+    });
+  }
+
+  // 06 — Alpenglow: finality from ~12.8 s to a ~150 ms target (Oct 21, 2026).
   if (alpenglow) {
     cards.push({
       id: 'alpenglow',
@@ -1436,7 +1371,49 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
     });
   }
 
-  // 08 — Solana 1.0: the beta label retired, two production clients.
+  // 07 — Wall Street came onchain: DTCC Tokenization Service (Nov 12, 2026) + Solana RWA catalog + 12-month tokenized gold.
+  {
+    const gold = (rwa?.goldHistory365d?.length ? rwa.goldHistory365d : rwa?.goldHistory90d ?? []).filter((g) => Number.isFinite(g.marketCapUsd) && g.marketCapUsd > 0);
+    const goldStart = gold[0]?.marketCapUsd ?? 0;
+    const goldEnd = gold[gold.length - 1]?.marketCapUsd ?? 0;
+    const goldMovePct = goldStart > 0 ? (goldEnd / goldStart - 1) * 100 : 0;
+    const goldDays = gold.length > 1 ? daysBetween(gold[0].date, gold[gold.length - 1].date) : 0;
+    const goldPeriod = goldDays >= 350 ? '1Y' : `${goldDays}d`;
+    const chart =
+      gold.length > 1
+        ? momentChart(
+            'line',
+            gold.map((g) => ({ label: fmtShortDate(g.date), value: g.marketCapUsd, valueText: fmtCompactUsd(g.marketCapUsd) })),
+            [{ index: gold.length - 1, label: `Gold ${returnPct(goldMovePct)} · ${goldPeriod}`, accent: 'gold' }],
+            axisUsd,
+            { start: monthYear(gold[0].date), end: monthYear(gold[gold.length - 1].date) },
+          )
+        : undefined;
+    cards.push({
+      id: 'wall-street',
+      focusDate: dtcc?.date,
+      kicker: dtcc ? dtcc.kicker : '24/7 TOKENIZED MARKETS',
+      title: 'Wall Street came onchain.',
+      heroValue: catalog ? `${num(catalog.totalCount)} RWAs` : rwaTvl ? fmtCompactUsd(rwaTvl) : dtcc ? 'DTCC' : 'Onchain',
+      heroSub: catalogCapText
+        ? `${catalogCapText} Solana RWA Cap`
+        : catalog && rwaTvl ? `${fmtCompactUsd(rwaTvl)} DeFiLlama TVL` : 'Tokenized assets on Solana',
+      ...(dtcc ? { newsTag: dtcc.line } : {}),
+      note: '',
+      accent: 'teal',
+      palette: PALETTES.wallStreet,
+      layout: 'chart-first',
+      visualKind: 'chart',
+      chart,
+      stats: [
+        ...(goldEnd > 0 ? [{ label: 'Tokenized Gold', value: fmtCompactUsd(goldEnd) }] : []),
+        ...(rwa?.totalTrackedIssuers ? [{ label: 'Issuers', value: num(rwa.totalTrackedIssuers) }] : []),
+      ],
+      source: [SRC_CG_LLAMA, catalog?.note?.includes('Solana Foundation Asset Registry') ? 'Tokens.xyz' : null, dtcc?.source].filter(Boolean).join(' · '),
+    });
+  }
+
+  // 08 — Solana 1.0: Mainnet-Beta retired at Breakpoint London, two production clients (Agave + Firedancer).
   if (solanaOne) {
     const years = (daysBetween(world.genesisDate, solanaOne.date) / 365.25).toFixed(1);
     cards.push({
@@ -1444,50 +1421,66 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
       focusDate: solanaOne.date,
       kicker: `${kickerDate(solanaOne.date)} · BREAKPOINT`,
       title: 'Mainnet-Beta retired.',
-      heroValue: 'Solana 1.0',
-      countUp: undefined,
-      heroSub: `Dropped after ${years} years`,
+      heroValue: `${years} yrs`,
+      heroSub: 'Beta dropped · dual production clients',
       newsTag: `Breakpoint London · ${fmtMonDay(solanaOne.date)}`,
       note: '',
       accent: 'teal',
       palette: PALETTES.solanaOne,
       layout: 'dual-client',
       visualKind: 'dual-client',
-      // Slot times reached 200 ms on Oct 9, 2026 (solana.com/upgrades/reduced-slot-times).
       bars: [
         { label: 'Agave (Rust)', valueText: 'Anza', pct: 100, accent: 'teal' },
         { label: 'Firedancer (C)', valueText: 'Jump Crypto', pct: 100, accent: 'amber' },
       ],
       stats: [
-        { label: 'Firedancer Live', value: 'Dec 2025' },
-        { label: 'Slot Time', value: '400→200ms · Oct 9' },
+        { label: 'Firedancer Live', value: firedancer ? 'Dec 12, 2025' : 'Dec 2025' },
+        { label: 'Protocol', value: 'v1.0' },
       ],
       source: solanaOne.source,
     });
   }
 
-  // 09 — Holo finale: the year's thesis.
+  // Ensure no two adjacent cards ever share a tritone if an optional middle slide was omitted.
+  const palettePool: Array<readonly [string, string, string]> = [
+    PALETTES.velocity, PALETTES.summit, PALETTES.seasons, PALETTES.wallStreet,
+    PALETTES.podium, PALETTES.impact, PALETTES.alpenglow, PALETTES.solanaOne,
+  ];
+  for (let i = 1; i < cards.length; i++) {
+    const prevKey = cards[i - 1].palette?.join();
+    if (prevKey && cards[i].palette?.join() === prevKey) {
+      const nextKey = cards[i + 1]?.palette?.join();
+      const alt = palettePool.find((p) => p.join() !== prevKey && p.join() !== nextKey);
+      if (alt) cards[i].palette = alt;
+    }
+  }
+
+  // 09 — Holo finale: catalyst-first thesis for the year.
   const volLine = haveDex ? `${bigUsd(totalDexVolUsd)} swapped${partialDex ? ` across ${dexCoverage} of DEX data` : ''}` : null;
-  const shareLine = [`SOL ${signedPct(yearReturnPct, 0)}`, volLine, alpenglow ? `Finality: ${speedup}` : null].filter(Boolean).join(' · ');
+  const shareLine = [
+    volLine,
+    equities ? `${num(equities.totalCount)} tokenized equities` : null,
+    alpenglow ? `Finality: ${speedup}` : null,
+  ].filter(Boolean).join(' · ');
+  const heroIsTvl = !solanaOne && Boolean(endTvl);
   const finaleStats = [
     haveDex ? { label: 'DEX Coverage', value: dexCoverage } : null,
     alpenglow ? { label: 'Finality Upgrade', value: 'Alpenglow' } : null,
     solanaOne ? { label: 'Production Clients', value: 'Agave + Firedancer' } : null,
-    endTvl ? { label: 'DeFi TVL', value: fmtCompactUsd(endTvl) } : null,
+    !heroIsTvl && endTvl ? { label: 'DeFi TVL', value: fmtCompactUsd(endTvl) } : null,
+    !solanaOne ? { label: 'Validator Clients', value: 'Agave + Firedancer' } : null,
     { label: 'SOL Today', value: fmtUsd(endPrice, 2) },
   ].filter((s): s is WrappedStat => s !== null);
-  const move = signedPct(yearReturnPct, 0);
-  const priceWords = yearReturnPct <= -40 && yearReturnPct >= -60 ? 'Price halved.' : yearReturnPct < 0 ? 'Price cooled.' : 'Price climbed.';
   cards.push({
     id: 'finale',
     focusDate: window.to,
     rarity: 'holo',
     rarityLabel: 'SOLANA MASTER',
     kicker: `SOLANA ${year} WRAPPED`,
-    title: alpenglow ? `${priceWords} Finality got a faster target.` : `Solana's ${year}, wrapped.`,
-    heroValue: move,
+    title: solanaOne ? 'From Beta to Wall Street rails.' : `Solana's ${year}, wrapped.`,
+    heroValue: solanaOne ? 'Solana 1.0' : endTvl ? fmtCompactUsd(endTvl) : year,
     countUp: undefined,
-    heroSub: 'SOL over the rolling year',
+    heroSub: solanaOne ? `${year} · Year of infrastructure` : 'Solana over the rolling year',
     note: '',
     accent: 'gold',
     palette: PALETTES.finale,
@@ -1497,13 +1490,15 @@ export function buildSolanaWrappedDeck(world: WorldData, rwa?: RwaBiomeData | nu
     showTerrain: true,
     terrainDays: WRAPPED_YEAR_DAYS,
     stats: finaleStats.slice(0, 4),
-    source: SRC_CG_LLAMA,
+    source: equities ? `${SRC_CG_LLAMA} · Tokens.xyz` : SRC_CG_LLAMA,
   });
 
   const shareText = [
     `Ripped the Solana Wrapped ${year} pack (last 12 months): SOLANA MASTER.`,
     shareLine,
-    'Solana Wrapped by Origins · data: CoinGecko · DeFiLlama',
+    equities
+      ? 'Solana Wrapped by Origins · data: CoinGecko · DeFiLlama · Tokens.xyz'
+      : 'Solana Wrapped by Origins · data: CoinGecko · DeFiLlama',
   ].join('\n');
 
   return {

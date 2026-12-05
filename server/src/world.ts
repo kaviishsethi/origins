@@ -29,6 +29,8 @@ import type {
   DetectedEra,
   EcosystemCreature,
   KeyMoment,
+  SolanaPublicTreasuries,
+  SolanaTreasuryHolder,
   SurvivalCohort,
   SurvivalStudy,
   TokenCategory,
@@ -39,7 +41,7 @@ import type {
 const cache = new DiskCache();
 
 /** Bump on any chapter-copy change so stale wording never survives a deploy; Dispatch keys on it too. */
-export const WORLD_CACHE_VERSION = 'v13';
+export const WORLD_CACHE_VERSION = 'v14';
 const WORLD_KEY = `origins:world:${WORLD_CACHE_VERSION}`;
 const WORLD_TTL_MS = 30 * 60_000;
 
@@ -668,6 +670,51 @@ async function loadTopTokens1y(cfg: CoinGeckoConfig): Promise<TopToken1y[]> {
   }
 }
 
+interface RawTreasuryCompany {
+  name?: string;
+  symbol?: string;
+  total_holdings?: number;
+  total_current_value_usd?: number;
+}
+
+interface RawPublicTreasury {
+  total_holdings?: number;
+  total_value_usd?: number;
+  market_cap_dominance?: number;
+  companies?: RawTreasuryCompany[];
+}
+
+/** Public companies holding SOL on their balance sheet (CoinGecko Pro). Optional: null/undefined on failure. */
+async function loadPublicTreasuries(cfg: CoinGeckoConfig): Promise<SolanaPublicTreasuries | undefined> {
+  try {
+    const raw = await cgGet<RawPublicTreasury>(cfg, '/companies/public_treasury/solana', {}, MARKETS_TTL_MS);
+    const totalHoldingsSol = finite(raw.total_holdings);
+    const totalValueUsd = finite(raw.total_value_usd);
+    const companies = Array.isArray(raw.companies) ? raw.companies : [];
+    const holders: SolanaTreasuryHolder[] = [];
+    for (const c of companies) {
+      const holdingsSol = finite(c.total_holdings);
+      const valueUsd = finite(c.total_current_value_usd);
+      const name = typeof c.name === 'string' ? c.name.trim() : '';
+      const rawSym = typeof c.symbol === 'string' ? c.symbol.trim() : '';
+      const symbol = rawSym.split('.')[0] || name.slice(0, 8);
+      if (!name || !(holdingsSol > 0)) continue;
+      holders.push({ name, symbol, holdingsSol: Math.round(holdingsSol), valueUsd: Math.round(valueUsd) });
+    }
+    if (!(totalHoldingsSol > 0) || holders.length === 0) return undefined;
+    holders.sort((a, b) => b.holdingsSol - a.holdingsSol);
+    return {
+      totalHoldingsSol: Math.round(totalHoldingsSol),
+      totalValueUsd: Math.round(totalValueUsd),
+      marketCapDominancePct: Math.round(finite(raw.market_cap_dominance) * 100) / 100,
+      companiesCount: holders.length,
+      topHolders: holders.slice(0, 5),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 // --- Creatures: real birth dates, chapter-matched species ---
 
 /**
@@ -1026,7 +1073,7 @@ async function loadPoolFossils(
 // --- Assembly ---
 
 async function assembleWorld(cfg: CoinGeckoConfig): Promise<WorldData> {
-  const [priced, markets, pools, live, official, defi, topTokens1y] = await Promise.all([
+  const [priced, markets, pools, live, official, defi, topTokens1y, publicTreasuries] = await Promise.all([
     getSolDaily(cfg),
     getMarketUniverse(cfg),
     loadSurvivalStudy(cfg),
@@ -1034,6 +1081,7 @@ async function assembleWorld(cfg: CoinGeckoConfig): Promise<WorldData> {
     getOfficialExtremes(cfg),
     getSolanaDefiHistory(), // null on failure: the ground then carries price, cap and spot volume only
     loadTopTokens1y(cfg),
+    loadPublicTreasuries(cfg),
   ]);
   const daily = withDefiHistory(priced, defi);
 
@@ -1072,6 +1120,7 @@ async function assembleWorld(cfg: CoinGeckoConfig): Promise<WorldData> {
     ath: labelExtreme(official?.ath, closes.ath),
     atl: labelExtreme(official?.atl, closes.atl),
     topTokens1y,
+    ...(publicTreasuries ? { publicTreasuries } : {}),
   };
 }
 

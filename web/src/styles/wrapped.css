@@ -2032,6 +2032,20 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   min-height: 110px;
   margin-top: 14px;
 }
+.wr-reveal .wr-card:not(.is-holo) .wr-visual.is-bars {
+  flex: none;
+  min-height: 0;
+  gap: 7px;
+  padding: 11px 16px;
+}
+.wr-reveal .wr-card:not(.is-holo) .wr-visual.is-bars .wr-bar-row {
+  font-size: 13px;
+  line-height: 1.15;
+}
+.wr-reveal .wr-card:not(.is-holo) .wr-visual.is-bars .wr-bar-track {
+  height: 6px;
+  margin-top: 3px;
+}
 .wr-reveal .wr-card.layout-chart-first .wr-visual {
   margin: 0 0 18px;
 }
@@ -2537,22 +2551,26 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-card.is-flip-enter .wr-card-spin {
   animation: wr-flip-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+/* Open-air moment slides glide in cleanly on mount (only one slide exists at a time — zero overlap). */
+.wr-reveal.is-moment .wr-card .wr-card-spin {
+  animation: wr-slide-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 .wr-card.is-flip-suspense .wr-card-spin {
   animation: wr-card-suspense 0.46s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .wr-card.is-flip-boss .wr-card-spin {
   animation: wr-boss-flip 0.7s both;
 }
-/* Departures: the outgoing card flies off the table over the incoming one. */
+/* Departures: fast, clean dissolve on open-air moments; dealt-off motion on framed cards. */
 .wr-deck .wr-card.is-ghost {
   z-index: 4;
   pointer-events: none;
 }
 .wr-card.wr-card-exit-next {
-  animation: wr-exit-next 0.34s cubic-bezier(0.55, 0, 0.75, 0.4) forwards;
+  animation: wr-exit-next 0.16s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 .wr-card.wr-card-exit-prev {
-  animation: wr-exit-prev 0.34s cubic-bezier(0.55, 0, 0.75, 0.4) forwards;
+  animation: wr-exit-prev 0.16s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 /* The face-down Holo's aura, and the shockwave + star burst at the flip's apex. */
@@ -3154,16 +3172,26 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
     transform: rotateY(0deg) scale(1);
   }
 }
+@keyframes wr-slide-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
 @keyframes wr-exit-next {
   to {
     opacity: 0;
-    transform: translate3d(-115%, -8%, 0) rotate(-14deg) scale(0.92);
+    transform: translate3d(-24px, 0, 0);
   }
 }
 @keyframes wr-exit-prev {
   to {
     opacity: 0;
-    transform: translate3d(115%, -6%, 0) rotate(12deg) scale(0.92);
+    transform: translate3d(24px, 0, 0);
   }
 }
 @keyframes wr-aura {

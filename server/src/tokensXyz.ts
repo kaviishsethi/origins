@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { SolanaRwaBucket, SolanaRwaCatalogItem, SolanaRwaCatalogSummary } from '../../shared/types.ts';
+import type { SolanaEquitiesSummary, SolanaEquityLeader, SolanaRwaBucket, SolanaRwaCatalogItem, SolanaRwaCatalogSummary } from '../../shared/types.ts';
 import { DiskCache } from './cache.ts';
 
 const REGISTRY_URL = 'https://api.tokens.xyz/v2/registry?group=RWA&limit=5000';
@@ -171,11 +171,50 @@ export function mergeRegistryWithCoinGeckoCatalog(
     }
   }
 
+  const isBondOrTreasuryEtf = (name: string | null): boolean => Boolean(name && /\b(treasury|bond)\b/i.test(name));
+  let stocksCount = 0;
+  let etfCount = 0;
+  let equitiesValueUsd = 0;
+  const equityCandidates: SolanaEquityLeader[] = [];
+  for (const [mint, item] of registryByMint) {
+    if (item.category?.trim().toLowerCase() !== 'equities' || isBondOrTreasuryEtf(item.name)) continue;
+    const isStock = item.assetClass?.trim().toLowerCase() === 'stocks';
+    if (isStock) stocksCount++;
+    else etfCount++;
+    const val = solanaValue(item) ?? 0;
+    if (val > 0) {
+      equitiesValueUsd += val;
+      const merged = byMint.get(mint);
+      equityCandidates.push({
+        symbol: asString(item.symbol) ?? merged?.symbol ?? mint,
+        name: asString(item.name) ?? merged?.name ?? asString(item.symbol) ?? mint,
+        solanaValueUsd: Math.round(val),
+        volume24hUsd: Math.round(merged?.volume24hUsd ?? 0),
+      });
+    }
+  }
+  const activeEquities = equityCandidates.filter((e) => e.volume24hUsd > 0);
+  const topEquities = (activeEquities.length >= 3 ? activeEquities : equityCandidates)
+    .sort((a, b) => b.solanaValueUsd - a.solanaValueUsd || b.volume24hUsd - a.volume24hUsd)
+    .slice(0, 5);
+  const equitiesTotal = stocksCount + etfCount;
+  const equitiesSummary: SolanaEquitiesSummary | undefined =
+    equitiesTotal > 0
+      ? {
+          totalCount: equitiesTotal,
+          stocksCount,
+          etfCount,
+          solanaValueUsd: Math.round(equitiesValueUsd),
+          topEquities,
+        }
+      : undefined;
+
   return {
     totalCount: all.length,
     countsByBucket,
     solanaMarketCapTotalUsd,
     solanaScopedCount,
+    ...(equitiesSummary ? { equitiesSummary } : {}),
     items: all.sort((a, b) => b.marketCapUsd - a.marketCapUsd || b.volume24hUsd - a.volume24hUsd),
     note: REGISTRY_CATALOG_NOTE,
   };
