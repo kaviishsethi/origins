@@ -63,6 +63,7 @@ function makeWorld(lastDate = '2026-12-02'): WorldData {
       volume: date === '2026-02-06' ? 8.8e9 : 4e9,
       tvlUsd: 4.6e9,
       dexVolumeUsd: date === '2026-02-05' ? 8.4e9 : 2.8e9, // DeFiLlama: already the real UTC day
+      stablecoinUsd: date === '2025-12-13' ? 16.3e9 : 12.1e9,
     });
   }
   return {
@@ -88,6 +89,19 @@ function makeWorld(lastDate = '2026-12-02'): WorldData {
       { id: 'jupiter-exchange-solana', symbol: 'JUP', name: 'Jupiter', priceUsd: 0.24, marketCapUsd: 7.8e8, change1yPct: -4.9 },
       { id: 'pump-fun', symbol: 'PUMP', name: 'Pump.fun', priceUsd: 0.0029, marketCapUsd: 1e9, change1yPct: -11.1 },
     ],
+    publicTreasuries: {
+      totalHoldingsSol: 18_822_495,
+      totalValueUsd: 1_081_966_706,
+      marketCapDominancePct: 3.17,
+      companiesCount: 24,
+      topHolders: [
+        { name: 'Forward Industries', symbol: 'FWDI', holdingsSol: 8_727_694, valueUsd: 501_690_883 },
+        { name: 'DeFi Development Corp.', symbol: 'DFDV', holdingsSol: 2_600_948, valueUsd: 149_509_355 },
+        { name: 'Upexi', symbol: 'UPXI', holdingsSol: 2_173_204, valueUsd: 124_921_501 },
+        { name: 'Solana Company', symbol: 'HSDT', holdingsSol: 2_064_717, valueUsd: 118_685_382 },
+        { name: 'Galaxy Digital', symbol: 'GLXY', holdingsSol: 760_835, valueUsd: 43_734_804 },
+      ],
+    },
   } as unknown as WorldData;
 }
 
@@ -196,13 +210,30 @@ const DORMANT = makeLife({ hatchDate: '2023-04-21', daysAlive: 1321, extinctions
 /** A life cached before the rolling year existed. */
 const LEGACY = makeLife({}, null);
 
-/** Just the RWA fields the Solana pack reads: 12 months of tokenized gold, the catalog, TVL and issuers. */
+/** Just the RWA fields the Solana pack reads: 12 months of tokenized gold, the Tokens.xyz catalog + equities, TVL and issuers. */
 const RWA = {
   goldHistory90d: [],
   goldHistory365d: Array.from({ length: 365 }, (_, i) => ({ date: iso(at('2025-12-02') + i * DAY), marketCapUsd: 2.38e9 + (i / 364) * (5.1e9 - 2.38e9) })),
   totalTrackedIssuers: 34,
   totalSolanaRwaTvlUsd: 591.7e6,
-  solanaCatalog: { totalCount: 2701, solanaMarketCapTotalUsd: 5.22e9, note: 'Solana Foundation Asset Registry' },
+  solanaCatalog: {
+    totalCount: 2705,
+    solanaMarketCapTotalUsd: 5.24e9,
+    note: 'Solana Foundation Asset Registry',
+    equitiesSummary: {
+      totalCount: 1139,
+      stocksCount: 987,
+      etfCount: 152,
+      solanaValueUsd: 1.11e9,
+      topEquities: [
+        { symbol: 'NVDAX', name: 'NVIDIA', solanaValueUsd: 62_466_334, volume24hUsd: 19_284_312 },
+        { symbol: 'TSLAX', name: 'Tesla xStock', solanaValueUsd: 55_893_050, volume24hUsd: 10_643_880 },
+        { symbol: 'SPYX', name: 'SP500', solanaValueUsd: 48_831_680, volume24hUsd: 5_294_527 },
+        { symbol: 'MSTRX', name: 'MicroStrategy', solanaValueUsd: 46_866_111, volume24hUsd: 3_570_979 },
+        { symbol: 'SPCXX', name: 'SpaceX', solanaValueUsd: 45_326_215, volume24hUsd: 6_226_647 },
+      ],
+    },
+  },
   offHours: [],
 } as unknown as RwaBiomeData;
 
@@ -274,63 +305,80 @@ test("effectiveCloseDate maps CoinGecko's 00:00 UTC snapshot to the previous day
   assert.equal(effectiveCloseDate(world.daily[world.daily.length - 1]), '2026-12-02');
 });
 
-test('the Solana pack is nine news + chart cards on the true close dates', () => {
+test('the Solana pack is nine catalyst + data cards with zero price-swing filler', () => {
   assert.equal(solana.cards.length, 9);
-  const [summit, impact, velocity, squeeze, podium, wallSt, alpenglow, solanaOne, finale] = solana.cards;
-  assert.match(summit.kicker ?? '', /^14 JAN/);
-  assert.equal(summit.title, "Day 43: the year's summit.");
-  assert.equal(summit.heroValue, '$146.51');
-  assert.equal(summit.heroSub, 'Yearly SOL high');
-  assert.equal(summit.newsTag, 'PumpSwap hit $1.2B in a day');
-  assert.equal(impact.title, 'Feb 5: worst day, busiest day.', 'the crash close and the DeFiLlama DEX peak land on the same day');
-  assert.equal(impact.heroValue, '−14.8%');
-  assert.match(impact.heroSub, /peak DEX day/);
-  assert.ok(impact.stats.some((s) => s.label === 'Worst Week' && s.value === '−33.5%'));
-  assert.equal(impact.newsTag, "BTC's −6σ crash day");
+  const [stables, velocity, treasuries, equities, slots, alpenglow, wallSt, solanaOne, finale] = solana.cards;
+  assert.equal(velocity.id, 'dex-velocity');
   assert.equal(velocity.chart?.kind, 'spikes');
   assert.equal(velocity.chart?.yMaxLabel, '$10B');
   assert.match(velocity.chart!.pins[0].label, /\$8\.4B/);
-  assert.equal(squeeze.title, 'Aug 19: historic short squeeze.');
-  assert.equal(squeeze.heroValue, '+30.1%');
-  assert.equal(squeeze.heroSub, "Best week off June's floor");
-  assert.equal(squeeze.newsTag, 'Record $2.74B of shorts liquidated');
-  assert.ok(!squeeze.stats.some((s) => s.value === '$62.18'));
-  assert.ok(squeeze.chart?.pins.some((pin) => pin.label.includes('$62.18')));
-  assert.equal(podium.visualKind, 'podium');
-  assert.equal(podium.heroValue, '+251%');
-  assert.equal(podium.title, 'Trading cards beat memes.');
-  assert.equal(podium.heroSub, "$CARDS led the year's token rankings");
-  assert.equal(podium.podium?.length, 5);
-  assert.ok(podium.bars?.every((b) => b.pct > 0), 'negative returns still draw a bar');
+
+  assert.equal(stables.id, 'stablecoin-rails');
+  assert.equal(stables.title, 'Dollars moved onto Solana.');
+  assert.equal(stables.heroValue, '$12.1B');
+  assert.equal(stables.newsTag, 'Samsung Wallet added Solana USDC');
+  assert.ok(stables.stats.some((s) => s.label === '12m Peak' && s.value === '$16.3B'));
+
+  assert.equal(equities.id, 'tokenized-equities');
+  assert.equal(equities.title, 'Stocks traded round the clock.');
+  assert.equal(equities.heroValue, '1,139');
+  assert.equal(equities.heroSub, '$1.11B in tokenized equities');
+  assert.equal(equities.newsTag, 'SEC cleared tokenized stock venues');
+  assert.equal(equities.bars?.length, 5);
+  assert.equal(equities.bars?.[0].label, '$NVDAX');
+  assert.match(equities.source, /Tokens\.xyz/);
+
+  assert.equal(wallSt.id, 'wall-street');
   assert.equal(wallSt.title, 'Wall Street came onchain.');
-  assert.equal(wallSt.heroValue, '2,701 RWAs');
-  assert.equal(wallSt.heroSub, '$5.22B Solana RWA Cap');
+  assert.equal(wallSt.heroValue, '2,705 RWAs');
+  assert.equal(wallSt.heroSub, '$5.24B Solana RWA Cap');
   assert.equal(wallSt.newsTag, 'DTCC picked Solana for tokenized securities');
   assert.ok((wallSt.chart?.points.length ?? 0) > 30, 'a 12-month tokenized-gold line, not a 7-day snapshot');
   assert.deepEqual(wallSt.stats.map((s) => `${s.label} ${s.value}`), ['Tokenized Gold $5.1B', 'Issuers 34']);
+
+  assert.equal(treasuries.id, 'public-treasuries');
+  assert.equal(treasuries.title, 'Public companies stacked SOL.');
+  assert.equal(treasuries.heroValue, '18.8M SOL');
+  assert.match(treasuries.heroSub, /3\.17% of total SOL supply/);
+  assert.equal(treasuries.bars?.length, 5);
+  assert.equal(treasuries.bars?.[0].label, 'FWDI');
+
+  assert.equal(slots.id, 'slot-speed');
+  assert.equal(slots.title, 'Oct 9: slot times halved.');
+  assert.equal(slots.heroValue, '200ms');
+  assert.equal(slots.newsTag, 'SIMD-0525 · epoch 1053');
+
+  assert.equal(alpenglow.id, 'alpenglow');
   assert.equal(alpenglow.heroValue, '~150ms', 'a target, marked as one');
   assert.match(alpenglow.heroSub, /85× target speedup/);
   assert.equal(alpenglow.layout, 'dial');
   assert.equal(alpenglow.ringCompare?.multiplier, '85× target speedup');
-  assert.equal(solanaOne.heroValue, 'Solana 1.0');
+
+  assert.equal(solanaOne.id, 'solana-one');
   assert.equal(solanaOne.title, 'Mainnet-Beta retired.');
-  assert.ok(solanaOne.stats.some((s) => s.label === 'Slot Time' && s.value === '400→200ms · Oct 9'));
-  assert.equal(alpenglow.id, 'alpenglow');
+  assert.equal(solanaOne.heroValue, '6.7 yrs');
+  assert.ok(solanaOne.stats.some((s) => s.label === 'Firedancer Live' && s.value === 'Dec 12, 2025'));
   assert.ok(!cardText(solanaOne).some((t) => /fee/i.test(t)), 'no 24h launchpad-fee snapshot on the Solana 1.0 card');
+
   assert.equal(finale.rarity, 'holo');
-  assert.equal(finale.title, 'Price halved. Finality got a faster target.');
-  assert.equal(finale.heroValue, '−48%');
+  assert.equal(finale.title, 'From Beta to Wall Street rails.');
+  assert.equal(finale.heroValue, 'Solana 1.0');
   assert.match(solana.shareText, /85× target speedup/);
+  assert.match(solana.shareText, /1,139 tokenized equities/);
   assert.equal(finale.stats.length, 4);
   assert.ok(finale.stats.some((s) => s.label === 'Finality Upgrade' && s.value === 'Alpenglow'));
+
   const text = solana.cards.flatMap(cardText).join(' ');
-  for (const must of ['Feb 5', 'Alpenglow', '150ms', 'Solana 1.0', 'Firedancer']) assert.ok(text.includes(must), `missing "${must}"`);
+  for (const must of ['Samsung Wallet', 'Tokens.xyz', 'DTCC', '200ms', 'Alpenglow', '150ms', 'Solana 1.0', 'Firedancer']) {
+    assert.ok(text.includes(must) || solana.cards.some((c) => c.source.includes(must)), `missing "${must}"`);
+  }
+  assert.doesNotMatch(text, /short squeeze|Price halved/i, 'no SOL price-swing filler in Solana Wrapped');
 });
 
 test('news never attaches outside its window: a year ending before Alpenglow has no upgrade cards', () => {
   const early = buildSolanaWrappedDeck(makeWorld('2026-06-30'));
   const text = early.cards.flatMap(cardText).join(' ');
-  assert.ok(!text.includes('Alpenglow') && !text.includes('Solana 1.0'));
+  assert.ok(!text.includes('Alpenglow') && !text.includes('Solana 1.0') && !text.includes('200ms'));
   early.cards.forEach((c, i) => {
     assert.equal(c.index, i + 1);
     assert.equal(c.total, early.cards.length);

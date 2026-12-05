@@ -27,10 +27,15 @@ const HATCH: Performance = { geckoPose: 'hatch', effect: 'hatch', soundCue: 'hat
 
 const PERFORMANCES: Readonly<Partial<Record<string, Performance>>> = {
   summit: SUMMIT,
+  'dex-velocity': SUMMIT,
+  'solana-one': SUMMIT,
   hallOfFame: SUMMIT,
   impact: IMPACT,
   spam: IMPACT,
   squeeze: { geckoPose: 'cheer', effect: 'squeeze', soundCue: 'rare' },
+  'tokenized-equities': { geckoPose: 'cheer', effect: 'none', soundCue: 'rare' },
+  'wall-street': { geckoPose: 'cheer', effect: 'none', soundCue: 'rare' },
+  'slot-speed': { geckoPose: 'cheer', effect: 'alpenglow', soundCue: 'alpenglow' },
   alpenglow: { geckoPose: 'walk', effect: 'alpenglow', soundCue: 'alpenglow' },
   intro: HATCH,
   age: HATCH,
@@ -39,9 +44,10 @@ const PERFORMANCES: Readonly<Partial<Record<string, Performance>>> = {
 
 const LABELS: Readonly<Partial<Record<string, string>>> = {
   summit: 'Summit', impact: 'Impact', 'dex-velocity': 'DEX Peak', squeeze: 'Squeeze',
-  podium: 'Ecosystem Winners', launchpads: 'Launchpads', 'wall-street': '24/7 RWAs', alpenglow: 'Alpenglow',
-  'solana-one': 'Solana 1.0', finale: 'Finale', intro: 'First Swap', hatch: 'Hatch', age: 'Hatch',
-  nonstop: 'Activity', stack: 'SOL Stack', rhythm: 'Peak Month', top: 'Top Token',
+  'stablecoin-rails': 'Stablecoins', 'tokenized-equities': 'SEC Stocks', 'public-treasuries': 'Treasuries',
+  'slot-speed': '200ms Slots', podium: 'Ecosystem Winners', launchpads: 'Launchpads', 'wall-street': 'DTCC',
+  alpenglow: 'Alpenglow', 'solana-one': 'Solana 1.0', finale: 'Finale', intro: 'First Swap', hatch: 'Hatch',
+  age: 'Hatch', nonstop: 'Activity', stack: 'SOL Stack', rhythm: 'Peak Month', top: 'Top Token',
   day: 'Peak Day', homeDex: 'Home DEX', flows: 'Flows', clock: 'Solana Clock', spam: 'Spam Shield',
   hallOfFame: 'Best Trade',
 };

@@ -26,6 +26,8 @@ export interface DailyPoint {
   tvlUsd?: number;
   /** Total Solana onchain DEX volume in USD on this UTC date (DeFiLlama, from 2022-09-14 once it covers Raydium and Orca). */
   dexVolumeUsd?: number;
+  /** Total Solana circulating stablecoin supply in USD on this UTC date (DeFiLlama stablecoins). */
+  stablecoinUsd?: number;
 }
 
 /**
@@ -285,6 +287,25 @@ export interface WorldData {
   atl: { price: number; date: string; basis: 'intraday' | 'daily-close'; dailyClose?: { price: number; date: string } };
   /** The five Solana-ecosystem tokens (≥$50M cap, no stables or wrappers) with the best 1-year return. Absent on older caches. */
   topTokens1y?: TopToken1y[];
+  /** Public companies holding SOL on their balance sheet (CoinGecko Pro /companies/public_treasury/solana). */
+  publicTreasuries?: SolanaPublicTreasuries;
+}
+
+/** One public company holding SOL (CoinGecko /companies/public_treasury/solana). */
+export interface SolanaTreasuryHolder {
+  name: string;
+  symbol: string;
+  holdingsSol: number;
+  valueUsd: number;
+}
+
+/** Aggregate public-company SOL treasuries (CoinGecko /companies/public_treasury/solana). */
+export interface SolanaPublicTreasuries {
+  totalHoldingsSol: number;
+  totalValueUsd: number;
+  marketCapDominancePct: number;
+  companiesCount: number;
+  topHolders: SolanaTreasuryHolder[];
 }
 
 /** A Solana-ecosystem token ranked by its 1-year price change (CoinGecko /coins/markets). */
@@ -1049,6 +1070,23 @@ export interface SolanaRwaCatalogItem {
   solanaVolume24hUsd?: number;
 }
 
+/** One leading tokenized equity on Solana from the Tokens.xyz registry. */
+export interface SolanaEquityLeader {
+  symbol: string;
+  name: string;
+  solanaValueUsd: number;
+  volume24hUsd: number;
+}
+
+/** Summary of Solana tokenized equities (stocks & equity ETFs, excluding bond/treasury ETFs) from Tokens.xyz. */
+export interface SolanaEquitiesSummary {
+  totalCount: number;
+  stocksCount: number;
+  etfCount: number;
+  solanaValueUsd: number;
+  topEquities: SolanaEquityLeader[];
+}
+
 export interface SolanaRwaCatalogSummary {
   totalCount: number;
   countsByBucket: {
@@ -1063,6 +1101,8 @@ export interface SolanaRwaCatalogSummary {
   solanaMarketCapTotalUsd?: number;
   /** Catalog tokens whose marketCapUsd is Solana-scoped. */
   solanaScopedCount?: number;
+  /** Full-registry Tokens.xyz equities summary computed before `items` is truncated for UI transfer. */
+  equitiesSummary?: SolanaEquitiesSummary;
   /** Top assets sorted by marketCapUsd desc (capped at 60 items for fast UI). */
   items: SolanaRwaCatalogItem[];
 }

@@ -37,7 +37,7 @@ const CHART_TTL_MS = 60 * 60_000;
 const ONCHAIN_TTL_MS = 30 * 60_000;
 const GOLD_TTL_MS = 6 * 60 * 60_000;
 const ISSUERS_TTL_MS = 24 * 60 * 60_000;
-const RWA_KEY = 'origins:rwa:v10';
+const RWA_KEY = 'origins:rwa:v11';
 const POOL_VOLUME_TTL_MS = 60 * 60_000;
 const SUPPLY_TTL_MS = 60 * 60_000;
 /** CoinGecko onchain `tokens/multi` takes at most 30 addresses per call. */

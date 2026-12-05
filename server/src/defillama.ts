@@ -11,6 +11,7 @@ import { DiskCache } from './cache.ts';
 import type { DailyPoint, DexDailyVenuePoint, DexId, DexUsage24h, SolanaRwaProtocol } from '../../shared/types.ts';
 
 const BASE = 'https://api.llama.fi';
+const STABLECOINS_BASE = 'https://stablecoins.llama.fi';
 const OVERVIEW_TTL_MS = 15 * 60_000;
 const HISTORY_TTL_MS = 6 * 60 * 60_000;
 const TIMEOUT_MS = 15_000;
@@ -46,6 +47,11 @@ export interface RawLlamaTvlPoint {
   tvl?: number;
 }
 
+export interface RawLlamaStablecoinPoint {
+  date?: string | number;
+  totalCirculatingUSD?: { peggedUSD?: number };
+}
+
 // --- Pure aggregation (tested offline) ---
 
 export interface ProtocolDexTotals {
@@ -63,6 +69,7 @@ export interface ProtocolDexTotals {
 export interface SolanaDefiHistory {
   tvlByDate: Map<string, number>;
   dexVolumeByDate: Map<string, number>;
+  stablecoinByDate?: Map<string, number>;
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -198,21 +205,31 @@ export function tvlByDate(rows: RawLlamaTvlPoint[]): Map<string, number> {
   return seriesByDate(rows.map((r): [number, number] => [Number(r.date), Number(r.tvl)]));
 }
 
-/** Attach tvlUsd and dexVolumeUsd to the days DeFiLlama covers; other days are returned untouched. */
+export function stablecoinByDate(rows: RawLlamaStablecoinPoint[]): Map<string, number> {
+  return seriesByDate(rows.map((r): [number, number] => [Number(r.date), Number(r.totalCirculatingUSD?.peggedUSD)]));
+}
+
+/** Attach tvlUsd, dexVolumeUsd, and stablecoinUsd to the days DeFiLlama covers; other days are returned untouched. */
 export function withDefiHistory(daily: DailyPoint[], history: SolanaDefiHistory | null): DailyPoint[] {
   if (!history) return daily;
   return daily.map((d) => {
     const tvl = history.tvlByDate.get(d.date);
     const dex = history.dexVolumeByDate.get(d.date);
-    if (tvl === undefined && dex === undefined) return d;
-    return { ...d, ...(tvl !== undefined ? { tvlUsd: tvl } : {}), ...(dex !== undefined ? { dexVolumeUsd: dex } : {}) };
+    const stable = history.stablecoinByDate?.get(d.date);
+    if (tvl === undefined && dex === undefined && stable === undefined) return d;
+    return {
+      ...d,
+      ...(tvl !== undefined ? { tvlUsd: tvl } : {}),
+      ...(dex !== undefined ? { dexVolumeUsd: dex } : {}),
+      ...(stable !== undefined ? { stablecoinUsd: stable } : {}),
+    };
   });
 }
 
 // --- Live fetching (cached, never throws) ---
 
-async function llamaGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' } });
+async function llamaGet<T>(path: string, base = BASE): Promise<T> {
+  const res = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`DeFiLlama ${path} → HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -240,28 +257,34 @@ export async function getProtocolDexTotals(): Promise<Partial<Record<DexId, Prot
   }
 }
 
-/** Solana's daily DeFi TVL and onchain DEX volume, cached 6 h; null when unavailable. */
+/** Solana's daily DeFi TVL, onchain DEX volume, and stablecoin supply, cached 6 h; null when unavailable. */
 export async function getSolanaDefiHistory(): Promise<SolanaDefiHistory | null> {
   try {
     // Maps are not JSON: the cache holds [date, USD] pairs.
     const raw = await cache().getOrFetch(
-      'llama:solana-history:v1',
+      'llama:solana-history:v2',
       HISTORY_TTL_MS,
       async () => {
-        const [tvl, dexs] = await Promise.all([
+        const [tvl, dexs, stables] = await Promise.all([
           llamaGet<RawLlamaTvlPoint[]>('/v2/historicalChainTvl/Solana'),
           llamaGet<RawLlamaOverview>('/overview/dexs/solana?excludeTotalDataChart=false&excludeTotalDataChartBreakdown=true'),
+          llamaGet<RawLlamaStablecoinPoint[]>('/stablecoincharts/Solana', STABLECOINS_BASE).catch(() => [] as RawLlamaStablecoinPoint[]),
         ]);
         const value = {
           tvl: [...tvlByDate(Array.isArray(tvl) ? tvl : [])],
           dexVolume: [...seriesByDate(dexs.totalDataChart ?? [])].filter(([date]) => date >= DEX_VOLUME_COVERED_FROM),
+          stablecoin: [...stablecoinByDate(Array.isArray(stables) ? stables : [])],
         };
         if (value.tvl.length === 0 && value.dexVolume.length === 0) throw new Error('DeFiLlama returned no Solana history');
         return value;
       },
       { allowStaleOnError: true },
     );
-    return { tvlByDate: new Map(raw.tvl), dexVolumeByDate: new Map(raw.dexVolume) };
+    return {
+      tvlByDate: new Map(raw.tvl),
+      dexVolumeByDate: new Map(raw.dexVolume),
+      stablecoinByDate: new Map(raw.stablecoin ?? []),
+    };
   } catch {
     return null;
   }

@@ -150,3 +150,50 @@ test('fetchSolanaRwaRegistry returns null without network access for a missing o
     else process.env.TOKENS_XYZ_API_KEY = original;
   }
 });
+
+test('mergeRegistryWithCoinGeckoCatalog computes equitiesSummary from Tokens.xyz excluding bond/treasury ETFs', () => {
+  const row = (over: Partial<TokensXyzRegistryItem> & { mint: string; symbol: string }): TokensXyzRegistryItem => ({
+    name: over.symbol,
+    logoURI: null,
+    hasTokenPage: true,
+    assetId: null,
+    group: 'RWA',
+    category: 'Equities',
+    assetClass: 'Stocks',
+    alliumClass: null,
+    alliumValueUsd: null,
+    rwaClass: null,
+    rwaValueUsd: null,
+    marketCapUsd: null,
+    rank: 1,
+    ...over,
+  });
+  const merged = mergeRegistryWithCoinGeckoCatalog(
+    [
+      row({ mint: 'nvda', symbol: 'NVDAX', name: 'NVIDIA', rwaValueUsd: 62_000_000 }),
+      row({ mint: 'tsla', symbol: 'TSLAX', name: 'Tesla xStock', rwaValueUsd: 55_000_000 }),
+      row({ mint: 'spy', symbol: 'SPYX', name: 'S&P 500', assetClass: 'ETF / Indices', rwaValueUsd: 48_000_000 }),
+      row({ mint: 'shvon', symbol: 'SHVON', name: 'iShares 0-1 Year Treasury Bond ETF', assetClass: 'ETF / Indices', rwaValueUsd: 412_000_000 }),
+      row({ mint: 'prespcx', symbol: 'PRESPCX', name: 'preSPCX', rwaValueUsd: 429_000_000 }),
+    ],
+    {
+      totalCount: 3,
+      countsByBucket: { stocks: 3, treasuries: 0, gold: 0, creditFunds: 0 },
+      note: 'cg',
+      items: [
+        { id: 'nvda', symbol: 'NVDAX', name: 'NVIDIA', bucket: 'stocks', mint: 'nvda', priceUsd: 100, marketCapUsd: 62_000_000, volume24hUsd: 19_000_000, change24hPct: 1, geckoTerminalUrl: '' },
+        { id: 'tsla', symbol: 'TSLAX', name: 'Tesla xStock', bucket: 'stocks', mint: 'tsla', priceUsd: 200, marketCapUsd: 55_000_000, volume24hUsd: 10_000_000, change24hPct: 2, geckoTerminalUrl: '' },
+        { id: 'spy', symbol: 'SPYX', name: 'S&P 500', bucket: 'stocks', mint: 'spy', priceUsd: 500, marketCapUsd: 48_000_000, volume24hUsd: 5_000_000, change24hPct: 0.5, geckoTerminalUrl: '' },
+      ],
+    },
+  );
+  assert.ok(merged.equitiesSummary);
+  assert.equal(merged.equitiesSummary.totalCount, 4);
+  assert.equal(merged.equitiesSummary.stocksCount, 3);
+  assert.equal(merged.equitiesSummary.etfCount, 1);
+  assert.equal(merged.equitiesSummary.solanaValueUsd, 594_000_000);
+  assert.deepEqual(
+    merged.equitiesSummary.topEquities.map((e) => e.symbol),
+    ['NVDAX', 'TSLAX', 'SPYX'],
+  );
+});
