@@ -1,4 +1,4 @@
-// Episode 01, The Great Filter: a 38-second procedural documentary drawn from one live
+// The Great Filter, the Solana Stories finale: a 38-second procedural documentary drawn from one live
 // /api/extinction-lab response. This file loads the data and the art, then hands the engine a
 // FilmDefinition; the film itself lives in story.ts (the script), timeline.ts (the clock), render.ts
 // (the picture) and score.ts (the sound).

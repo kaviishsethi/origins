@@ -1,0 +1,20 @@
+{
+  "engine": "gemini",
+  "voice": "Iapetus",
+  "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+  "lead": 0.9,
+  "tail": 5.5,
+  "lines": [
+    { "id": "hook", "say": "The internet crowned a dog. Then another dog. Then a dog in a knitted hat, worth almost five billion dollars.", "caption": "The internet crowned a dog. Then another dog. Then a dog in a knitted hat, worth almost five billion dollars.", "pause": 0.7 },
+    { "id": "memecoins", "say": "They're meme coins. Jokes you can buy. On Solana, eleven have reached a billion. Every one has since lost over ninety percent.", "caption": "They're memecoins. Jokes you can buy. On Solana, eleven have reached a billion. Every one has since lost over 90%.", "pause": 0.55 },
+    { "id": "question", "say": "So why do they all fall?", "caption": "So why do they all fall?", "pause": 1.0 },
+    { "id": "attention", "say": "Jokes run on attention. Attention brings buyers. Buyers lift the price. And a rising price brings more attention.", "caption": "Jokes run on attention. Attention brings buyers. Buyers lift the price. And a rising price brings more attention.", "pause": 0.6 },
+    { "id": "faster", "say": "Watch how fast that loop can spin. The dog with the bat took almost a year to reach a billion. The dog in the hat, three months. A book of memes, two days.", "caption": "Watch how fast that loop can spin. The dog with the bat took almost a year to reach a billion. The dog in the hat, three months. A book of memes, two days.", "pause": 0.5 },
+    { "id": "president", "say": "Then, three days before his inauguration, Donald Trump launched a coin of his own. A billion in under three hours. It kept going, to nearly fifteen billion.", "caption": "Then, three days before his inauguration, Donald Trump launched a coin of his own. A billion in under three hours. It kept going, to nearly fifteen billion.", "pause": 0.9 },
+    { "id": "fall", "say": "But jokes get old. Two days later, Melania launched one too. The spotlight moved on, and the loop ran backwards.", "caption": "But jokes get old. Two days later, Melania launched one too. The spotlight moved on, and the loop ran backwards.", "pause": 0.8 },
+    { "id": "drought", "say": "In almost two years, no new Solana meme coin has reached a billion.", "caption": "In almost two years, no new Solana memecoin has reached a billion.", "pause": 1.0 },
+    { "id": "today", "say": "Today, a penguin and that same gold coin take turns wearing the crown.", "caption": "Today, a penguin and that same gold coin take turns wearing the crown.", "pause": 0.6 },
+    { "id": "eyes", "say": "It's made of nothing but eyes. Right now, two of them are yours.", "caption": "It's made of nothing but eyes. Right now, two of them are yours.", "pause": 1.2 },
+    { "id": "title", "say": "Every king falls.", "caption": "Every king falls.", "pause": 0 }
+  ]
+}

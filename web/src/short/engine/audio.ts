@@ -1,7 +1,7 @@
 // The films' shared sound stage, synthesised live (no audio files).
 //
 // Graph: per-playback session → bus → compressor ─┬→ monitor gain → speakers (mute lives here)
-//                                                  └→ MediaStreamDestination (the .webm export's track)
+//                                                  └→ MediaStreamDestination (the video export's track)
 // Muting only closes the monitor, so an export always carries the soundtrack.
 //
 // A session is one stretch of uninterrupted playback. Each frame the engine hands the film the next
@@ -17,6 +17,8 @@ const MASTER = 0.8;
 export interface AudioSession {
   /** Connect the session's voices here; it fades out when the session ends. */
   readonly out: GainNode;
+  /** Audio-clock time of film time 0 in this session. */
+  readonly offset: number;
   /** Film time → audio-clock time, never in the past. */
   at(filmT: number): number;
   /** Long-lived voices (pads, drones) that must stop when the session ends. */

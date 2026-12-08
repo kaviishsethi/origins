@@ -1,8 +1,8 @@
 # Origins
 
-**Solana 2026 Wrapped and live, procedural data shorts — generated from live CoinGecko, DeFiLlama, and Tokens.xyz data.**
+**Solana 2026 Wrapped and seven live-data animated short films — generated deterministically from live CoinGecko, DeFiLlama, and Tokens.xyz data.**
 
-Origins turns live Solana market and onchain data into interactive, exportable media: rip a **2026 Solana or Wallet Wrapped** collector pack, watch and export **1080p `.webm` data shorts** across Solana’s major sectors, and inspect or download the underlying data as CSV, JSON, or live `<iframe>` embeds.
+Origins turns live Solana market and onchain data into interactive, exportable media inside a flat saturated vector cinema world: start at **Home (`/`)**, rip a **2026 Solana or Wallet Wrapped (`/wrapped`)** collector pack, watch and export **Solana Stories (`/stories`)**, 1080p `.webm`/MP4 narrated shorts tracing Solana from 2017 to 2026, and inspect or download the underlying data as CSV, JSON, or live `<iframe>` embeds.
 
 Built for the Analytics, Data & Media track of
 [Long Tail: A CoinGecko API Hackathon on Solana](https://superteam.fun/earn/listing/long-tail-analytics-data-and-media-with-coingecko-data).  
@@ -12,64 +12,79 @@ Built for the Analytics, Data & Media track of
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/wrapped-2026.png" alt="Origins 2026 Wrapped: Solana 2026 and Your Wallet foil booster pack"></td>
-    <td width="50%"><img src="docs/screenshots/live-shorts.png" alt="Origins Live Shorts Studio: five Solana sector shorts on one procedural film engine"></td>
+    <td width="50%"><img src="docs/screenshots/home-cover.png" alt="Origins Home: 4K layered flat-vector parallax cover with Home, Wrapped, and Stories navigation"></td>
+    <td width="50%"><img src="docs/screenshots/wrapped-2026.png" alt="Origins 2026 Wrapped: Solana 2026 foil booster pack inside the Cosmic Collector Vault over the living 2026 price ridge"></td>
   </tr>
   <tr>
-    <td align="center"><b>2026 Wrapped (<code>/</code>)</b> · rip Solana’s pack or your wallet’s pack</td>
-    <td align="center"><b>Live Shorts (<code>/shorts</code>)</b> · 5 Solana sector episodes</td>
+    <td align="center"><b>Home (<code>/</code>)</b> · 4K 2.5D parallax hub to Wrapped &amp; Stories</td>
+    <td align="center"><b>2026 Wrapped (<code>/wrapped</code>)</b> · foil booster pack &amp; living price ridge</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/great-filter-cascade.png" alt="Episode 01: The Great Filter — 300 Solana launches decaying through Day 30"></td>
-    <td width="50%"><img src="docs/screenshots/great-filter-bridge.png" alt="Episode 01: Graduation Bridge comparing Pump.fun bonding curves and PumpSwap"></td>
+    <td width="50%"><img src="docs/screenshots/live-shorts.png" alt="Origins Solana Stories: Screening Observatory staging Episode 01 The Fastest Road on the live 60fps canvas player"></td>
+    <td width="50%"><img src="docs/screenshots/stories-archive.png" alt="Origins Solana Stories Season Program: all seven episodes in a clean editorial index"></td>
   </tr>
   <tr>
-    <td align="center"><b>Ep 01 · The Great Filter</b> · live launch survival cascade</td>
-    <td align="center"><b>Graduation Bridge</b> · Pump.fun vs. PumpSwap survival</td>
+    <td align="center"><b>Solana Stories (<code>/stories</code>)</b> · live 60fps narrated film player</td>
+    <td align="center"><b>Season Program (<code>/stories#episodes</code>)</b> · 7 stretches of Solana’s road</td>
   </tr>
 </table>
 
 ## What you can do
 
-### 2026 Wrapped (`/`)
+### Home (`/`)
 
-Two collector packs over one live data engine, with a persistent **Wallet Pill** in the top bar shared across the entire app:
+An instant-loading 3-chapter 4K multi-plane 2.5D parallax showcase (`web/src/home/`, `web/src/parallax/`) under one always-visible navigation bar (`Home · Wrapped · Stories`, shared Wallet control, and Sound toggle). Introduces 2026 Wrapped with Solana's live rolling 12-month range and Solana Stories' seven-episode season before branching straight into either experience.
 
-- **Solana 2026 Pack:** 9 dated moments from the rolling last 12 months (price, DEX volume, volatility, protocol milestones, and a Holo finale).
-- **Your Wallet Pack:** Paste any Solana address, connect read-only (Phantom, Solflare, Backpack — Origins never asks you to sign), or pick one of three pre-warmed sample wallets. Unbox an adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances: first swap dial, habitat mix, best trade price ladder, verified onchain fossil graveyard, spam shield, species reveal, **Wallet vs. Solana Launch Survival** benchmark, searchable GeckoTerminal ledger drawer, CSV export, and a **1080×1350 Holo PNG share card**.
+### 2026 Wrapped (`/wrapped`)
 
-### Live Shorts (`/shorts`)
+Lands directly inside the 4K Cosmic Collector Vault over an interactive 365-day SOL price ridge walked by Origins' Gecko (or your wallet's earned species). Shared `/?wallet=...` and `/?card=...` deep links route here automatically.
 
-One shared 60fps procedural HTML5 `<canvas>` + WebAudio film engine (`web/src/short/engine/`) that renders live API data into scrubbable shorts with 1-click **1080p `.webm` video export** (VP9 + Opus soundtrack) and an **`Inspect data`** slide-over (exact endpoints, methodology, live JSON, and CSV downloads):
+- **Tactile Booster-Pack Unwrapping:** Cursor-tracked 3D foil tilt and prismatic sheen, rotating celestial orbital rings reacting to tear progress, live 60fps 4K 3-plane camera dolly-in while dragging the perforation, and concentric supernova shockwaves on rip.
+- **Solana 2026 Pack:** 9 catalyst-first dated moments from the rolling last 12 months (price, $1T+ DEX velocity, public SOL treasuries, tokenized equities, stablecoin rails, Alpenglow finality race, and a 3D flip-able Holo finale).
+- **Your Wallet Pack:** Paste any Solana address, connect read-only (Phantom, Solflare, Backpack — Origins never asks you to sign), or pick one of three pre-warmed sample wallets. Unbox an adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (enriched with Helius gateway & funding analytics): first swap dial, habitat mix, best trade price ladder, verified onchain fossil graveyard, spam shield, species reveal, searchable GeckoTerminal ledger drawer, CSV export, and **Collector Studio** (4 aspect ratios × 3 card styles × 5 Origins palettes, privacy switches, 1080×1350 Holo PNG, and 1-click MP4/WebM highlight film export).
 
-1. **Ep 01 · Launchpads & Memecoins — *The Great Filter*** *(Live)*  
-   Follows unbiased Solana launch cohorts sampled by creation time (never by volume) across five venues with 95% Wilson intervals (`$10k+` liquidity and `$1k+` 24 h volume alive-today rule), real surviving and fossil pool receipts, and a Pump.fun → PumpSwap Graduation Bridge. *(Expanding next to 2,000+ launches across hourly decay buckets + 12-month Launchpad Wars fees.)*
-2. **Ep 02 · DeFi & App Economy — *Apps Eat the Chain*** *(Data ready · scripting)*
-3. **Ep 03 · Public SOL Treasuries — *Wall Street’s Underwater SOL Bet*** *(Data ready · scripting)*
-4. **Ep 04 · Stablecoins — *The Unbundling of USDC*** *(Data ready · scripting)*
-5. **Ep 05 · RWAs & Tokenized Stocks — *While Wall Street Sleeps*** *(Data ready · scripting)*
+### Solana Stories (`/stories`)
+
+Opens directly in the 4K Screening Observatory on one shared 60fps procedural HTML5 `<canvas>` + WebAudio narrated film engine (`web/src/short/engine/`) with 1-click **1080p video export** and an **`Inspect data`** slide-over (exact endpoints, claim checks, live JSON, and CSV downloads), scrolling through a horizontal beam wipe into the 7-episode Season Program:
+
+1. **Ep 01 · 2017–22 — *The Fastest Road*** *(Live)* — It started as an idea at four in the morning. Four years later, Solana was worth $77 billion.
+2. **Ep 02 · 2023 — *The Builders Stayed*** *(Live)* — When FTX collapsed, Solana's traders rushed for the exit. Many of its builders stayed anyway.
+3. **Ep 03 · 2024 — *Rush Hour*** *(Live)* — Solana came back from FTX as the fastest, cheapest road in crypto. Then came rush hour.
+4. **Ep 04 · 2024–25 — *The Top*** *(Live)* — Solana's biggest crowd yet came all at once. The on-ramps buckled, but the road itself never stopped.
+5. **Ep 05 · 2025 — *Wall Street Moves In*** *(Live)* — Solana was built to outcompete Wall Street, and in 2025 Wall Street moved in anyway.
+6. **Ep 06 · 2026 — *Busiest Ever*** *(Live)* — In 2026 Solana's road carried more than it ever had, and at its busiest, it held.
+7. **Ep 07 · Today — *Still Open*** *(In production)* — The finale, on live data: did the little "beta" sign ever come down?
+
+## Data sources, methodology & verification
+
+Two rules hold everywhere: **real data only** (zero invented numbers) and **code reproduces the media** (every card, chart, film frame, caption, and CSV is computed deterministically from live API responses).
+
+- **Claim-checked films:** Each Solana Stories episode verifies every spoken claim against its live `/api/stories/solana` snapshot in `story.ts` before rendering — if live data contradicts a line, the episode refuses to air stale claims instead of silently printing wrong numbers.
+- **Unbiased cohort sampling & rules:** Launchpad survival cohorts are sampled by creation time (never by volume) with 95% Wilson intervals (`$10k+` liquidity and `$1k+` 24 h volume alive-today rule); wallet decks strip inbound dust spam, reconcile routed multi-hop swaps once, and verify matched-quantity PnL.
+- **Automated test suite:** `npm test -w server` runs **170+ offline deterministic unit tests** covering era detection, fossil rules, Wilson bounds, RWA registry merging, wallet trade/PnL accounting, and Wrapped deck uniqueness invariants.
 
 ## Open data, embeds, and exports
 
 | Endpoint / Route | What you get |
 | --- | --- |
 | `GET /api/world` / `/api/world.json` | Solana daily history, rule-detected market eras, ecosystem creatures, fossils |
-| `GET /api/extinction-lab` / `/api/survival.csv` | Launchpad survival cohorts (Day 1 / 7 / 30 / Today), 95% Wilson margins, alive & fossil pools, weekly snapshots |
+| `GET /api/stories/solana` / `/api/stories/history` | Daily SOL market cap, DEX volume, and memecoin reign timelines driving Solana Stories |
+| `GET /api/extinction-lab` / `/api/survival.csv` | Launchpad survival cohorts (Day 1 / 7 / 30 / Today), 95% Wilson margins, alive & fossil pools |
 | `GET /api/dex-economics.csv` | Protocol-wide Solana DEX volume, fees, and effective fee rates |
 | `GET /api/rwa` / `/api/rwa.csv` / `/api/rwa/catalog` | Tokenized assets vs. TradFi scale, 168 h NYSE off-hours trading, Solana RWA catalog & gold history |
-| `GET /api/wallet/:address` (`/stream`, `.csv`) | A wallet’s live history, PnL, verified fossils, persona, and survival benchmark |
+| `GET /api/wallet/:address` (`/stream`, `.csv`) | A wallet's live history, PnL, verified fossils, persona, and survival benchmark |
 | `/embed/extinction-lab`, `/embed/rwa`, `/embed/era/:id` | Self-updating frameless `<iframe>` cards for writers and newsletters |
-| In-app exports | 1080p `.webm` procedural short videos (with audio), 1080×1350 Holo PNG collector cards |
+| In-app exports | 1080p `.webm`/MP4 narrated shorts & Wrapped highlight films, 1080×1350 Holo PNG collector cards |
 
 ## How CoinGecko API is used
 
-Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`](server/src/coingecko.ts)): a 10-request concurrency queue, retries on 429/5xx, and a disk cache. The API key never reaches the browser ([ADR 0001](docs/adr/0001-the-key-stays-on-the-server.md)). DeFiLlama and Tokens.xyz enrich protocol-wide DEX fees/TVL and the Solana RWA registry where CoinGecko’s pool endpoints cap per-venue depth.
+Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`](server/src/coingecko.ts)): a 10-request concurrency queue, retries on 429/5xx, and a disk cache. The API key never reaches the browser ([ADR 0001](docs/adr/0001-the-key-stays-on-the-server.md)). DeFiLlama, Tokens.xyz, and Helius enrich protocol-wide DEX fees/TVL, the verified Solana RWA registry, and wallet gateway/funding analytics where pool endpoints cap per-venue depth.
 
 | CoinGecko Endpoint | What it drives |
 | --- | --- |
-| `/coins/solana/market_chart`, `/coins/solana`, `/simple/price` | SOL daily history, ATH/ATL, live price, rule-detected eras, Solana 2026 Wrapped charts |
+| `/coins/solana/market_chart`, `/coins/solana`, `/simple/price` | SOL daily history, ATH/ATL, live price, rule-detected eras, Solana Stories & Wrapped charts |
 | `/coins/markets`, `/coins/list?include_platform=true`, `/coins/{id}/market_chart` | Ecosystem tokens, SPL mint mapping, xStocks hourly 7-day charts |
-| `/coins/categories` | Sector market caps, RWA/TradFi scale, regulatory stablecoin slices |
+| `/coins/categories`, `/companies/public_treasury/solana` | Sector market caps, public SOL treasuries, regulatory stablecoin slices |
 | `/rwas/gold/market_chart`, `/rwas/{id}/market_chart`, `/rwas/issuers/list` | Tokenized gold strata, spot reference spread, tracked RWA issuers |
 | `/onchain/pools/megafilter`, `/onchain/networks/solana/pools/{address}/ohlcv/day` | Unbiased launchpad cohorts sampled by creation time, Day 1/7/30/Today survival, alive & fossil pool receipts |
 | `/onchain/networks/solana/dexes/{dex}/pools`, `/new_pools` | Live 24 h pool activity, buy/sell splits, and launch velocity |
@@ -79,20 +94,19 @@ Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`]
 
 ## How Solana is used
 
-- **Solana onchain analytics** via CoinGecko’s Solana onchain endpoints (`network=solana`): unbiased launchpad cohorts across Solana venues, pool OHLCV, Solana RWA token pools and holders, and wallet trades, transfers, PnL, and balances.
+- **Solana onchain analytics** via CoinGecko's Solana onchain endpoints (`network=solana`): unbiased launchpad cohorts across Solana venues, pool OHLCV, Solana RWA token pools and holders, and wallet trades, transfers, PnL, and balances.
 - **Read-only Solana wallet connect** via injected Phantom, Solflare, and Backpack providers, or paste any base58 Solana address (never asks to sign).
 
 ## Architecture
 
 | Part | What it does | Where |
 | --- | --- | --- |
-| **Web shell & Wrapped** | Unified top bar, shared wallet state, 2026 foil-pack Wrapped, Holo PNG card export | `web/src/App.tsx`, `web/src/shell/`, `web/src/wrapped/` |
-| **Procedural film engine** | Reusable 60fps Canvas player, WebAudio synth, 1080p `.webm` exporter, `Inspect data` drawer, episodes | `web/src/short/engine/`, `web/src/short/episodes/` |
-| **API server** | CoinGecko Pro + DeFiLlama + Tokens.xyz aggregation, disk cache, CSV/JSON/SSE endpoints | `server/src/` |
+| **Shell, Home & 2.5D Parallax** | Always-visible `Home · Wrapped · Stories` top bar, instant-loading Home showcase, 4K 3-plane parallax stage (`20` WebP layers, `2.6 MB`) | `web/src/App.tsx`, `web/src/shell/`, `web/src/home/`, `web/src/parallax/`, `web/public/parallax/` |
+| **2026 Wrapped** | Foil booster pack with 3D tilt, supernova rip & cosmic portal, living 2026 price ridge, Collector Studio PNG & film export | `web/src/wrapped/` |
+| **Solana Stories film engine** | Reusable 60fps Canvas player, narrated WebAudio score & cues, 1080p `.webm`/MP4 exporter, `Inspect data` drawer, 7 episodes | `web/src/short/engine/`, `web/src/short/episodes/` |
+| **API server** | CoinGecko Pro + DeFiLlama + Tokens.xyz + Helius aggregation, disk cache, CSV/JSON/SSE endpoints | `server/src/` |
 | **Shared rules** | Era detection, fossil rules, NYSE calendar, wallet persona scoring | `shared/` |
 | **Art** | Master flat-vector SVGs for the gecko, cast, flora, and props ([docs/CHARACTER.md](docs/CHARACTER.md)) | `web/src/art/` |
-
-Two rules hold everywhere: **real data only** (zero invented numbers) and **code reproduces the media** (every card, film frame, caption, and CSV comes from deterministic rules over live API responses).
 
 ## Run it locally
 
@@ -102,7 +116,7 @@ Node.js 22+ and npm.
 npm install
 cp server/.env.example server/.env.local   # set COINGECKO_API_KEY
 npm start -w server                        # API + built site on 127.0.0.1:8792
-npm run dev -w web                         # Vite dev server on :8793 (proxies /api)
+npm run dev -w web                         # Vite dev server (proxies /api to :8792)
 ```
 
 On startup the server pre-warms `/api/world`, the three sample wallets, `/api/extinction-lab`, and `/api/rwa` in the background.

@@ -1,0 +1,16 @@
+{
+  "engine": "gemini",
+  "voice": "Iapetus",
+  "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+  "lead": 3.2,
+  "tail": 6.0,
+  "lines": [
+    {"id": "hook", "say": "Companies on the stock market were filling their vaults with soul, not to trade it but to keep it.", "caption": "Companies on the stock market were filling their vaults with SOL, / not to trade it but to keep it.", "pause": 1.5},
+    {"id": "anatoly", "say": "Solana's co-founder, Anatoly Yakovenko, wrote that it was made to outcompete Nasdaq.", "caption": "Solana's co-founder, Anatoly Yakovenko, wrote that it was made to outcompete Nasdaq.", "pause": 0.8},
+    {"id": "tenant", "say": "The largest tenant yet arrived in September.", "caption": "The largest tenant yet arrived in September.", "pause": 1.5},
+    {"id": "crash", "say": "On October tenth, crypto crashed: nineteen billion dollars of bets, force-closed in a day.", "caption": "On October 10th, crypto crashed: / $19 billion of bets, force-closed in a day.", "pause": 1.5},
+    {"id": "funds", "say": "None of the big vaults sold, and before the month was out, new soul funds opened: money flowed in twenty days in a row.", "caption": "None of the big vaults sold, and before the month was out, new SOL funds opened: money flowed in 20 days in a row.", "pause": 1.0},
+    {"id": "bank", "say": "And JPMorgan, America's biggest bank, brought a company's debt right onto the road.", "caption": "And JPMorgan, America's biggest bank, brought a company's debt right onto the road.", "pause": 1.2},
+    {"id": "title", "say": "Solana set out to outcompete Wall Street. Wall Street moved in.", "caption": "Solana set out to outcompete Wall Street. Wall Street moved in.", "pause": 0}
+  ]
+}

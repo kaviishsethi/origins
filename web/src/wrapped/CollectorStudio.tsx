@@ -22,7 +22,8 @@ import {
   type CollectorPrivacy,
   type CollectorStyle,
 } from './exportCollectorCard.ts';
-import { canExportWrappedFilm, exportWrappedFilm, preferredFilmFormat, type WrappedFilmHandle } from './wrappedFilm.ts';
+import { preferredFilmFormat } from '../short/engine/exporter.ts';
+import { canExportWrappedFilm, exportWrappedFilm, type WrappedFilmHandle } from './wrappedFilm.ts';
 import { PALETTES, type CardPalette, type WrappedDeck } from './wrappedDeck.ts';
 
 export interface CollectorStudioProps {

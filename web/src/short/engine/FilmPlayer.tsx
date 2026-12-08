@@ -1,7 +1,7 @@
 // Plays any FilmDefinition on one 16:9 canvas. The film is a pure function of time, so the player only
 // owns the clock (play, pause, seek), the soundtrack session and the recorder. Controls follow real
 // players: one floating pill bar (play, act scrubber, elapsed and remaining time, sound, Inspect data,
-// Export .webm) that fades while the film plays and the pointer rests; tapping the film toggles playback.
+// Export MP4, or WebM where the browser cannot record MP4) that fades while the film plays and the pointer rests; tapping the film toggles playback.
 //
 // Sound is the app's one sound preference (the top bar's toggle and this bar's are the same switch);
 // the film's score plays through its own FilmAudio, and the app's ambient bed rests while it does.
@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointer
 import * as sound from '../../anim/soundEngine.ts';
 import { isTypingTarget } from '../../ui/keys.ts';
 import { FilmAudio } from './audio.ts';
-import { EXPORT_WIDTH, datedFilename, saveBlob, startRecording, type Recording } from './exporter.ts';
+import { EXPORT_WIDTH, datedFilename, preferredFilmFormat, saveBlob, startRecording, type Recording } from './exporter.ts';
 import { STAGE_H, STAGE_W, type FilmDefinition, type FrameState } from './types.ts';
 import './film.css';
 
@@ -50,6 +50,7 @@ export function FilmPlayer({ film }: { film: FilmDefinition }) {
   const [exportError, setExportError] = useState<string | null>(null);
   const [inspect, setInspect] = useState(false);
   const [idle, setIdle] = useState(false);
+  const [exportExt] = useState(() => preferredFilmFormat()?.ext ?? 'mp4');
   const [act, setAct] = useState(0);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -223,7 +224,7 @@ export function FilmPlayer({ film }: { film: FilmDefinition }) {
     setProgress(null);
     playingRef.current = false;
     setPlaying(false);
-    if (blob) saveBlob(blob, datedFilename(film.exportFilename));
+    if (blob) saveBlob(blob, datedFilename(film.exportFilename, rec.ext));
   }, [ensureAudio, film.exportFilename, resize, seek, setPlay]);
 
   const cancelExport = useCallback(() => recRef.current?.stop(true), []);
@@ -372,7 +373,7 @@ export function FilmPlayer({ film }: { film: FilmDefinition }) {
           Inspect data
         </button>
         <button className="gf-btn" onClick={() => void startExport()} disabled={locked}>
-          Export .webm
+          Export {exportExt === 'webm' ? 'WebM' : 'MP4'}
         </button>
       </div>
 

@@ -1,0 +1,285 @@
+/* Shared 4K multi-plane 2.5D parallax stage engine (flat-vector Kurzgesagt aesthetic).
+   Fixed full-viewport stage over a scroll-height track; all 16:9 image planes sit inside
+   one shared cover-sized overscan container so z-scene, z-mid, z-near, z-wipe, and the
+   Z-sandwiched monumental cover title stay pixel-locked across every aspect ratio. */
+
+.px-root {
+  --px-ink: #15122a;
+  --px-deep: #0e0b22;
+  --px-ivory: #f4f1ea;
+  --px-gold: #f4b942;
+  --px-mint: #4fd1a5;
+  --px-coral: #f07167;
+  --px-hair: rgba(244, 241, 234, 0.16);
+  position: relative;
+  width: 100%;
+  background: var(--px-deep);
+  color: var(--px-ivory);
+  font-family: var(--font);
+}
+
+.px-track {
+  position: relative;
+  width: 100%;
+  height: var(--px-track-height, 440dvh);
+  pointer-events: none;
+}
+
+.px-root.is-locked .px-track {
+  height: 100dvh;
+}
+
+.px-stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--px-deep);
+  isolation: isolate;
+}
+
+/* Shared 16:9 cover-sized overscan container (8% overscan on all sides). */
+.px-canvas {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(108vw, calc(108dvh * 16 / 9));
+  height: max(108dvh, calc(108vw * 9 / 16));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.px-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.px-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+
+.px-layer-scene {
+  z-index: 1;
+}
+
+.px-layer-mid {
+  z-index: 3;
+}
+
+.px-layer-near {
+  z-index: 4;
+}
+
+/* Monumental Z-sandwiched cover title living INSIDE the 16:9 layer stack,
+   sandwiched strictly between z-scene (1) and z-mid (3). */
+.px-cover-title-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: var(--px-cover-top, 22%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.px-cover-title {
+  margin: 0;
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: clamp(3.6rem, min(12.2vw, 20dvh), 11.8rem);
+  line-height: 0.92;
+  letter-spacing: -0.035em;
+  color: #f4f1ea;
+  text-transform: uppercase;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.px-cover-title.is-two-line {
+  font-size: clamp(3rem, min(9.4vw, 15.5dvh), 9.2rem);
+  line-height: 0.9;
+  white-space: normal;
+}
+
+/* Physical one-way transition wipes (z-wipe) sitting above both scenes. */
+.px-wipe {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Interactive foreground UI layer overlaid cleanly over the 4K stage. */
+.px-ui {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.px-beat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.px-beat.is-interactive {
+  pointer-events: auto;
+}
+
+.px-copy-veil {
+  position: relative;
+}
+
+.px-copy-veil::before {
+  content: '';
+  position: absolute;
+  inset: -44px -56px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(16, 13, 36, 0.56) 0%, rgba(16, 13, 36, 0.22) 62%, rgba(16, 13, 36, 0) 100%);
+  pointer-events: none;
+}
+
+.px-headline {
+  margin: 0;
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: clamp(2rem, min(3.8vw, 6.2dvh), 3.6rem);
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  color: #f4f1ea;
+  text-wrap: balance;
+}
+
+.px-lead {
+  margin: 0;
+  font-family: var(--font);
+  font-weight: 500;
+  font-size: clamp(0.95rem, min(1.22vw, 2.05dvh), 1.15rem);
+  line-height: 1.52;
+  color: #ebe6db;
+  text-wrap: pretty;
+}
+
+.px-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.px-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: clamp(42px, 5.4dvh, 48px);
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.px-btn:focus-visible {
+  outline: 2px solid #f4b942;
+  outline-offset: 2px;
+}
+
+.px-btn-gold {
+  background: #f4b942;
+  color: #15122a;
+}
+
+.px-btn-gold:hover {
+  background: #fac85d;
+  transform: translateY(-1px);
+}
+
+.px-btn-ghost {
+  background: rgba(16, 13, 36, 0.88);
+  border-color: rgba(244, 241, 234, 0.3);
+  color: #f4f1ea;
+}
+
+.px-btn-ghost:hover {
+  background: rgba(31, 26, 62, 0.92);
+  border-color: rgba(244, 241, 234, 0.58);
+  transform: translateY(-1px);
+}
+
+/* Boot loader gated strictly on Beat-0 img.complete && naturalWidth > 0. */
+.px-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: #0e0b22;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.px-loader.is-ready {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.px-loader.is-instant-hide {
+  display: none;
+}
+
+.px-loader-word {
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(244, 241, 234, 0.65);
+}
+
+@media (max-width: 720px) {
+  .px-cover-title {
+    font-size: clamp(2.8rem, 15vw, 4.8rem);
+  }
+  .px-cover-title.is-two-line {
+    font-size: clamp(2.4rem, 12vw, 4rem);
+  }
+  .px-cover-title-wrap {
+    padding-top: var(--px-cover-top-mobile, 24%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-btn,
+  .px-loader {
+    transition: none;
+  }
+}

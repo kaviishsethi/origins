@@ -1,13 +1,17 @@
-// The Live Shorts season: one Solana sector per episode. Episode 01 plays; the rest are in production
-// (their data is pulled, the scripts are being written), so they carry a teaser instead of a film.
+// The Solana Stories season: the story of Solana in seven connected episodes, one stretch of the road each, from
+// Anatoly Yakovenko's 4 a.m. idea in 2017 to today. The finale runs on live data. An episode plays once its film ships;
+// until then it carries its opening line instead of a film.
 
 export type EpisodeStatus = 'live' | 'production';
 
 export interface Episode {
-  /** URL slug: /shorts/<slug>. */
+  /** URL slug: /stories/<slug>. */
   slug: string;
+  /** The running order, 1 to 7; 7 is the finale. */
   number: number;
-  sector: string;
+  era: string;
+  /** The era in short, for the series map that opens every film. */
+  years: string;
   title: string;
   /** One line under the title. */
   teaser: string;
@@ -19,54 +23,81 @@ export interface Episode {
 
 export const EPISODES: readonly Episode[] = [
   {
-    slug: 'great-filter',
+    slug: 'the-fastest-road',
     number: 1,
-    sector: 'Launchpads & Memecoins',
-    title: 'The Great Filter',
-    teaser: 'A fortnight of Solana launches across five venues, followed from launch day to today. Most never make day 30.',
-    sources: 'CoinGecko',
+    era: '2017 to Nov 2022',
+    years: '2017–22',
+    title: 'The Fastest Road',
+    teaser: 'It started as an idea at four in the morning. Four years later, Solana was worth $77 billion.',
+    sources: 'CoinGecko · Solana Foundation · The Block · Decrypt',
     status: 'live',
-    accent: '#f4b942',
+    accent: '#ff9a6b',
   },
   {
-    slug: 'apps-eat-the-chain',
+    slug: 'the-builders-stayed',
     number: 2,
-    sector: 'DeFi & App Economy',
-    title: 'Apps Eat the Chain',
-    teaser: 'Where Solana’s fees end up: in the apps people use, or in the chain they run on.',
-    sources: 'CoinGecko · DeFiLlama',
-    status: 'production',
-    accent: '#4fd1a5',
-  },
-  {
-    slug: 'underwater-sol-bet',
-    number: 3,
-    sector: 'Public SOL Treasuries',
-    title: 'Wall Street’s Underwater SOL Bet',
-    teaser: 'The listed companies that put SOL on their balance sheets, marked to today’s price.',
-    sources: 'CoinGecko',
-    status: 'production',
+    era: 'Dec 2022 to Dec 2023',
+    years: '2023',
+    title: 'The Builders Stayed',
+    teaser: 'When FTX collapsed, Solana’s traders rushed for the exit. Many of its builders stayed anyway.',
+    sources: 'CoinGecko · DeFiLlama · Solana Status · The Block · Decrypt · TechCrunch',
+    status: 'live',
     accent: '#6ea8fe',
   },
   {
-    slug: 'unbundling-of-usdc',
+    slug: 'rush-hour',
+    number: 3,
+    era: 'Dec 2023 to Jun 2024',
+    years: '2024',
+    title: 'Rush Hour',
+    teaser: 'Solana came back from FTX as the fastest, cheapest road in crypto. Then came rush hour.',
+    sources: 'CoinGecko · DeFiLlama · The Block · CoinDesk · The Defiant',
+    status: 'live',
+    accent: '#4fd1a5',
+  },
+  {
+    slug: 'the-top',
     number: 4,
-    sector: 'Stablecoins',
-    title: 'The Unbundling of USDC',
-    teaser: 'How USDC’s hold on Solana’s dollars is splitting across new issuers.',
-    sources: 'CoinGecko · DeFiLlama',
-    status: 'production',
+    era: 'Jul 2024 to Apr 2025',
+    years: '2024–25',
+    title: 'The Top',
+    teaser: 'Solana’s biggest crowd yet came all at once. The on-ramps buckled, but the road itself never stopped.',
+    sources: 'CoinGecko · DeFiLlama · Cointelegraph · The Block · Decrypt · CryptoSlate',
+    status: 'live',
+    accent: '#b48ef0',
+  },
+  {
+    slug: 'wall-street-moves-in',
+    number: 5,
+    era: 'Apr to Dec 2025',
+    years: '2025',
+    title: 'Wall Street Moves In',
+    teaser: 'Solana was built to outcompete Wall Street, and in 2025 Wall Street moved in anyway.',
+    sources: 'CoinGecko · DeFiLlama · The Block · Decrypt · Anza · J.P. Morgan',
+    status: 'live',
+    accent: '#4fd1c5',
+  },
+  {
+    slug: 'busiest-ever',
+    number: 6,
+    era: 'Jan to Oct 2026',
+    years: '2026',
+    title: 'Busiest Ever',
+    teaser: 'In 2026 Solana’s road carried more than it ever had, and at its busiest, it held.',
+    sources: 'CoinGecko · Blockworks · Solana Compass · The Block · Decrypt · Cointelegraph',
+    status: 'live',
     accent: '#8fb8ff',
   },
   {
-    slug: 'while-wall-street-sleeps',
-    number: 5,
-    sector: 'RWAs & Tokenized Stocks',
-    title: 'While Wall Street Sleeps',
-    teaser: 'Tokenized stocks on Solana keep trading after the NYSE closes for the night.',
-    sources: 'CoinGecko · DeFiLlama',
+    slug: 'still-open',
+    number: 7,
+    era: 'Finale · Nov 2026 to today',
+    years: 'Today',
+    title: 'Still Open',
+    teaser: 'The finale, on live data: did the little “beta” sign ever come down?',
+    sources: 'CoinGecko',
     status: 'production',
-    accent: '#f07167',
+    accent: '#ffc145',
   },
 ];
 

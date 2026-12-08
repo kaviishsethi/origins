@@ -202,7 +202,7 @@
   height: 18px;
   margin: -9px 0 0 -9px;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(244, 241, 234, 0.28);
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -210,10 +210,10 @@
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
-  color: var(--gf-ink);
-  background: rgba(255, 243, 223, 0.55);
+  color: #f4f1ea;
+  background: #221f3d;
   cursor: pointer;
-  transition: background 0.2s, transform 0.2s;
+  transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.2s;
 }
 
 .gf-tick:first-of-type {
@@ -221,12 +221,15 @@
 }
 
 .gf-tick.is-on {
+  border-color: var(--gf-gold);
+  color: var(--gf-ink);
   background: var(--gf-gold);
   transform: scale(1.15);
 }
 
 .gf-tick:hover:not(:disabled) {
-  background: var(--gf-cream);
+  border-color: rgba(244, 241, 234, 0.6);
+  background: #312c54;
 }
 
 /* --- export pill ---------------------------------------------------------------------------------- */

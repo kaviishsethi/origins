@@ -14,6 +14,7 @@ import { CHECKPOINT_RULES, formatDexEconomicsCsv, formatSurvivalCsv, getExtincti
 import { getFieldDispatch } from './dispatch.ts';
 import { formatRwaCatalogCsv, querySolanaRwaCatalog } from './tokensXyz.ts';
 import { formatRwaCsv, getRwaCatalog, getRwaData } from './rwa.ts';
+import { getMemeHistory, getSolanaHistory } from './stories.ts';
 import type { SampleWalletMeta } from '../../shared/types.ts';
 
 export function createApp(cfg: CoinGeckoConfig): express.Express {
@@ -46,6 +47,24 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
   app.get('/api/extinction-lab', async (_req, res) => {
     try {
       res.json({ ...(await getExtinctionLab(cfg)), checkpointRules: CHECKPOINT_RULES });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // Solana Stories: the biggest Solana memecoin every day since 2021, its reigns and the $1B club's hourly peaks.
+  app.get('/api/stories/history', async (_req, res) => {
+    try {
+      res.json(await getMemeHistory(cfg));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // Solana Stories: Solana's own record (SOL's daily market cap, its daily DEX volume), for the network episodes.
+  app.get('/api/stories/solana', async (_req, res) => {
+    try {
+      res.json(await getSolanaHistory(cfg));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }
@@ -250,9 +269,9 @@ function errorStatus(err: unknown): number {
 const PREWARM_EVERY_MS = 14 * 60_000;
 
 /**
- * Warm the world and the three sample wallets, then the Extinction Lab, First Cities and the dispatch, in the
- * background, so the first visitor (a judge) gets cache hits instead of cold multi-second scans.
- * Failures only log: a cold path still works on demand.
+ * Warm the world and the three sample wallets, then the Extinction Lab, First Cities, the dispatch and the Solana
+ * Stories history in the background, so the first visitor (a judge) gets cache hits instead of cold multi-second
+ * scans. Failures only log: a cold path still works on demand.
  */
 async function prewarm(cfg: CoinGeckoConfig): Promise<void> {
   const started = Date.now();
@@ -278,6 +297,20 @@ async function prewarm(cfg: CoinGeckoConfig): Promise<void> {
     console.log(`Pre-warmed the Extinction Lab (${lab.totalSampledPools} pools) and the dispatch in ${Date.now() - labStarted} ms`);
   } catch (err) {
     console.warn(`Extinction Lab pre-warm failed: ${(err as Error).message}`);
+  }
+  const storiesStarted = Date.now();
+  try {
+    const history = await getMemeHistory(cfg);
+    console.log(`Pre-warmed the Solana Stories history (${history.universe.measured} coins to ${history.dataDate}) in ${Date.now() - storiesStarted} ms`);
+  } catch (err) {
+    console.warn(`Solana Stories pre-warm failed: ${(err as Error).message}`);
+  }
+  const solanaStarted = Date.now();
+  try {
+    const solana = await getSolanaHistory(cfg);
+    console.log(`Pre-warmed Solana's own record (SOL to ${solana.dataDate}, DEX volume from ${solana.dex.start}) in ${Date.now() - solanaStarted} ms`);
+  } catch (err) {
+    console.warn(`Solana's record pre-warm failed: ${(err as Error).message}`);
   }
 }
 

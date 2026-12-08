@@ -1,0 +1,336 @@
+/* Wrapped 4K flat-vector Kurzgesagt Cosmic Vault & card unwrapping. */
+
+.wr-px-root {
+  background: #0e0b22;
+}
+
+/* --- The Cosmic Observatory Vault hosting interactive Wrapped ----------------------------------- */
+.wr-px-vault {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.25s ease;
+}
+
+/* Feather the lower plinth edge of w3-mid so the living 2026 ridge emerges cleanly from the floor
+   with zero sharp horizontal seam cutting behind the gecko or readout pill. */
+.wr-px-root [data-scene-id='wrapped-vault'] .px-layer-mid {
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(180deg, transparent 70%, rgba(0, 0, 0, 0.85) 83%, rgba(0, 0, 0, 0.08) 97%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 70%, rgba(0, 0, 0, 0.85) 83%, rgba(0, 0, 0, 0.08) 97%, transparent 100%);
+}
+
+.wr-px-vault .wr-app {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  padding-top: 64px;
+  grid-template-rows: minmax(0, 1fr) var(--journey-h);
+}
+
+/* Pure GPU-cheap CSS radial tritone wash (zero SVG filter crossfade pops or tile drops). */
+.wr-vault-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 64% 56% at 50% 42%, color-mix(in srgb, var(--p1, #f4b942) 22%, transparent) 0%, color-mix(in srgb, var(--p2, #4fd1a5) 10%, transparent) 44%, transparent 74%);
+  opacity: 0.28;
+  transition: opacity 0.45s ease;
+}
+
+.wr-px-vault .wr-app.is-reveal .wr-vault-tint,
+.wr-px-vault .wr-app.is-spread .wr-vault-tint {
+  opacity: 0.42;
+}
+
+.wr-px-vault .wr-scrim {
+  background:
+    radial-gradient(ellipse 56% 58% at 50% 46%, rgba(14, 11, 34, 0.72) 0%, rgba(14, 11, 34, 0.32) 64%, rgba(14, 11, 34, 0.16) 100%),
+    linear-gradient(180deg, rgba(14, 11, 34, 0.26) 0%, rgba(14, 11, 34, 0.06) 46%, rgba(14, 11, 34, 0.62) 82%, rgba(14, 11, 34, 0.92) 100%);
+}
+
+/* Account for TopBar's 64px top padding so Rip Pack always clears the living ridge cleanly. */
+.wr-px-vault .wr-sealed-wrap {
+  gap: clamp(10px, 1.4dvh, 14px);
+}
+
+.wr-px-vault .wr-sealed {
+  gap: clamp(10px, 1.5dvh, 15px);
+}
+
+.wr-px-vault .wr-sealed-head p {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  color: rgba(244, 241, 234, 0.88);
+  text-shadow: 0 2px 14px rgba(10, 7, 26, 0.88);
+}
+
+.wr-px-vault .wr-pack {
+  height: min(312px, calc(100dvh - var(--journey-h) - 318px));
+}
+
+/* Ground the ridge hint cleanly near the ridge instead of floating a stray dark pill over the pillar. */
+.wr-px-vault .wr-journey-hint {
+  top: auto;
+  bottom: clamp(46px, 44%, 72px);
+  right: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(244, 241, 234, 0.76);
+  text-shadow: 0 1px 10px rgba(10, 7, 26, 0.95);
+}
+
+/* ================================================================================================
+   OUT-OF-THIS-WORLD KURZGESAGT CARD UNWRAPPING EXPERIENCE
+   ================================================================================================ */
+
+.wr-pack-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  perspective: 1100px;
+}
+
+/* Rotating flat-vector Kurzgesagt celestial orbital rings + golden sunburst behind the pack.
+   Reacts smoothly to --tear (0..1) and erupts during .is-ripping. */
+.wr-cosmic-portal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: clamp(280px, min(48vw, 48dvh), 460px);
+  height: clamp(280px, min(48vw, 48dvh), 460px);
+  transform: translate(-50%, -50%) scale(calc(0.94 + var(--tear, 0) * 0.26));
+  pointer-events: none;
+  z-index: 0;
+  opacity: calc(0.72 + var(--tear, 0) * 0.28);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.wr-pack-stage.is-burst .wr-cosmic-portal {
+  transform: translate(-50%, -50%) scale(1.48);
+  opacity: 0;
+  transition: transform 0.72s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.65s ease;
+}
+
+.wr-portal-ring-outer {
+  transform-origin: 300px 300px;
+  animation: wr-orbit-cw 48s linear infinite;
+}
+
+.wr-portal-ring-mid {
+  transform-origin: 300px 300px;
+  animation: wr-orbit-ccw 32s linear infinite;
+}
+
+.wr-portal-ring-inner {
+  transform-origin: 300px 300px;
+  animation: wr-orbit-cw 20s linear infinite;
+}
+
+.wr-portal-rays {
+  transform-origin: 300px 300px;
+  animation: wr-orbit-cw 64s linear infinite;
+  opacity: calc(0.28 + var(--tear, 0) * 0.65);
+}
+
+.wr-portal-core {
+  transform-origin: 300px 300px;
+  transform: scale(calc(0.92 + var(--tear, 0) * 0.36));
+}
+
+/* Supernova expanding concentric vector shockwaves when the foil tears open. */
+.wr-supernova {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.wr-shockwave {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+  border: 5px solid #f4b942;
+  opacity: 0;
+  animation: wr-shock-expand 0.78s cubic-bezier(0.12, 0.9, 0.2, 1) forwards;
+}
+
+.wr-shockwave.is-mint {
+  border-width: 3px;
+  border-color: #4fd1a5;
+  animation-delay: 80ms;
+  animation-duration: 0.84s;
+}
+
+.wr-shockwave.is-coral {
+  border-width: 2px;
+  border-color: #f07167;
+  animation-delay: 150ms;
+  animation-duration: 0.9s;
+}
+
+.wr-supernova-flash {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 420px;
+  height: 420px;
+  margin: -210px 0 0 -210px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 232, 163, 0.92) 0%, rgba(244, 185, 66, 0.44) 36%, rgba(79, 209, 165, 0.14) 64%, rgba(21, 18, 42, 0) 76%);
+  animation: wr-flash-pop 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Cursor-tracked 3D holographic tilt + prismatic foil sheen on the sealed booster pack. */
+.wr-pack-stage .wr-pack {
+  position: relative;
+  z-index: 2;
+  transform-style: preserve-3d;
+  transform:
+    rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg))
+    scale(calc(1 + var(--tear, 0) * 0.045));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+  filter: drop-shadow(0 26px 44px rgba(8, 5, 22, 0.68)) drop-shadow(0 0 calc(16px + var(--tear, 0) * 34px) rgba(244, 185, 66, calc(0.18 + var(--tear, 0) * 0.48)));
+}
+
+.wr-pack-stage .wr-pack.is-dragging {
+  transition: filter 0.08s linear;
+  animation: wr-pack-tension 0.14s ease-in-out infinite;
+}
+
+/* Prismatic cursor-tracked foil gloss overlay on the booster pouch. */
+.wr-pack-prism {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: calc(0.22 + var(--hover, 0) * 0.42 + var(--tear, 0) * 0.3);
+  background:
+    radial-gradient(circle at var(--shx, 50%) var(--shy, 32%), rgba(255, 243, 210, 0.56) 0%, rgba(244, 185, 66, 0.22) 28%, rgba(79, 209, 165, 0.14) 52%, transparent 74%),
+    linear-gradient(125deg, transparent 22%, rgba(244, 185, 66, 0.22) 45%, rgba(79, 209, 165, 0.24) 55%, rgba(240, 113, 103, 0.16) 64%, transparent 78%);
+  transition: opacity 0.2s ease;
+}
+
+/* Luminous energy slit blazing out of the perforated tear seam as you drag across. */
+.wr-pack-stage .wr-pack.is-dragging .wr-tear-beam,
+.wr-pack-stage .wr-pack.is-ripping .wr-tear-beam {
+  box-shadow: 0 0 22px 6px rgba(244, 185, 66, 0.85), 0 0 42px 12px rgba(79, 209, 165, 0.45);
+}
+
+/* Exaggerate the celebratory fan-out of the 9 stacked cards emerging from the pouch on rip. */
+.wr-pack-stage .wr-pack.is-ripping .wr-pouch-cards i {
+  box-shadow: 0 0 22px color-mix(in srgb, var(--c) 70%, transparent);
+}
+
+/* Cosmic Eclipse & Rotating Golden Orbital Rings behind the Holo Finale Boss Card. */
+.wr-holo-orbitals {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: clamp(380px, min(72vw, 72dvh), 680px);
+  height: clamp(380px, min(72vw, 72dvh), 680px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.92;
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.5s ease;
+}
+
+.wr-holo-orbitals.is-unlocked {
+  transform: translate(-50%, -50%) scale(1.16);
+  opacity: 0.65;
+}
+
+@keyframes wr-orbit-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes wr-orbit-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes wr-shock-expand {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  70% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(7.5);
+    opacity: 0;
+  }
+}
+
+@keyframes wr-flash-pop {
+  0% {
+    transform: scale(0.25);
+    opacity: 0.95;
+  }
+  45% {
+    transform: scale(1.45);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes wr-pack-tension {
+  0%, 100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: calc(var(--tear, 0) * -2.2px) calc(var(--tear, 0) * 1.1px);
+  }
+  75% {
+    translate: calc(var(--tear, 0) * 2.2px) calc(var(--tear, 0) * -1.1px);
+  }
+}
+
+@media (max-height: 820px) {
+  .wr-px-vault .wr-app {
+    padding-top: 56px;
+    --journey-h: clamp(104px, 15dvh, 138px);
+  }
+}
+
+@media (max-width: 720px) {
+  .wr-px-vault .wr-app {
+    padding-top: 54px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-portal-ring-outer,
+  .wr-portal-ring-mid,
+  .wr-portal-ring-inner,
+  .wr-portal-rays,
+  .wr-pack-stage .wr-pack.is-dragging,
+  .wr-shockwave,
+  .wr-supernova-flash {
+    animation: none;
+  }
+  .wr-cosmic-portal,
+  .wr-pack-stage .wr-pack {
+    transition: none;
+  }
+}

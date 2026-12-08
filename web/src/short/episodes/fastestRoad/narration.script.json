@@ -1,0 +1,25 @@
+{
+  "engine": "gemini",
+  "voice": "Iapetus",
+  "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+  "lead": 3.2,
+  "tail": 5.5,
+  "lines": [
+    { "id": "hook", "say": "Solana grew to be worth seventy-seven billion dollars.", "caption": "Solana grew to be worth $77 billion.", "pause": 0.8 },
+    { "id": "idea", "say": "It started as an idea at four in the morning, after two coffees and a beer.", "caption": "It started as an idea at four in the morning, after two coffees and a beer.", "pause": 0.9 },
+    { "id": "road", "say": "Picture a blockchain as a road, and every payment as a car. They wait at a gate while the guards phone each other to agree who came first.", "caption": "Picture a blockchain as a road, and every payment as a car. They wait at a gate while the guards phone each other / to agree who came first.", "pause": 0.7 },
+    { "id": "clock", "say": "Anatoly Yakovenko's idea: build a clock into the road. Stamp every car with the time, and the gate can stay open.", "caption": "Anatoly Yakovenko's idea: build a clock into the road. Stamp every car with the time, and the gate can stay open.", "pause": 0.7 },
+    { "id": "name", "say": "He called it Proof of History, and named the road after Solana Beach, minus the beach.", "caption": "He called it Proof of History, and named the road after Solana Beach, minus the beach.", "pause": 0.8 },
+    { "id": "open", "say": "The road opened in 2020, under a little sign that said \"beta\". Its coin, Sol, pays the tolls, and the gold line shows what it's all worth.", "caption": "The road opened in 2020, under a little sign that said \"beta\". Its coin, SOL, pays the tolls, and the gold line shows what it's all worth.", "pause": 0.8 },
+    { "id": "traffic", "say": "Then the traffic came: digital dollars, trading apps and cartoon apes, each trip costing a fraction of a cent.", "caption": "Then the traffic came: digital dollars, trading apps and cartoon apes, each trip costing a fraction of a cent.", "pause": 0.8 },
+    { "id": "stall", "say": "So did the bots. The road that promised no waiting stopped dead for seventeen hours.", "caption": "So did the bots. The road that promised no waiting stopped dead for seventeen hours.", "pause": 1.6 },
+    { "id": "record", "say": "Weeks later, the gold line hit a record anyway.", "caption": "Weeks later, the gold line hit a record anyway.", "pause": 0.8 },
+    { "id": "storm", "say": "In 2022, the road stopped three more times. The little sign wasn't kidding.", "caption": "In 2022, the road stopped three more times. The little sign wasn't kidding.", "pause": 0.8 },
+    { "id": "fan", "say": "One of Solana's loudest fans was Sam Bankman-Fried. His companies had over a billion dollars riding on it.", "caption": "One of Solana's loudest fans was Sam Bankman-Fried. His companies had over a billion dollars riding on it.", "pause": 0.7 },
+    { "id": "fall", "say": "That November, his exchange, FTX, collapsed.", "caption": "That November, his exchange, FTX, collapsed.", "pause": 1.3 },
+    { "id": "drop", "say": "In four days, Sol lost sixty percent.", "caption": "In four days, SOL lost 60%.", "pause": 1.4 },
+    { "id": "turn", "say": "But the clock kept ticking.", "caption": "But the clock kept ticking.", "pause": 1.2 },
+    { "id": "week", "say": "This week: a comeback, rush hour, Wall Street, and one question. Did that little sign ever come down?", "caption": "This week: a comeback, rush hour, Wall Street, and one question. Did that little sign ever come down?", "pause": 1.0 },
+    { "id": "title", "say": "Solana was built to be the fastest road. Keeping it open would take the people who stayed.", "caption": "Solana was built to be the fastest road. Keeping it open would take the people who stayed.", "pause": 0 }
+  ]
+}

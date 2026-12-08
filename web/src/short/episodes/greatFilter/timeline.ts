@@ -2,6 +2,8 @@
 // Everything the renderer and the soundtrack do is a pure function of time t, so scrubbing, replay and
 // export all land on the same frame.
 
+import { clamp, hash } from '../../engine/kit.ts';
+import type { Cue } from '../../engine/score.ts';
 import type { Story } from './story.ts';
 
 export const DURATION = 38;
@@ -29,40 +31,12 @@ export const PAN_S = 1.5;
 export const BRIDGE_T = 24.9;
 export const BARS_T = 32.2;
 
-export function actAt(t: number): number {
-  let a = 0;
-  for (let i = 0; i < ACTS.length; i++) if (t >= ACTS[i].start) a = i;
-  return a;
-}
-
-export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-export const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
-/** 0→1 progress of t through [a, b]. */
-export const prog = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
-export const easeOut = (p: number) => 1 - (1 - p) ** 3;
-export const easeInOut = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2);
-export const easeBack = (p: number) => {
-  const c = 1.70158;
-  return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2;
-};
-/** Deterministic 0..1 noise from an integer seed. */
-export const hash = (n: number) => {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
+export { clamp, easeBack, easeInOut, easeOut, hash, lerp, prog } from '../../engine/kit.ts';
 
 /** The moment an egg reacts after its stage lands; spread so a venue cracks as a ripple, not a blink. */
 export const eggDelay = (venue: number, rank: number) => 0.15 + hash(venue * 997 + rank * 13) * 0.6;
 
-export type CueKind = 'chime' | 'pop' | 'tick' | 'fossil' | 'relight' | 'whoosh' | 'shimmer' | 'resolve';
-export interface Cue {
-  t: number;
-  kind: CueKind;
-  /** 0..1 loudness or density. */
-  level: number;
-  /** Which note of the cue's scale. */
-  note: number;
-}
+export type { Cue, CueKind } from '../../engine/score.ts';
 
 export function buildCues(story: Story): Cue[] {
   const cues: Cue[] = [];

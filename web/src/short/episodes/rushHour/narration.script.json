@@ -1,0 +1,16 @@
+{
+  "engine": "gemini",
+  "voice": "Iapetus",
+  "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+  "lead": 3.2,
+  "tail": 5.5,
+  "lines": [
+    {"id": "hook", "say": "In April twenty twenty-four, Solana had a traffic jam. That was the good news.", "caption": "In April 2024, Solana had a traffic jam. That was the good news.", "pause": 1.4},
+    {"id": "factory", "say": "In January, an app called pump dot fun let anyone make a coin in a few clicks. Within six months, there were over a million.", "caption": "In January, an app called pump.fun let anyone make a coin in a few clicks. Within six months, there were over a million.", "pause": 0.7},
+    {"id": "record", "say": "Monthly trading on Solana rose more than a hundredfold from its late twenty twenty-two low.", "caption": "Monthly trading on Solana rose more than a hundredfold from its late-2022 low.", "pause": 0.9},
+    {"id": "jam", "say": "Rush hour came in April. One day, three out of every four cars that got on made the trip for nothing.", "caption": "Rush hour came in April. One day, three out of every four cars that got on / made the trip for nothing.", "pause": 0.8},
+    {"id": "twist", "say": "But Mert Mum*taz*, who runs the Solana company Helius, pointed out that most of those cars had nobody inside. The bots were back, racing each other for the same price gaps.", "caption": "But Mert Mumtaz, who runs the Solana company Helius, pointed out that most of those cars had nobody inside. The bots were back, racing each other for the same price gaps.", "pause": 0.9},
+    {"id": "fix", "say": "Engineers rushed out a fix, and the queue moved again.", "caption": "Engineers rushed out a fix, and the queue moved again.", "pause": 1.6},
+    {"id": "title", "say": "Empty roads never jam. Rush hour only comes to roads that go somewhere.", "caption": "Empty roads never jam. Rush hour only comes to roads that go somewhere.", "pause": 0}
+  ]
+}

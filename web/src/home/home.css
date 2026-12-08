@@ -1,0 +1,87 @@
+/* Origins Home (`/`): 3-chapter Kurzgesagt 4K parallax showcase branching cleanly into Wrapped & Stories. */
+
+.hm-px-root {
+  background: #0e0b22;
+}
+
+.hm-scroll-cue {
+  appearance: none;
+  position: absolute;
+  left: 50%;
+  bottom: clamp(24px, 5.2dvh, 48px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(244, 241, 234, 0.88);
+  font: 600 13.5px/1 var(--font);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease, transform 0.16s ease;
+}
+
+.hm-scroll-cue:hover {
+  color: #f4b942;
+  transform: translateX(-50%) translateY(2px);
+}
+
+.hm-scroll-cue:focus-visible {
+  outline: 2px solid #f4b942;
+  outline-offset: 2px;
+}
+
+.hm-scroll-cue svg {
+  width: 15px;
+  height: 15px;
+}
+
+.hm-chapter {
+  position: absolute;
+  top: clamp(78px, 11.5dvh, 122px);
+  left: clamp(24px, 5.4vw, 84px);
+  width: min(560px, calc(100vw - 48px));
+  display: grid;
+  gap: clamp(10px, 1.8dvh, 18px);
+}
+
+.hm-chapter .px-headline {
+  font-size: clamp(2rem, min(3.6vw, 5.4dvh), 3.3rem);
+  max-width: 15ch;
+}
+
+.hm-chapter .px-lead {
+  max-width: 46ch;
+}
+
+.hm-chapter .px-actions {
+  margin-top: clamp(2px, 0.6dvh, 8px);
+}
+
+@media (max-height: 820px) {
+  .hm-chapter {
+    top: clamp(70px, 10.5dvh, 98px);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hm-scroll-cue {
+    bottom: 22px;
+  }
+  .hm-chapter {
+    top: 76px;
+    left: 20px;
+    width: calc(100vw - 40px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-scroll-cue {
+    transition: none;
+  }
+}

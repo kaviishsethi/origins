@@ -1,0 +1,18 @@
+{
+  "engine": "gemini",
+  "voice": "Iapetus",
+  "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+  "lead": 3.2,
+  "tail": 6.0,
+  "lines": [
+    {"id": "hook", "say": "In one month, six hundred and fifty billion digital dollars crossed Solana.", "caption": "In one month, 650 billion digital dollars crossed Solana.", "pause": 1.0},
+    {"id": "union", "say": "Next came Western Union, with a dollar of its own.", "caption": "Next came Western Union, with a dollar of its own.", "pause": 0.8},
+    {"id": "week", "say": "For the first time, a billion trips hit the road in a week.", "caption": "For the first time, a billion trips hit the road in a week.", "pause": 0.8},
+    {"id": "wider", "say": "The road got wider, and the traffic grew into it.", "caption": "The road got wider, and the traffic grew into it.", "pause": 1.0},
+    {"id": "rule", "say": "But if a third of the guards' votes went missing, the rest couldn't agree on anything.", "caption": "But if a third of the guards' votes went missing, the rest couldn't agree on anything.", "pause": 0.6},
+    {"id": "miss", "say": "At the summer's peak, a glitch at one hosting company knocked out twenty-nine percent: just short of a third.", "caption": "At the summer's peak, a glitch at one hosting company knocked out 29%: just short of a third.", "pause": 2.9},
+    {"id": "glow", "say": "In October, the guards switched to Alpenglow, designed to keep agreeing with nearly forty percent of their votes missing.", "caption": "In October, the guards switched to Alpenglow, designed to keep agreeing with nearly 40% of their votes missing.", "pause": 1.0},
+    {"id": "title", "say": "At its busiest ever, the road no longer needed the clock that stamped every car.", "caption": "At its busiest ever, the road no longer needed the clock that stamped every car.", "pause": 1.0},
+    {"id": "beta", "say": "Yet back where it began, that little sign still said beta.", "caption": "Yet back where it began, that little sign still said “beta”.", "pause": 0}
+  ]
+}

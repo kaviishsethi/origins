@@ -40,8 +40,8 @@ import { WalletLedgerDrawer } from '../wallet/WalletLedgerDrawer.tsx';
 import { prefetchShareFont } from '../wallet/exportCard.ts';
 import { useWalletLife } from '../wallet/useWalletLife.ts';
 import { connectWallet, getWalletOptions, isSolanaAddress, type WalletId } from '../wallet/walletConnect.ts';
-import { buildPriceSampler, computeLogBounds, eraAt } from '../world/terrain.ts';
-import { WorldScene } from '../world/WorldScene.tsx';
+import { buildPriceSampler, computeLogBounds } from '../world/terrain.ts';
+import { ParallaxStage, type ParallaxSceneSpec, type ParallaxTransitionSpec } from '../parallax/ParallaxStage.tsx';
 import { CollectorStudio } from './CollectorStudio.tsx';
 import { MechanicalOdometer } from './MechanicalOdometer.tsx';
 import { WrappedJourney } from './WrappedJourney.tsx';
@@ -68,6 +68,66 @@ import {
 } from './wrappedDeck.ts';
 import { buildJourneyStops, type JourneyEffect, type JourneySoundCue } from './wrappedJourney.ts';
 import '../styles/wrapped.css';
+import './wrappedParallax.css';
+
+const WRAPPED_VAULT_SCENES: readonly ParallaxSceneSpec[] = [
+  {
+    id: 'wrapped-vault',
+    sceneSrc: '/parallax/w3-scene-3840.webp',
+    midSrc: '/parallax/w3-mid-3840.webp',
+    nearSrc: '/parallax/w3-near-3840.webp',
+    sceneMotion: { baseScale: 1.06, scaleDelta: 0.04, pointerX: -0.45, pointerY: -0.3, energyScale: 0.045 },
+    midMotion: { baseScale: 1.06, scaleDelta: 0.08, baseY: 1.8, pointerX: 0.8, pointerY: 0.45, energyScale: 0.09, energyY: 2.2 },
+    nearMotion: { baseScale: 1.08, scaleDelta: 0.14, pointerX: 1.45, pointerY: 0.8, energyScale: 0.16 },
+  },
+];
+
+const NO_TRANSITIONS: readonly ParallaxTransitionSpec[] = [];
+
+/** Pure flat-vector Kurzgesagt celestial orbital rings + sunburst behind the pack and Holo finale. */
+function CosmicPortal({ className }: { className: string }) {
+  return (
+    <svg className={className} viewBox="0 0 600 600" fill="none" aria-hidden>
+      <defs>
+        <radialGradient id="wr-portal-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#f4b942" stopOpacity="0.42" />
+          <stop offset="38%" stopColor="#4fd1a5" stopOpacity="0.16" />
+          <stop offset="72%" stopColor="#f07167" stopOpacity="0.06" />
+          <stop offset="100%" stopColor="#15122a" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle className="wr-portal-core" cx="300" cy="300" r="215" fill="url(#wr-portal-glow)" />
+      <g className="wr-portal-rays">
+        {Array.from({ length: 12 }, (_, i) => (
+          <path
+            key={i}
+            d="M300 300 L286 36 L314 36 Z"
+            fill={i % 3 === 0 ? '#f4b942' : i % 3 === 1 ? '#4fd1a5' : '#f07167'}
+            fillOpacity={i % 2 === 0 ? '0.11' : '0.06'}
+            transform={`rotate(${i * 30} 300 300)`}
+          />
+        ))}
+      </g>
+      <g className="wr-portal-ring-outer">
+        <circle cx="300" cy="300" r="264" stroke="#f4b942" strokeOpacity="0.32" strokeWidth="1.5" strokeDasharray="10 14" />
+        <circle cx="300" cy="36" r="6" fill="#f4b942" />
+        <circle cx="564" cy="300" r="4.5" fill="#4fd1a5" />
+        <circle cx="113" cy="487" r="4" fill="#f07167" />
+      </g>
+      <g className="wr-portal-ring-mid">
+        <circle cx="300" cy="300" r="214" stroke="#4fd1a5" strokeOpacity="0.38" strokeWidth="1.5" strokeDasharray="4 10" />
+        <circle cx="300" cy="86" r="5" fill="#4fd1a5" />
+        <circle cx="115" cy="193" r="3.5" fill="#f4f1ea" />
+        <circle cx="485" cy="407" r="4.5" fill="#f4b942" />
+      </g>
+      <g className="wr-portal-ring-inner">
+        <circle cx="300" cy="300" r="168" stroke="#f4b942" strokeOpacity="0.46" strokeWidth="2" />
+        <polygon points="300,124 306,134 300,144 294,134" fill="#f4b942" />
+        <polygon points="300,456 305,466 300,476 295,466" fill="#f4f1ea" />
+      </g>
+    </svg>
+  );
+}
 
 type Stage = 'sealed' | 'reveal' | 'spread';
 
@@ -76,11 +136,11 @@ export interface SolanaWrappedProps {
   /** The app's shared wallet (`?wallet=`, the top bar's pill, or picked here): its pack opens instead of Solana's. */
   address: string | null;
   onPick: (address: string) => void;
-  /** The app's top bar, placed in this page's first grid row. */
+  /** The app's top bar, rendered at fixed viewport anchors. */
   topBar: ReactNode;
   /** Bumped by the top bar's wallet pill: open the Wallet Pack (its picker when there is no wallet). */
   walletRequest: number;
-  /** The funnel to Live Shorts. */
+  /** The funnel to Solana Stories. */
   onShorts: () => void;
 }
 
@@ -102,8 +162,8 @@ const WALLET_PACK_PALETTE: CardPalette = PALETTES.intro;
 const TEAR_THRESHOLD = 0.68;
 /** A click or key rip slices the seam 0 → 1 in this long before the burst. */
 const SWEEP_MS = 220;
-/** Burst → Card 01: cap shear and sparks (beat 1), then the deck rising out of the pouch (beat 2). */
-const RIP_MS = 700;
+/** Burst → Card 01: cap shear, supernova shockwaves and sparks (beat 1), then the deck rising out of the pouch (beat 2). */
+const RIP_MS = 820;
 const RIP_MS_REDUCED = 120;
 /** The seam sits this far down the pack. */
 const SEAM = 0.17;
@@ -118,8 +178,6 @@ const BURST_MS = 1150;
 const ENTER_FACE_MS = 240;
 /** Four ring pulses, 120 ms apart, 900 ms each: unmounted once the last has faded. */
 const RINGS_MS = 900 + 3 * 120 + 80;
-/** Aurora crossfade between two cards' tritones. */
-const AURORA_FADE_MS = 900;
 const STORY_MS = 7500;
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -172,104 +230,6 @@ function paletteVars(palette: CardPalette): CSSProperties {
   return { '--p1': palette[0], '--p2': palette[1], '--p3': palette[2], '--accent': palette[0] } as CSSProperties;
 }
 
-// ---------------------------------------------------------------------------
-// Colorama keeps the palette hues even in the brighter parts of the field.
-
-function auroraTables(palette: CardPalette): { r: string; g: string; b: string } {
-  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const [highlight, accent, anchor] = palette.map(rgb);
-  // Set perceptual brightness in sRGB and limit the channel spread before interpolation.
-  const stop = (channels: number[], luma: number, maxChroma: number) => {
-    const sourceLuma = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-    const span = Math.max(...channels) - Math.min(...channels);
-    const scale = Math.min(1, maxChroma / (span || 1), (1 - luma) / (1 - sourceLuma), luma / sourceLuma);
-    return channels.map((channel) => luma + (channel - sourceLuma) * scale);
-  };
-  const deep = stop(anchor, 0.17, 0.2);
-  const mid = stop(highlight, 0.46, 0.53);
-  const bright = stop(accent, 0.56, 0.49);
-  const row = (i: number) => [deep[i], mid[i], bright[i]].map((c) => c.toFixed(4)).join(' ');
-  return { r: row(0), g: row(1), b: row(2) };
-}
-
-// ---------------------------------------------------------------------------
-// The Moran aurora backplate + 12 fps grain
-// ---------------------------------------------------------------------------
-
-/** Four soft organic blobs (white, light gray, gray, near-white) in a quarter-res 108×192 / 192×108 space. */
-const BLOBS_PORTRAIT = [
-  { cx: 30, cy: 54, rx: 38, ry: 30, fill: '#ffffff', anim: 'a' },
-  { cx: 84, cy: 102, rx: 34, ry: 42, fill: '#9a9a9a', anim: 'b' },
-  { cx: 24, cy: 146, rx: 40, ry: 28, fill: '#d6d6d6', anim: 'c' },
-  { cx: 78, cy: 176, rx: 30, ry: 24, fill: '#7a7a7a', anim: 'd' },
-] as const;
-const BLOBS_LANDSCAPE = [
-  { cx: 48, cy: 34, rx: 42, ry: 28, fill: '#ffffff', anim: 'a' },
-  { cx: 120, cy: 70, rx: 46, ry: 30, fill: '#9a9a9a', anim: 'b' },
-  { cx: 168, cy: 26, rx: 34, ry: 26, fill: '#d6d6d6', anim: 'c' },
-  { cx: 84, cy: 96, rx: 36, ry: 20, fill: '#7a7a7a', anim: 'd' },
-] as const;
-
-function AuroraLayer({ palette, landscape, entering }: { palette: CardPalette; landscape: boolean; entering: boolean }) {
-  const uid = useId().replace(/:/g, '');
-  const t = useMemo(() => auroraTables(palette), [palette]);
-  const W = landscape ? 192 : 108;
-  const H = landscape ? 108 : 192;
-  const blobs = landscape ? BLOBS_LANDSCAPE : BLOBS_PORTRAIT;
-  return (
-    <div className={`wr-aurora-layer${entering ? ' is-entering' : ''}`}>
-      <svg className="wr-aurora-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" width="100%" height="100%" aria-hidden>
-        <defs>
-          <filter id={`wr-aurora-filter-${uid}`} x={-24} y={-24} width={W + 48} height={H + 48} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
-            <feGaussianBlur stdDeviation="16" result="blur" />
-            <feComponentTransfer in="blur" result="colorama">
-              <feFuncR type="table" tableValues={t.r} />
-              <feFuncG type="table" tableValues={t.g} />
-              <feFuncB type="table" tableValues={t.b} />
-            </feComponentTransfer>
-            <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="7" result="noise" />
-            <feDisplacementMap in="colorama" in2="noise" scale="28" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </defs>
-        <g filter={`url(#wr-aurora-filter-${uid})`}>
-          <rect x={-40} y={-40} width={W + 80} height={H + 80} fill="#000" />
-          {blobs.map((b) => (
-            <ellipse key={b.anim} className={`wr-blob is-${b.anim}`} cx={b.cx} cy={b.cy} rx={b.rx} ry={b.ry} fill={b.fill} />
-          ))}
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-/**
- * The full-screen living tritone. A palette change mounts a new layer over the old one and fades it in;
- * the old one unmounts once it is covered, so at most two filters ever run.
- */
-function MoranAurora({ palette, reducedMotion, landscape, veil }: { palette: CardPalette; reducedMotion: boolean; landscape: boolean; veil: boolean }) {
-  const key = palette.join('|');
-  const [layers, setLayers] = useState<Array<{ id: number; key: string; palette: CardPalette }>>(() => [{ id: 0, key, palette }]);
-  useEffect(() => {
-    setLayers((ls) => {
-      const top = ls[ls.length - 1];
-      if (top.key === key) return ls;
-      return reducedMotion ? [{ id: top.id + 1, key, palette }] : [top, { id: top.id + 1, key, palette }];
-    });
-    if (reducedMotion) return;
-    const t = window.setTimeout(() => setLayers((ls) => ls.slice(-1)), AURORA_FADE_MS);
-    return () => window.clearTimeout(t);
-    // `key` captures the palette.
-  }, [key, reducedMotion]);
-  return (
-    <div className={`wr-aurora${reducedMotion ? ' is-still' : ''}${veil ? ' is-veil' : ''}`} aria-hidden>
-      {layers.map((l, i) => (
-        <AuroraLayer key={l.id} palette={l.palette} landscape={landscape} entering={!reducedMotion && i > 0} />
-      ))}
-      <div className="wr-grain" />
-    </div>
-  );
-}
-
 /** Four flat rings expanding out from behind the card each time a new one lands. */
 function ConcentricRings({ color, triggerKey, delayMs = 0 }: { color: string; triggerKey: string; delayMs?: number }) {
   const [live, setLive] = useState(true);
@@ -302,6 +262,8 @@ function ConcentricRings({ color, triggerKey, delayMs = 0 }: { color: string; tr
 
 export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, onShorts }: SolanaWrappedProps) {
   const { desktop, reducedMotion } = useViewport();
+  /** Live 0..1 reactivity ref driving the 4K Cosmic Vault's 3-plane camera dolly during pack tear & rip. */
+  const vaultEnergyRef = useRef(0);
   const [packKind, setPackKind] = useState<WrappedPackKind>(address ? 'wallet' : 'solana');
   const [stage, setStage] = useState<Stage>('sealed');
   const deepLink = useRef(new URLSearchParams(window.location.search).get('card'));
@@ -330,6 +292,7 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   const { life } = wallet;
 
   const resetPack = useCallback(() => {
+    vaultEnergyRef.current = 0;
     setCardIndex(0);
     setMaxSeen(0);
     setHoloRevealed(false);
@@ -398,6 +361,12 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
     choosePack('wallet');
   }, [walletRequest, choosePack]);
 
+  useEffect(() => {
+    if (stage !== 'sealed') {
+      vaultEnergyRef.current = stage === 'reveal' && cardIndex === last ? 0.55 : 0.28;
+    }
+  }, [stage, cardIndex, last]);
+
   const activeStop = stage === 'reveal' ? stops[cardIndex] : stage === 'spread' ? stops[stops.length - 1] : undefined;
 
   // Crossfade era ambient bed when walking through cards; reset only on unmount to avoid bed rebuilds.
@@ -432,16 +401,8 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
     [deck, cardIndex, last],
   );
 
-  const latestTs = world.daily.length ? world.daily[world.daily.length - 1].ts : Date.now();
-  const focusTs = activeStop?.ts ?? latestTs - 90 * 86_400_000;
   const walletCharging = packKind === 'wallet' && !picking && !walletDeck && !wallet.error;
   const chargingPct = walletCharging ? Math.max(4, Math.min(100, wallet.progress?.percent ?? 8)) : null;
-  const stormIntensity =
-    stage === 'reveal' && activeStop?.effect === 'impact'
-      ? 0.58
-      : chargingPct !== null
-        ? 0.14 + (chargingPct / 100) * 0.36
-        : 0;
 
   const packPalette = packKind === 'solana' ? SOLANA_PACK_PALETTE : WALLET_PACK_PALETTE;
   const activePalette: CardPalette =
@@ -455,159 +416,172 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
   const finaleCreature = deck?.personaId;
 
   return (
-    <div className={`wr-app is-${stage}${picking ? ' is-picking' : ''}`}>
-      <WorldScene
-        daily={world.daily}
-        eras={world.eras}
-        focusTs={focusTs}
-        spanDays={stage === 'reveal' ? 220 : 320}
-        desktop={desktop}
-        activeEraId={eraAt(focusTs, world.eras)?.id}
-        geckoPose="none"
-        stormIntensity={stormIntensity}
-        showTodayFog={false}
-        showPriceRuler={false}
-        showAthFlag={false}
-        reducedMotion={reducedMotion}
-        className="origins-world"
-        ariaLabel="Solana’s living ground behind Solana Wrapped"
-      />
-      <MoranAurora palette={activePalette} reducedMotion={reducedMotion} landscape={desktop} veil={stage === 'sealed'} />
-      {stage === 'reveal' && deck && (deck.cards[cardIndex]?.id === 'impact' || deck.cards[cardIndex]?.id === 'worst-day') && (
-        <ImpactStormOverlay reducedMotion={reducedMotion} />
-      )}
-      <div className="wr-scrim" aria-hidden />
-
+    <>
       {topBar}
+      <ParallaxStage
+        scenes={WRAPPED_VAULT_SCENES}
+        transitions={NO_TRANSITIONS}
+        trackDvh={100}
+        initialP={0}
+        locked={stage !== 'sealed'}
+        lockedP={0}
+        energyRef={vaultEnergyRef}
+        className="wr-px-root"
+      >
+        {() => (
+          <div className="px-beat wr-px-vault is-interactive">
+            <div className={`wr-app is-${stage}${picking ? ' is-picking' : ''}`} style={paletteVars(activePalette)}>
+              <div className="wr-vault-tint" aria-hidden />
+              {stage === 'reveal' && deck && (deck.cards[cardIndex]?.id === 'impact' || deck.cards[cardIndex]?.id === 'worst-day') && (
+                <ImpactStormOverlay reducedMotion={reducedMotion} />
+              )}
+              <div className="wr-scrim" aria-hidden />
 
-      <main className="wr-stage">
-        {stage === 'sealed' && (
-          <div className="wr-sealed-wrap">
-            <PackSwitch kind={packKind} year={year} onChoose={choosePack} />
-            {picking ? (
-              <WalletPicker
-                onPick={(next) => {
-                  setPickerOverride(false);
-                  onPick(next);
-                }}
-              />
-            ) : packKind === 'solana' ? (
-              <SealedStage
-                key="solana"
-                kind="solana"
-                title={solanaDeck.packTitle}
-                subtitle={solanaDeck.packSubtitle}
-                packName={`Solana ${year}`}
-                stamp={solanaDeck.packStamp}
-                colors={solanaDeck.cards.map((c) => c.palette?.[0] ?? ACCENT[c.accent])}
-                reducedMotion={reducedMotion}
-                onRipStart={() => setRipping(true)}
-                onRipped={() => {
-                  setRipping(false);
-                  setStage('reveal');
-                }}
-              />
-            ) : (
-              <SealedStage
-                key={`wallet:${address ?? ''}`}
-                kind="wallet"
-                title="Your Wallet Pack"
-                subtitle={walletDeck ? walletDeck.packSubtitle : `${address ? `${address.slice(0, 4)}…${address.slice(-4)}` : ''} · your last 12 months`}
-                packName="Wallet"
-                stamp={address ? `${address.slice(0, 4)}…${address.slice(-4)}` : ''}
-                colors={walletDeck ? walletDeck.cards.map((c) => c.palette?.[0] ?? ACCENT[c.accent]) : []}
-                count={walletDeck?.cards.length}
-                reducedMotion={reducedMotion}
-                status={walletDeck ? null : wallet.error ? { error: wallet.error } : { progress: wallet.progress }}
-                onRetry={wallet.reset}
-                onChangeWallet={() => setPickerOverride(true)}
-                onSolana={() => choosePack('solana')}
-                onRipStart={() => setRipping(true)}
-                onRipped={() => {
-                  setRipping(false);
-                  setStage('reveal');
-                }}
-              />
-            )}
+              <main className="wr-stage">
+                {stage === 'sealed' && (
+                  <div className="wr-sealed-wrap">
+                    <PackSwitch kind={packKind} year={year} onChoose={choosePack} />
+                    {picking ? (
+                      <WalletPicker
+                        onPick={(next) => {
+                          setPickerOverride(false);
+                          onPick(next);
+                        }}
+                      />
+                    ) : packKind === 'solana' ? (
+                      <SealedStage
+                        key="solana"
+                        kind="solana"
+                        title={solanaDeck.packTitle}
+                        subtitle={solanaDeck.packSubtitle}
+                        packName={`Solana ${year}`}
+                        stamp={solanaDeck.packStamp}
+                        colors={solanaDeck.cards.map((c) => c.palette?.[0] ?? ACCENT[c.accent])}
+                        reducedMotion={reducedMotion}
+                        active
+                        onTearChange={(t) => { vaultEnergyRef.current = t; }}
+                        onRipStart={() => {
+                          vaultEnergyRef.current = 1;
+                          setRipping(true);
+                        }}
+                        onRipped={() => {
+                          setRipping(false);
+                          setStage('reveal');
+                        }}
+                      />
+                    ) : (
+                      <SealedStage
+                        key={`wallet:${address ?? ''}`}
+                        kind="wallet"
+                        title="Your Wallet Pack"
+                        subtitle={walletDeck ? walletDeck.packSubtitle : `${address ? `${address.slice(0, 4)}...${address.slice(-4)}` : ''} · your last 12 months`}
+                        packName="Wallet"
+                        stamp={address ? `${address.slice(0, 4)}...${address.slice(-4)}` : ''}
+                        colors={walletDeck ? walletDeck.cards.map((c) => c.palette?.[0] ?? ACCENT[c.accent]) : []}
+                        count={walletDeck?.cards.length}
+                        reducedMotion={reducedMotion}
+                        active
+                        onTearChange={(t) => { vaultEnergyRef.current = t; }}
+                        status={walletDeck ? null : wallet.error ? { error: wallet.error } : { progress: wallet.progress }}
+                        onRetry={wallet.reset}
+                        onChangeWallet={() => setPickerOverride(true)}
+                        onSolana={() => choosePack('solana')}
+                        onRipStart={() => {
+                          vaultEnergyRef.current = 1;
+                          setRipping(true);
+                        }}
+                        onRipped={() => {
+                          setRipping(false);
+                          setStage('reveal');
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {stage === 'reveal' && deck && (
+                  <RevealStage
+                    deck={deck}
+                    shareInFlightRef={shareInFlightRef}
+                    world={world}
+                    privacy={activePrivacy}
+                    index={cardIndex}
+                    maxSeen={maxSeen}
+                    holoRevealed={holoRevealed}
+                    onHoloRevealed={() => setHoloRevealed(true)}
+                    onFinaleApex={() => {
+                      vaultEnergyRef.current = 0.85;
+                      setFinaleApex(true);
+                    }}
+                    desktop={desktop}
+                    reducedMotion={reducedMotion}
+                    onGo={goTo}
+                    ledgerOpen={ledgerOpen}
+                    studioOpen={studioOpen}
+                    onOpenStudio={() => setStudioOpen(true)}
+                    onSpread={() => setStage('spread')}
+                    onRipAgain={resetPack}
+                    onWalletPack={() => choosePack('wallet')}
+                    onShorts={onShorts}
+                    onLedger={life && packKind === 'wallet' ? () => setLedgerOpen(true) : undefined}
+                    onScrubTs={setScrubTs}
+                    onCelebrate={() => setCelebrateTick((n) => n + 1)}
+                  />
+                )}
+
+                {stage === 'spread' && deck && (
+                  <SpreadStage
+                    deck={deck}
+                    shareInFlightRef={shareInFlightRef}
+                    world={world}
+                    privacy={activePrivacy}
+                    reducedMotion={reducedMotion}
+                    onOpenStudio={() => setStudioOpen(true)}
+                    onInspect={(i) => {
+                      setCardIndex(i);
+                      setMaxSeen(last);
+                      setHoloRevealed(true);
+                      setFinaleApex(i === last);
+                      setStage('reveal');
+                    }}
+                    onRipAgain={resetPack}
+                    onShorts={onShorts}
+                  />
+                )}
+              </main>
+
+              {!picking && (
+                <div className="wr-journey-band">
+                  <WrappedJourney
+                    world={world}
+                    deck={journeyDeck}
+                    stage={stage}
+                    activeIndex={cardIndex}
+                    maxSeen={maxSeen}
+                    palette={activePalette}
+                    ripping={ripping}
+                    chargingPct={chargingPct}
+                    finaleCreature={finaleCreature}
+                    finaleRevealed={stage === 'spread' || (stage === 'reveal' && cardIndex === last && finaleApex)}
+                    scrubTs={stage === 'reveal' ? scrubTs : null}
+                    celebrateTick={celebrateTick}
+                    reducedMotion={reducedMotion}
+                    onEffectPeak={onEffectPeak}
+                    onJumpCard={(i) => {
+                      if (stage === 'reveal' && i <= maxSeen) goTo(i);
+                    }}
+                  />
+                  {stage === 'sealed' && !walletCharging && !ripping && (
+                    <span className="wr-journey-hint" aria-hidden>
+                      Drag the 2026 ridge
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
-
-        {stage === 'reveal' && deck && (
-          <RevealStage
-            deck={deck}
-            shareInFlightRef={shareInFlightRef}
-            world={world}
-            privacy={activePrivacy}
-            index={cardIndex}
-            maxSeen={maxSeen}
-            holoRevealed={holoRevealed}
-            onHoloRevealed={() => setHoloRevealed(true)}
-            onFinaleApex={() => setFinaleApex(true)}
-            desktop={desktop}
-            reducedMotion={reducedMotion}
-            onGo={goTo}
-            ledgerOpen={ledgerOpen}
-            studioOpen={studioOpen}
-            onOpenStudio={() => setStudioOpen(true)}
-            onSpread={() => setStage('spread')}
-            onRipAgain={resetPack}
-            onWalletPack={() => choosePack('wallet')}
-            onShorts={onShorts}
-            onLedger={life && packKind === 'wallet' ? () => setLedgerOpen(true) : undefined}
-            onScrubTs={setScrubTs}
-            onCelebrate={() => setCelebrateTick((n) => n + 1)}
-          />
-        )}
-
-        {stage === 'spread' && deck && (
-          <SpreadStage
-            deck={deck}
-            shareInFlightRef={shareInFlightRef}
-            world={world}
-            privacy={activePrivacy}
-            reducedMotion={reducedMotion}
-            onOpenStudio={() => setStudioOpen(true)}
-            onInspect={(i) => {
-              setCardIndex(i);
-              setMaxSeen(last);
-              setHoloRevealed(true);
-              setFinaleApex(i === last);
-              setStage('reveal');
-            }}
-            onRipAgain={resetPack}
-            onShorts={onShorts}
-          />
-        )}
-      </main>
-
-      {!picking && (
-        <div className="wr-journey-band">
-          <WrappedJourney
-            world={world}
-            deck={journeyDeck}
-            stage={stage}
-            activeIndex={cardIndex}
-            maxSeen={maxSeen}
-            palette={activePalette}
-            ripping={ripping}
-            chargingPct={chargingPct}
-            finaleCreature={finaleCreature}
-            finaleRevealed={stage === 'spread' || (stage === 'reveal' && cardIndex === last && finaleApex)}
-            scrubTs={stage === 'reveal' ? scrubTs : null}
-            celebrateTick={celebrateTick}
-            reducedMotion={reducedMotion}
-            onEffectPeak={onEffectPeak}
-            onJumpCard={(i) => {
-              if (stage === 'reveal' && i <= maxSeen) goTo(i);
-            }}
-          />
-          {stage === 'sealed' && !walletCharging && !ripping && (
-            <span className="wr-journey-hint" aria-hidden>
-              Drag the 2026 ridge
-            </span>
-          )}
-        </div>
-      )}
+      </ParallaxStage>
 
       {deck && (
         <CollectorStudio
@@ -631,7 +605,7 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -927,6 +901,8 @@ function SealedStage({
   colors,
   count = colors.length,
   reducedMotion,
+  active = true,
+  onTearChange,
   status = null,
   onRetry,
   onChangeWallet,
@@ -943,6 +919,10 @@ function SealedStage({
   colors: string[];
   count?: number;
   reducedMotion: boolean;
+  /** True only when the Collector Vault beat is visible, so Space/Enter scrolls on earlier beats. */
+  active?: boolean;
+  /** Fires continuously at 60fps as tear progresses 0..1 so the 4K Cosmic Vault dollies in live. */
+  onTearChange?: (t: number) => void;
   /** Wallet pack only: still scanning (progress) or failed (error). Null once the deck is ready. */
   status?: SealedStatus;
   onRetry?: () => void;
@@ -952,7 +932,8 @@ function SealedStage({
   onRipped: () => void;
 }) {
   const packRef = useRef<HTMLDivElement>(null);
-  // Tear progress lives on the pack as --tear (no React render per pointer move or sweep frame).
+  const stageWrapRef = useRef<HTMLDivElement>(null);
+  // Tear progress lives on the pack & portal stage as --tear (no React render per pointer move or sweep frame).
   const tearRef = useRef(0);
   const busy = useRef(false);
   const [dragging, setDragging] = useState(false);
@@ -971,10 +952,16 @@ function SealedStage({
     [],
   );
 
-  const setTear = useCallback((t: number) => {
-    tearRef.current = t;
-    packRef.current?.style.setProperty('--tear', t.toFixed(4));
-  }, []);
+  const setTear = useCallback(
+    (t: number) => {
+      tearRef.current = t;
+      const val = t.toFixed(4);
+      packRef.current?.style.setProperty('--tear', val);
+      stageWrapRef.current?.style.setProperty('--tear', val);
+      onTearChange?.(t);
+    },
+    [onTearChange],
+  );
 
   const burst = useCallback(() => {
     setTear(1);
@@ -1010,6 +997,7 @@ function SealedStage({
   }, [reducedMotion, burst, setTear, locked]);
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target) || isControlTarget(e.target)) return;
       if (e.key === ' ' || e.key === 'Enter') {
@@ -1019,7 +1007,28 @@ function SealedStage({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rip]);
+  }, [active, rip]);
+
+  const setHoverTilt = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (reducedMotion || busy.current || locked || e.pointerType !== 'mouse') return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2));
+      const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2));
+      e.currentTarget.style.setProperty('--rx', `${(-ny * 9).toFixed(2)}deg`);
+      e.currentTarget.style.setProperty('--ry', `${(nx * 11).toFixed(2)}deg`);
+      e.currentTarget.style.setProperty('--shx', `${(50 + nx * 32).toFixed(1)}%`);
+      e.currentTarget.style.setProperty('--shy', `${(50 + ny * 32).toFixed(1)}%`);
+      e.currentTarget.style.setProperty('--hover', '1');
+    },
+    [locked, reducedMotion],
+  );
+
+  const resetHoverTilt = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    e.currentTarget.style.setProperty('--rx', '0deg');
+    e.currentTarget.style.setProperty('--ry', '0deg');
+    e.currentTarget.style.setProperty('--hover', '0');
+  }, []);
 
   // Press anywhere on the pack: a drag tears along the seam; a press without a drag (a click) rips it.
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -1030,6 +1039,7 @@ function SealedStage({
     setDragging(true);
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    setHoverTilt(e);
     const d = drag.current;
     if (!d || d.id !== e.pointerId || busy.current) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true;
@@ -1072,69 +1082,82 @@ function SealedStage({
         </p>
       </div>
 
-      <div
-        ref={packRef}
-        className={`wr-pack${live ? ' is-dragging' : ''}${phase === 'burst' ? ' is-ripping' : ''}${charging ? ' is-charging' : ''}${error ? ' is-error' : ''}`}
-        style={style}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        role="button"
-        tabIndex={locked ? -1 : 0}
-        aria-disabled={locked || undefined}
-        aria-label={locked ? `${packName} pack, still sealed` : `Rip the ${packName} pack: ${count} collector cards`}
-      >
-        <div className="wr-pack-inner" aria-hidden>
-          {/* Beat 2: the deck rises and fans out of the opened pouch. */}
-          <div className="wr-pouch-cards">
-            {colors.slice(0, 9).map((c, i, all) => (
-              <i key={i} style={{ '--i': i, '--mid': (all.length - 1) / 2, '--c': c } as CSSProperties} />
-            ))}
+      <div ref={stageWrapRef} className={`wr-pack-stage${phase === 'burst' ? ' is-burst' : ''}`}>
+        {!reducedMotion && <CosmicPortal className="wr-cosmic-portal" />}
+        {!reducedMotion && phase === 'burst' && (
+          <div className="wr-supernova" aria-hidden>
+            <span className="wr-supernova-flash" />
+            <span className="wr-shockwave" />
+            <span className="wr-shockwave is-mint" />
+            <span className="wr-shockwave is-coral" />
           </div>
-          <div className="wr-pack-layer wr-pack-body">
-            <PackArt kind={kind} title={packName} stamp={stamp} count={locked ? undefined : count} />
-          </div>
-          {!reducedMotion && <span className="wr-rip-flare" />}
-          <div className="wr-pack-layer wr-pack-cap">
-            <PackArt kind={kind} title={packName} stamp={stamp} count={locked ? undefined : count} />
-          </div>
-          <div className="wr-seam">
-            <span className="wr-tear-bloom" />
-            <span className="wr-tear-beam" />
-            {!locked && (
-              <span className="wr-tear-track">
-                <span className="wr-tear-tab" />
-              </span>
-            )}
-          </div>
-          {!reducedMotion && (
-            <div className="wr-sparks">
-              {SPARKS.map((s, i) => (
-                <i
-                  key={i}
-                  className={`wr-spark is-${s.shape}`}
-                  style={
-                    {
-                      '--x': `${s.x}%`,
-                      '--a': `${s.angle}deg`,
-                      '--d': `${s.dist}px`,
-                      '--r': `${s.spin}deg`,
-                      '--s': `${s.size}px`,
-                      '--delay': `${s.delay}ms`,
-                      background: s.color,
-                    } as CSSProperties
-                  }
-                />
+        )}
+        <div
+          ref={packRef}
+          className={`wr-pack${live ? ' is-dragging' : ''}${phase === 'burst' ? ' is-ripping' : ''}${charging ? ' is-charging' : ''}${error ? ' is-error' : ''}`}
+          style={style}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onPointerLeave={resetHoverTilt}
+          role="button"
+          tabIndex={locked ? -1 : 0}
+          aria-disabled={locked || undefined}
+          aria-label={locked ? `${packName} pack, still sealed` : `Rip the ${packName} pack: ${count} collector cards`}
+        >
+          <div className="wr-pack-inner" aria-hidden>
+            {!reducedMotion && <span className="wr-pack-prism" />}
+            {/* Beat 2: the deck rises and fans out of the opened pouch. */}
+            <div className="wr-pouch-cards">
+              {colors.slice(0, 9).map((c, i, all) => (
+                <i key={i} style={{ '--i': i, '--mid': (all.length - 1) / 2, '--c': c } as CSSProperties} />
               ))}
             </div>
+            <div className="wr-pack-layer wr-pack-body">
+              <PackArt kind={kind} title={packName} stamp={stamp} count={locked ? undefined : count} />
+            </div>
+            {!reducedMotion && <span className="wr-rip-flare" />}
+            <div className="wr-pack-layer wr-pack-cap">
+              <PackArt kind={kind} title={packName} stamp={stamp} count={locked ? undefined : count} />
+            </div>
+            <div className="wr-seam">
+              <span className="wr-tear-bloom" />
+              <span className="wr-tear-beam" />
+              {!locked && (
+                <span className="wr-tear-track">
+                  <span className="wr-tear-tab" />
+                </span>
+              )}
+            </div>
+            {!reducedMotion && (
+              <div className="wr-sparks">
+                {SPARKS.map((s, i) => (
+                  <i
+                    key={i}
+                    className={`wr-spark is-${s.shape}`}
+                    style={
+                      {
+                        '--x': `${s.x}%`,
+                        '--a': `${s.angle}deg`,
+                        '--d': `${s.dist}px`,
+                        '--r': `${s.spin}deg`,
+                        '--s': `${s.size}px`,
+                        '--delay': `${s.delay}ms`,
+                        background: s.color,
+                      } as CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          {phase === 'idle' && !locked && (
+            <span className="wr-tear-hint" aria-hidden>
+              Drag across to tear <ArrowIcon />
+            </span>
           )}
         </div>
-        {phase === 'idle' && !locked && (
-          <span className="wr-tear-hint" aria-hidden>
-            Drag across to tear <ArrowIcon />
-          </span>
-        )}
       </div>
 
       <div className="wr-sealed-foot">
@@ -2983,6 +3006,9 @@ function RevealStage({
       </div>
       <div className="wr-reveal-body">
         <div className="wr-deck">
+          {finale && !reducedMotion && (
+            <CosmicPortal className={`wr-holo-orbitals${!railWaiting ? ' is-unlocked' : ''}`} />
+          )}
           {finale && !railWaiting && <div className="wr-finale-prism" aria-hidden />}
           {!reducedMotion && ringKey && <ConcentricRings key={ringKey} color={bright} triggerKey={ringKey} delayMs={Math.max(0, kineticDelay - 40)} />}
           {(boss === 'suspense' || boss === 'flip') && <i className={`wr-card-aura${boss === 'flip' ? ' is-fading' : ''}`} aria-hidden />}
@@ -3081,7 +3107,7 @@ function RevealStage({
                     <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); void share.save('4:5'); }} disabled={share.busy}>Save 4:5 PNG</button>
                     <button type="button" onClick={() => { setMoreOpen(false); moreButton.current?.focus(); void share.save('9:16'); }} disabled={share.busy}>Save 9:16 Story PNG</button>
                     <button type="button" onClick={onSpread}>View All {total} Cards</button>
-                    <button type="button" onClick={onShorts}>Watch Live Solana Shorts</button>
+                    <button type="button" onClick={onShorts}>Watch Solana Stories</button>
                     <button type="button" onClick={onRipAgain}>Rip Again</button>
                   </div>
                 )}
@@ -3170,7 +3196,7 @@ function SpreadStage({
           Rip Again
         </button>
         <button type="button" className="wr-btn wr-btn-ghost" onClick={onShorts}>
-          Watch Live Solana Shorts <ArrowIcon />
+          Watch Solana Stories <ArrowIcon />
         </button>
         {share.note && (
           <span className={`wr-share-note ${share.note.ok ? 'is-ok' : 'is-bad'}`} role="status">

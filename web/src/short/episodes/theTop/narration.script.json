@@ -1,0 +1,17 @@
+{
+  "engine": "gemini",
+  "voice": "Iapetus",
+  "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+  "lead": 3.2,
+  "tail": 6.0,
+  "lines": [
+    {"id": "hook", "say": "July twenty twenty-four was the first month Solana carried more trading than Ethereum. The biggest crowd was still to come.", "caption": "July 2024 was the first month Solana carried more trading than Ethereum. The biggest crowd was still to come.", "pause": 1.0},
+    {"id": "election", "say": "After the American election, the traffic nearly doubled.", "caption": "After the American election, the traffic nearly doubled.", "pause": 1.8},
+    {"id": "trump", "say": "Three days before his inauguration, Donald Trump launched his own coin on Solana.", "caption": "Three days before his inauguration, Donald Trump launched his own coin on Solana.", "pause": 0.6},
+    {"id": "weekend", "say": "That weekend, the crowd came, and soul's price reached its all-time high: two hundred and ninety-three dollars.", "caption": "That weekend, the crowd came, and SOL's price reached its all-time high: $293.", "pause": 1.2},
+    {"id": "ramps", "say": "The on-ramps buckled.", "caption": "The on-ramps buckled.", "pause": 1.0},
+    {"id": "held", "say": "The road itself never stopped.", "caption": "The road itself never stopped.", "pause": 1.8},
+    {"id": "gone", "say": "The crowd did: by March, most of it had gone home.", "caption": "The crowd did: by March, most of it had gone home.", "pause": 2.0},
+    {"id": "title", "say": "That's the thing about the top: you only see it once it's behind you.", "caption": "That's the thing about the top: you only see it once it's behind you.", "pause": 0}
+  ]
+}

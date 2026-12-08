@@ -2,6 +2,7 @@ import type { WorldData } from '../../../shared/types.ts';
 import { ART, type ArtKey } from '../art/registry.ts';
 import { COINGECKO_ATTRIBUTION_TEXT } from '../components/Attribution.tsx';
 import { FilmAudio } from '../short/engine/audio.ts';
+import { preferredFilmFormat, type FilmFormatInfo } from '../short/engine/exporter.ts';
 import type { FilmDefinition } from '../short/engine/types.ts';
 import { buildPriceSampler, computeLogBounds, priceToY } from '../world/terrain.ts';
 import { COLLECTOR_CARD_SIZES, collectorCardFileName, sanitizeDeckForExport, type CardExportFormat, type CollectorPrivacy } from './exportCollectorCard.ts';
@@ -13,11 +14,6 @@ export interface WrappedFilmExportOptions {
   palette?: CardPalette;
   privacy?: CollectorPrivacy;
   onProgress?: (progress: number, label: string) => void;
-}
-
-export interface FilmFormatInfo {
-  mimeType: string;
-  ext: 'mp4' | 'webm';
 }
 
 export interface WrappedFilmHandle {
@@ -35,20 +31,6 @@ const FINALE = 3.2;
 const TAU = Math.PI * 2;
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const ease = (value: number) => 1 - (1 - clamp(value)) ** 3;
-
-const FILM_FORMATS: readonly FilmFormatInfo[] = [
-  { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
-  { mimeType: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
-  { mimeType: 'video/mp4', ext: 'mp4' },
-  { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm' },
-  { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm' },
-  { mimeType: 'video/webm', ext: 'webm' },
-];
-
-export function preferredFilmFormat(): FilmFormatInfo | null {
-  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return null;
-  return FILM_FORMATS.find(({ mimeType }) => MediaRecorder.isTypeSupported(mimeType)) ?? null;
-}
 
 export function canExportFilm(): boolean {
   return preferredFilmFormat() !== null;

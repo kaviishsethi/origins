@@ -1106,3 +1106,78 @@ export interface SolanaRwaCatalogSummary {
   /** Top assets sorted by marketCapUsd desc (capped at 60 items for fast UI). */
   items: SolanaRwaCatalogItem[];
 }
+
+// --- Solana Stories: the memecoin history ---
+
+/** A run of at least 7 days as the biggest Solana memecoin; shorter runs fold into the reign before them. */
+export interface MemeReign {
+  coinId: string;
+  symbol: string;
+  /** First day at #1 (UTC, YYYY-MM-DD). */
+  start: string;
+  /** Exclusive: the next reign's first day, or the day after the data date for the current reign. */
+  end: string;
+  /** Days inside [start, end) this coin was actually the daily #1. */
+  daysAtTop: number;
+}
+
+/** A coin's highest hourly market cap, for every coin that wore the crown or was ever worth $500M at a daily close. */
+export interface MemePeak {
+  coinId: string;
+  symbol: string;
+  name: string;
+  peakUsd: number;
+  /** ISO time (UTC) of the peak hour. */
+  peakAt: string;
+  /** ISO time (UTC) of the first hour at or above $1B; null if it never got there. */
+  first1bAt: string | null;
+  /** Market cap at the data date. */
+  nowUsd: number;
+}
+
+/** One coin's daily market cap; usd[i] is day start + i, the last entry is the data date. */
+export interface MemeSeries {
+  coinId: string;
+  symbol: string;
+  start: string;
+  usd: number[];
+}
+
+/** GET /api/stories/solana: Solana's own record, for the episodes about the network rather than its memecoins. */
+export interface SolanaHistoryData {
+  generatedAt: string;
+  /** UTC day of SOL's last point (YYYY-MM-DD). */
+  dataDate: string;
+  /** SOL's daily market cap (CoinGecko); usd[i] is day start + i. */
+  sol: { start: string; usd: number[] };
+  /** Solana's daily DEX volume (DeFiLlama) from its first fully covered day; usd[i] is day start + i. */
+  dex: { start: string; usd: number[] };
+  method: string;
+}
+
+/** GET /api/stories/history: the record every Solana Stories history episode is cut from. */
+export interface MemeHistoryData {
+  generatedAt: string;
+  /** UTC day of the last point (YYYY-MM-DD). */
+  dataDate: string;
+  /** Market cap of the biggest Solana memecoin each day; usd[i] is day start + i, the last entry is the data date. */
+  top: { start: string; usd: number[] };
+  /** Every coin that wore the crown, day by day, on the same repaired daily caps as `top`. */
+  crowned: MemeSeries[];
+  /** The biggest coin on the data date. */
+  today: { coinId: string; symbol: string; usd: number };
+  reigns: MemeReign[];
+  /** By peak time. The $1B club is every entry with peakUsd >= 1e9. */
+  peaks: MemePeak[];
+  universe: {
+    /** CoinGecko category id. */
+    category: string;
+    /** Coins listed in the category. */
+    listed: number;
+    /** Solana-native coins measured day by day. */
+    measured: number;
+    /** A coin is measured when its ATH price × supply, or its market cap today, reaches this. */
+    minPeakUsd: number;
+  };
+  method: string;
+}

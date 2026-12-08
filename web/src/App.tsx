@@ -1,15 +1,16 @@
-// Origins: one product with two modes under one top bar.
+// Origins: three clean destinations under one always-visible navigation bar.
 //
-//   /                 2026 Wrapped (the Solana pack, or `?wallet=<address>`'s pack). Old `/wrapped`,
-//                     `/wallet`, `/life` and `/dispatch` links land here.
-//   /shorts[/<slug>]  Live Shorts: the season's episodes on the shared film engine. `/short` and the
-//                     retired `/lab` land on Episode 01.
+//   /                 Home: instant-loading 4K parallax hub branching to Wrapped & Stories.
+//                     Shared links carrying `?wallet=` or `?card=` route directly to `/wrapped`.
+//   /wrapped          2026 Wrapped: lands straight in the 4K Cosmic Vault booster pack.
+//                     Legacy `/wallet`, `/life`, and `/dispatch` links land here.
+//   /stories[/<slug>] Solana Stories: lands straight in the Screening Observatory film player,
+//                     scrolling cleanly into the 7-episode Season Program below.
+//                     Legacy `/shorts`, `/short`, and `/lab` links land here.
 //   /embed/*          bare iframe views for writers (no chrome).
-//
-// The wallet is app state, shared by both modes and kept in `?wallet=` so a refresh or a shared link
-// keeps it. The mode lives in the path, so Back/Forward move between views.
 
 import { Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { HomePage } from './home/HomePage.tsx';
 import { SolanaWrapped } from './wrapped/SolanaWrapped.tsx';
 import { EmbedView } from './embed/EmbedView.tsx';
 import { readWalletFromUrl } from './wallet/walletConnect.ts';
@@ -26,22 +27,40 @@ const ShortsStudio = lazy(() => import('./short/ShortsStudio.tsx').then((m) => (
 
 interface Route {
   mode: Mode;
-  /** The episode slug under /shorts (null: the first episode). */
+  /** The episode slug under /stories (null: the first episode). */
   slug: string | null;
+  /** True when entering /stories directly at the Season Program index (`#episodes`). */
+  archive?: boolean;
 }
 
 const clean = (path: string) => path.replace(/\/+$/, '') || '/';
 
 function readRoute(): Route {
   const path = clean(window.location.pathname);
-  const shorts = /^\/shorts(?:\/([^/]+))?$/.exec(path);
-  // An unknown episode settles on /shorts (Episode 01).
-  if (shorts) return { mode: 'shorts', slug: EPISODES.some((e) => e.slug === shorts[1]) ? shorts[1] : null };
+  const q = new URLSearchParams(window.location.search);
+  const stories = /^\/(?:stories|shorts)(?:\/([^/]+))?$/.exec(path);
+  if (stories) {
+    return {
+      mode: 'shorts',
+      slug: EPISODES.some((e) => e.slug === stories[1]) ? stories[1] : null,
+      archive: window.location.hash === '#episodes',
+    };
+  }
   if (path === '/short' || path === '/lab') return { mode: 'shorts', slug: null };
-  return { mode: 'wrapped', slug: null };
+  if (path === '/wrapped' || path === '/wallet' || path === '/life' || path === '/dispatch') {
+    return { mode: 'wrapped', slug: null };
+  }
+  // Preserve shared `/?wallet=...` and `/?card=...` deep links directly into Wrapped.
+  if (q.has('wallet') || q.has('card')) return { mode: 'wrapped', slug: null };
+  return { mode: 'home', slug: null };
 }
 
-const pathOf = (r: Route) => (r.mode === 'shorts' ? (r.slug ? `/shorts/${r.slug}` : '/shorts') : '/');
+const pathOf = (r: Route) =>
+  r.mode === 'shorts'
+    ? (r.slug ? `/stories/${r.slug}` : '/stories')
+    : r.mode === 'wrapped'
+      ? '/wrapped'
+      : '/';
 
 /** `search` with `?wallet=` set to `wallet` (or removed). */
 function withWallet(search: string, wallet: string | null): string {
@@ -52,7 +71,7 @@ function withWallet(search: string, wallet: string | null): string {
   return s ? `?${s}` : '';
 }
 
-/** Legacy paths (`/wrapped`, `/wallet`, `/life`, `/dispatch`, `/short`, `/lab`) settle on their mode's path. */
+/** Legacy paths settle cleanly onto `/`, `/wrapped`, or `/stories[/<slug>]`. */
 function canonicalize(route: Route): void {
   const { pathname, search, hash } = window.location;
   const path = clean(pathname);
@@ -80,6 +99,7 @@ function Shell() {
   });
   const [wallet, setWallet] = useState<string | null>(() => readWalletFromUrl());
   const [walletRequest, setWalletRequest] = useState(0);
+  const [topRequest, setTopRequest] = useState(0);
 
   useEffect(() => {
     const onPop = () => {
@@ -91,13 +111,16 @@ function Shell() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Films carry their own score, so the ambient bed rests in Live Shorts.
+  // Films carry their own score, so the ambient bed rests in Solana Stories.
   useEffect(() => sound.setChapter(route.mode === 'shorts' ? FILM_CHAPTER : AMBIENT_CHAPTER), [route.mode]);
 
   const go = useCallback(
     (next: Route) => {
-      const url = `${pathOf(next)}${withWallet('', wallet)}`;
-      if (`${window.location.pathname}${window.location.search}` !== url) window.history.pushState(null, '', url);
+      const hash = next.mode === 'shorts' && next.archive ? '#episodes' : '';
+      const url = `${pathOf(next)}${withWallet('', wallet)}${hash}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== url) {
+        window.history.pushState(null, '', url);
+      }
       setRoute(next);
       window.scrollTo(0, 0);
     },
@@ -107,9 +130,13 @@ function Shell() {
   const onMode = useCallback(
     (mode: Mode) => {
       setWalletRequest(0);
-      go({ mode, slug: null });
+      if (mode === route.mode && mode === 'home') {
+        setTopRequest((n) => n + 1);
+        return;
+      }
+      go({ mode, slug: null, archive: false });
     },
-    [go],
+    [go, route.mode],
   );
 
   const pickWallet = useCallback((next: string) => {
@@ -139,22 +166,42 @@ function Shell() {
     />
   );
 
-  return route.mode === 'wrapped' ? (
-    <WrappedMode
-      data={worldData}
-      topBar={topBar}
-      wallet={wallet}
-      onPick={pickWallet}
-      walletRequest={walletRequest}
-      onShorts={() => onMode('shorts')}
-    />
-  ) : (
+  if (route.mode === 'home') {
+    return (
+      <>
+        {topBar}
+        <HomePage
+          world={worldData.world}
+          topRequest={topRequest}
+          onWrapped={() => onMode('wrapped')}
+          onWallet={openWallet}
+          onStories={(openArchive) => go({ mode: 'shorts', slug: null, archive: Boolean(openArchive) })}
+        />
+      </>
+    );
+  }
+
+  if (route.mode === 'wrapped') {
+    return (
+      <WrappedMode
+        data={worldData}
+        topBar={topBar}
+        wallet={wallet}
+        onPick={pickWallet}
+        walletRequest={walletRequest}
+        onShorts={() => onMode('shorts')}
+      />
+    );
+  }
+
+  return (
     <div className="st-shell">
       {topBar}
       <Suspense fallback={null}>
         <ShortsStudio
           episode={episodeBySlug(route.slug)}
-          onSelect={(slug) => go({ mode: 'shorts', slug })}
+          initialArchive={Boolean(route.archive)}
+          onSelect={(slug) => go({ mode: 'shorts', slug, archive: false })}
           onWrapped={() => onMode('wrapped')}
         />
       </Suspense>
@@ -162,7 +209,7 @@ function Shell() {
   );
 }
 
-/** 2026 Wrapped waits on Solana's world (/api/world); Live Shorts never does. */
+/** 2026 Wrapped waits on Solana's world (/api/world); Home and Stories never do. */
 function WrappedMode({
   data,
   topBar,
@@ -179,9 +226,32 @@ function WrappedMode({
   onShorts: () => void;
 }) {
   const { world, loading, error, retry } = data;
-  if (loading) return <Incubating />;
-  if (error || !world) return <WorldError error={error} retry={retry} />;
-  return <SolanaWrapped world={world} address={wallet} onPick={onPick} topBar={topBar} walletRequest={walletRequest} onShorts={onShorts} />;
+  if (loading) {
+    return (
+      <>
+        {topBar}
+        <Incubating />
+      </>
+    );
+  }
+  if (error || !world) {
+    return (
+      <>
+        {topBar}
+        <WorldError error={error} retry={retry} />
+      </>
+    );
+  }
+  return (
+    <SolanaWrapped
+      world={world}
+      address={wallet}
+      onPick={onPick}
+      topBar={topBar}
+      walletRequest={walletRequest}
+      onShorts={onShorts}
+    />
+  );
 }
 
 /** Deep-indigo cosmic incubating scene while /api/world warms up (docs/VISION.md §6). */
@@ -198,7 +268,7 @@ function Incubating() {
         <circle cy="-51.8" r="70" fill="url(#inc-glow)" />
         <ArtSprite name="egg" scale={1.4} />
       </svg>
-      <p className="origins-incubating-text">Incubating Solana's world…</p>
+      <p className="origins-incubating-text">Incubating Solana&apos;s world…</p>
       <p className="origins-incubating-sub"><Attribution variant="pill" /></p>
     </div>
   );

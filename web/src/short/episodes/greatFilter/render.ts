@@ -1,5 +1,5 @@
 // The Great Filter, drawn. One function, drawFrame(t), paints the whole 1280×720 stage for time t:
-// nothing here keeps state between frames, so playback, scrubbing and the .webm export are the same film.
+// nothing here keeps state between frames, so playback, scrubbing and the video export are the same film.
 // The only input besides t is the engine's FrameState: an export draws the grain still and faint.
 //
 // The world is one long volcanic caldera seen at night, in three places the camera pans between:
@@ -9,7 +9,8 @@
 // Flat fills, three tones, no outlines (docs/CHARACTER.md). Glows, shadows, haze and grain are light the
 // renderer adds; the master SVGs are placed as drawn.
 
-import { drawGrain, type Sprite } from '../../engine/assets.ts';
+import type { Sprite } from '../../engine/assets.ts';
+import { CORAL, CREAM, GOLD, INK, MUTED, TEAL, finishFrame, kinetic, roundRect, setFont, text, wrap } from '../../engine/kit.ts';
 import { STAGE_H as H, STAGE_W as W, type FrameState } from '../../engine/types.ts';
 import type { Assets } from './assets.ts';
 import { STAGES, fmtPct, fmtUsd, type Story, type Venue } from './story.ts';
@@ -35,13 +36,6 @@ import {
 } from './timeline.ts';
 
 const LAVA_Y = 640;
-const FONT = 'Outfit, system-ui, -apple-system, sans-serif';
-const INK = '#15122a';
-const CREAM = '#fff3df';
-const GOLD = '#ffc145';
-const CORAL = '#ff7a5c';
-const TEAL = '#5fd3c0';
-const MUTED = 'rgba(255, 243, 223, 0.66)';
 const EGG_S = 0.2;
 const FOSSIL_S = 0.155;
 
@@ -164,74 +158,6 @@ function glowAt(g: G, A: Assets, x: number, y: number, size: number, alpha: numb
   g.globalAlpha = a * Math.min(1, alpha);
   g.drawImage(A.glow, x - size / 2, y - size / 2, size, size);
   g.globalAlpha = a;
-}
-
-function setFont(g: G, size: number, weight = 800, tracking = 0): void {
-  g.font = `${weight} ${size}px ${FONT}`;
-  g.letterSpacing = `${tracking}px`;
-}
-
-interface TextOpts {
-  weight?: number;
-  align?: CanvasTextAlign;
-  alpha?: number;
-  tracking?: number;
-  glow?: string;
-}
-
-function text(g: G, s: string, x: number, y: number, size: number, color: string, o: TextOpts = {}): number {
-  const alpha = o.alpha ?? 1;
-  setFont(g, size, o.weight ?? 800, o.tracking ?? 0);
-  const w = g.measureText(s).width;
-  if (alpha <= 0.003) return w;
-  g.save();
-  g.globalAlpha *= alpha;
-  g.fillStyle = color;
-  g.textAlign = o.align ?? 'left';
-  g.textBaseline = 'alphabetic';
-  g.shadowColor = o.glow ?? 'rgba(21, 18, 42, 0.55)';
-  g.shadowBlur = o.glow ? size * 0.5 : 10;
-  g.fillText(s, x, y);
-  g.restore();
-  return w;
-}
-
-/** Word-by-word kinetic type: each word rises into place, then the line lifts away at t1. */
-function kinetic(g: G, s: string, x: number, y: number, size: number, color: string, t: number, t0: number, t1: number, o: TextOpts = {}): void {
-  if (t < t0 || t > t1 + 0.6) return;
-  setFont(g, size, o.weight ?? 800, o.tracking ?? 0);
-  const words = s.split(' ');
-  const space = g.measureText(' ').width;
-  const widths = words.map((w) => g.measureText(w).width);
-  const total = widths.reduce((a, b) => a + b, 0) + space * (words.length - 1);
-  let cx = o.align === 'center' ? x - total / 2 : o.align === 'right' ? x - total : x;
-  const out = easeInOut(prog(t, t1, t1 + 0.45));
-  words.forEach((w, i) => {
-    const p = easeOut(prog(t, t0 + i * 0.07, t0 + i * 0.07 + 0.6));
-    const dy = (1 - p) * size * 0.5 - out * size * 0.35;
-    text(g, w, cx, y + dy, size, color, { ...o, align: 'left', alpha: (o.alpha ?? 1) * p * (1 - out) });
-    cx += widths[i] + space;
-  });
-}
-
-function wrap(g: G, s: string, maxW: number, size: number, weight: number): string[] {
-  setFont(g, size, weight);
-  const lines: string[] = [];
-  let line = '';
-  for (const word of s.split(' ')) {
-    const next = line ? `${line} ${word}` : word;
-    if (g.measureText(next).width > maxW && line) {
-      lines.push(line);
-      line = word;
-    } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-function roundRect(g: G, x: number, y: number, w: number, h: number, r: number): void {
-  g.beginPath();
-  g.roundRect(x, y, w, h, Math.min(r, h / 2, w / 2));
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1037,7 +963,7 @@ function drawSceneC(g: G, A: Assets, plan: Plan, t: number): void {
   const at = easeOut(prog(t, BARS_T + 1.8, BARS_T + 2.4));
   const aw = text(g, 'Data provided by CoinGecko · coingecko.com/en/api', X0, 596, 16, CREAM, { weight: 700, alpha: at });
   sprite(g, A.mark, X0 + aw + 24, 608, 0.5, 0, at);
-  text(g, 'ORIGINS · EPISODE 01', X0 + aw + 64, 595, 12, GOLD, { weight: 700, alpha: at, tracking: 2.5 });
+  text(g, 'SOLANA STORIES · FINALE', X0 + aw + 64, 595, 12, GOLD, { weight: 700, alpha: at, tracking: 2.5 });
 
   // The gecko cheers beside a planted flag.
   const plant = easeBack(prog(t, BARS_T + 0.4, BARS_T + 1.0));
@@ -1074,7 +1000,7 @@ function chapter(g: G, t: number): void {
 
 function drawAct1(g: G, plan: Plan, t: number): void {
   const { story } = plan;
-  kinetic(g, 'EPISODE 01', 640, 172, 15, GOLD, t, 0.5, 3.9, { align: 'center', weight: 700, tracking: 6 });
+  kinetic(g, 'SOLANA STORIES · FINALE', 640, 172, 15, GOLD, t, 0.5, 3.9, { align: 'center', weight: 700, tracking: 6 });
   kinetic(g, 'THE GREAT FILTER', 640, 252, 90, CREAM, t, 0.8, 4.0, { align: 'center', tracking: 2, glow: 'rgba(255, 150, 80, 0.45)' });
   kinetic(g, 'Solana Launchpad Survival · Live CoinGecko Data', 640, 298, 24, '#ffd9a8', t, 1.5, 4.0, { align: 'center', weight: 600 });
   kinetic(g, `${story.total} launches · ${story.cohortLabel}`, 640, 112, 36, CREAM, t, 4.5, 6.5, { align: 'center' });
@@ -1205,15 +1131,6 @@ function drawFootnote(g: G, plan: Plan, t: number): void {
 // The frame.
 // ---------------------------------------------------------------------------------------------------
 
-function finish(g: G, t: number, state: FrameState): void {
-  const v = g.createRadialGradient(640, 380, 330, 640, 380, 860);
-  v.addColorStop(0, 'rgba(21, 18, 42, 0)');
-  v.addColorStop(1, 'rgba(21, 18, 42, 0.62)');
-  g.fillStyle = v;
-  g.fillRect(0, 0, W, H);
-  drawGrain(g, t, state, W, H);
-}
-
 /** Paint frame t. The context's transform must map the 1280×720 stage onto the canvas. */
 export function drawFrame(g: G, A: Assets, plan: Plan, t: number, state: FrameState): void {
   const cam = cameraAt(t);
@@ -1253,6 +1170,6 @@ export function drawFrame(g: G, A: Assets, plan: Plan, t: number, state: FrameSt
   drawReceipts(g, A, plan, t);
   drawFootnote(g, plan, t);
   chapter(g, t);
-  finish(g, t, state);
+  finishFrame(g, t, state);
   g.restore();
 }

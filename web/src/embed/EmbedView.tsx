@@ -81,7 +81,7 @@ function Loading({ text, error, retry }: { text: string; error: string | null; r
 
 function LabEmbed({ dex }: { dex: DexSurvivalReport['dexId'] | null }) {
   const { data, error, retry } = useApi<ExtinctionLabData>('/api/extinction-lab', REFRESH_MS);
-  const open = { href: '/shorts', label: 'Open Live Shorts' };
+  const open = { href: '/stories', label: 'Open Solana Stories' };
   if (!data) {
     return (
       <EmbedFrame open={open}>

@@ -1,0 +1,81 @@
+{
+ "engine": "gemini",
+ "voice": "Iapetus",
+ "style": "a warm, curious documentary narrator: calm, clear and unhurried, with a hint of wry humour",
+ "lead": 3.2,
+ "tail": 5.0,
+ "lines": [
+  {
+   "id": "hook",
+   "say": "When FTX collapsed, Solana's traders rushed for the exit. Many of its builders stayed anyway, and kept the road open. Would anyone come back?",
+   "caption": "When FTX collapsed, Solana's traders rushed for the exit. Many of its builders stayed anyway, and kept the road open. Would anyone come back?",
+   "pause": 1.2
+  },
+  {
+   "id": "gift",
+   "say": "At Christmas, someone left Solana's builders, artists and collectors a present: a dog coin called Bonk.",
+   "caption": "At Christmas, someone left Solana's builders, artists and collectors / a present: a dog coin called Bonk.",
+   "pause": 0.8
+  },
+  {
+   "id": "freeze",
+   "say": "The road froze, for most of a day.",
+   "caption": "The road froze, for most of a day.",
+   "pause": 1.8
+  },
+  {
+   "id": "restart",
+   "say": "Its guards restarted it, together.",
+   "caption": "Its guards restarted it, together.",
+   "pause": 0.9
+  },
+  {
+   "id": "helium",
+   "say": "Helium moved in: nearly a million wireless hotspots.",
+   "caption": "Helium moved in: nearly a million wireless hotspots.",
+   "pause": 1.0
+  },
+  {
+   "id": "sec",
+   "say": "Gary Gensler's S.E.C. called Sol a security, and Robinhood dropped it.",
+   "caption": "Gary Gensler's SEC called SOL a security, and Robinhood dropped it.",
+   "pause": 1.0
+  },
+  {
+   "id": "shops",
+   "say": "The builders plugged Solana into Shopify. Cards took a bite of every sale; Solana took a speck.",
+   "caption": "The builders plugged Solana into Shopify. Cards took a bite of every sale; Solana took a speck.",
+   "pause": 1.8
+  },
+  {
+   "id": "visa",
+   "say": "Even Visa started moving money on it.",
+   "caption": "Even Visa started moving money on it.",
+   "pause": 1.0
+  },
+  {
+   "id": "quiet",
+   "say": "And still, the road was quiet.",
+   "caption": "And still, the road was quiet.",
+   "pause": 2.0
+  },
+  {
+   "id": "fill",
+   "say": "Then the road they'd kept open filled up.",
+   "caption": "Then the road they'd kept open / filled up.",
+   "pause": 2.8
+  },
+  {
+   "id": "saga",
+   "say": "Saga, Anatoly's phone, was selling slowly. Then the Bonk it came with was worth more than the phone. In the U.S., it sold out.",
+   "caption": "Saga, Anatoly's phone, was selling slowly. Then the Bonk it came with was worth more than the phone. In the US, it sold out.",
+   "pause": 1.4
+  },
+  {
+   "id": "title",
+   "say": "The traders left. The builders stayed. Now everyone wanted back on the road, all at once.",
+   "caption": "The traders left. The builders stayed. Now everyone wanted back on the road, all at once.",
+   "pause": 0
+  }
+ ]
+}

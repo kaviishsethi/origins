@@ -1,6 +1,6 @@
 # Origins: vision and path
 
-Updated December 4, 2026. The working home for ideas, decisions, and the roadmap is
+Updated December 8, 2026. The working home for ideas, decisions, and the roadmap is
 [Origins HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec76b) in Notion (Decisions, Ideas, and Roadmap
 databases). This file is the repo’s copy of what was decided so anyone working here knows the goal without opening
 Notion. When the two differ, Notion’s Decisions database wins: update this file to match.
@@ -14,44 +14,51 @@ Win the **Analytics, Data & Media** track of
 - **Judging lens:** *"Is the insight original and accurate, and would people share it?"*
 - **Judged on:** usefulness (*"Would someone use it next week?"*), CoinGecko data at work, execution, Solana integration, design and 3-minute demo.
 - **Dates:** claim Analyst API plan by **Dec 12, 2026**. Submit by **Dec 15, 2026**. Winners on **Dec 22, 2026**.
-- **Track rules:** a working, code-reproducible tool — not a one-off article or a reskinned Builder Kit recipe. CoinGecko API must be core; other APIs (DeFiLlama, Tokens.xyz, etc.) are welcome. Fabricated data disqualifies. Live URL, public GitHub repo, and ≤3-minute demo video required.
+- **Track rules:** a working, code-reproducible tool — not a one-off article or a reskinned Builder Kit recipe. CoinGecko API must be core; other APIs (DeFiLlama, Tokens.xyz, Helius, etc.) are welcome. Fabricated data disqualifies. Live URL, public GitHub repo, and ≤3-minute demo video required.
 
 ## 2. The unified product
 
-**Origins** is a **live data-storytelling & media engine for Solana**: one shell, two connected experiences, one shared procedural film engine — zero dashboard clutter, zero disconnected worlds.
+**Origins** is a **live data-storytelling & media engine for Solana**: one always-visible navigation shell (`Home · Wrapped · Stories`), one flat saturated vector cinema world rendered across 4K multi-plane 2.5D parallax stages, two connected experiences, and one shared procedural film engine — zero dashboard clutter, zero disconnected worlds.
 
 ```
-CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz
+CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
                     ↓
       Deterministic Rules & Data Pipelines (server/ + shared/)
                     ↓
-       One Unified Shell (App.tsx · TopBar · Shared Wallet Pill)
-         ├── /        2026 Wrapped (Solana 2026 + Your Wallet foil pack, Holo PNG, upcoming Wallet Film .webm)
-         ├── /shorts  Live Shorts Studio (5 Solana sector shorts on one 60fps Canvas + WebAudio + .webm engine)
-         └── /embed/* Live self-updating writer embeds + open CSV/JSON downloads
+     One Unified Shell (App.tsx · TopBar · Shared Wallet Pill)
+       ├── /                 Home (3-chapter 4K 2.5D parallax showcase branching to Wrapped & Stories)
+       ├── /wrapped          2026 Wrapped (Cosmic Collector Vault foil pack, living ridge, Collector Studio)
+       ├── /stories[/<slug>] Solana Stories (7-episode narrated season on one 60fps Canvas + WebAudio engine)
+       └── /embed/*          Live self-updating writer embeds + open CSV/JSON downloads
 ```
 
-### Experience 1 · `/` — 2026 Wrapped (December Cultural & Viral Hook)
-- Opens straight onto the foil booster pack (`Solana 2026` or `Your Wallet`) set over a continuous living `<WorldScene>` and interactive 2026 SOL price ridge walked by Origins' Gecko (or your wallet's species companion).
-- Paste any Solana address, connect read-only (Phantom, Solflare, Backpack), or test 3 pre-warmed sample wallets.
-- Adaptive deck built from live CoinGecko market & wallet trades, transfers, PnL, and balances (plus DeFiLlama, Tokens.xyz, and Helius for the weekly SOL stack, exchange and bridge gateways, and who funded the wallet), with open-air scrubbable charts, a live Alpenglow finality-cycle race, and a 3D flip-able Collector Slab finale.
-- **Collector Studio & Highlight Film:** 4 formats (`9:16`, `4:5`, `1:1`, `16:9`) × 3 styles (`Holo`, `Strata`, `Specimen`) × 5 Origins palettes, privacy switches (`Hide $ amounts`, `Hide address`), live caption preview, PNG export, and **1-click MP4/WebM highlight film export** — plus the **Wallet vs. Solana Launch Survival** benchmark, searchable GeckoTerminal ledger, and funnel CTA straight into Live Shorts.
+### Entry · `/` — Home
+- Loads immediately without waiting on `/api/world` incubation, opening onto a monumental Z-sandwiched `ORIGINS` 4K flat-vector parallax cover (`web/src/home/`, `web/src/parallax/`) with a quiet scroll cue and always-visible `Home · Wrapped · Stories` top navigation.
+- Scrolls through two dedicated preview chapters (**2026 Wrapped** with live rolling 12-month SOL price span, and **Solana Stories** with the 7-episode season overview) with direct doors to `/wrapped`, wallet scanning, `/stories`, and `/stories#episodes`.
 
-### Experience 2 · `/shorts` — Live Shorts Studio (Fast-Cadence Retention Engine)
-- Reusable 60fps HTML5 `<canvas>` + synthesized WebAudio film engine (`web/src/short/engine/`) with 1-click **1080p `.webm` video export** (~12 MB with synced audio) and an **`Inspect data`** slide-over (endpoints, methodology, raw JSON, CSV).
-- Fast crypto cadence (live rolling API data / 72-hour refresh cycles, not sluggish weekly reports).
-- **5 Solana Sector Episodes** (scripts & deep data verification before building Ep 02–05):
-  1. **Ep 01 · Launchpads & Memecoins — *The Great Filter*** *(Live prototype — upgrading from 300 pools to 2,000+ launches across hourly decay buckets + 12-month Launchpad Wars fees)*
-  2. **Ep 02 · DeFi & App Economy — *Apps Eat the Chain*** *(DeFiLlama 30d app fees vs. Solana L1 + DEX volume/fee inversion + CoinGecko live pools)*
-  3. **Ep 03 · Public SOL Treasuries — *Wall Street’s Underwater SOL Bet*** *(CoinGecko `/companies/public_treasury/solana` + `/public_treasury/{id}/transaction_history` vs. SOL price)*
-  4. **Ep 04 · Stablecoins — *The Unbundling of USDC*** *(DeFiLlama 2-year Solana stablecoin share shift + CoinGecko regulatory compliance categories)*
-  5. **Ep 05 · RWAs & Tokenized Stocks — *While Wall Street Sleeps*** *(CoinGecko xStocks 168h hourly off-hours price discovery + tokenized gold + Tokens.xyz Solana RWA registry + DeFiLlama RWA TVL)*
+### Experience 1 · `/wrapped` — 2026 Wrapped (Cultural & Viral Hook)
+- Lands straight inside the 4K Cosmic Collector Vault on the foil booster pack (`Solana 2026` or `Your Wallet`) over the interactive 2026 SOL price ridge walked by Origins' Gecko (or your wallet's earned species). Shared `/?wallet=` and `/?card=` links route here automatically.
+- **Card Unwrapping:** Cursor-tracked 3D foil tilt + prismatic gloss, rotating celestial orbital rings driven by tear progress, live 60fps 3-plane 4K camera dolly-in while tearing the perforation, and triple expanding supernova shockwaves on rip.
+- Paste any Solana address, connect read-only (Phantom, Solflare, Backpack), or test 3 pre-warmed sample wallets.
+- Adaptive deck built from live CoinGecko market & wallet trades, transfers, PnL, and balances (plus DeFiLlama, Tokens.xyz, and Helius), with open-air scrubbable charts, a live Alpenglow finality-cycle race, and a 3D flip-able Collector Slab finale.
+- **Collector Studio & Highlight Film:** 4 formats (`9:16`, `4:5`, `1:1`, `16:9`) × 3 styles (`Holo`, `Strata`, `Specimen`) × 5 Origins palettes, privacy switches (`Hide $ amounts`, `Hide address`), live caption preview, PNG export, and **1-click MP4/WebM highlight film export** — plus the searchable GeckoTerminal ledger and funnel CTA straight into Solana Stories.
+
+### Experience 2 · `/stories` — Solana Stories (Ongoing Media & Retention Engine)
+- Lands directly in the 4K Screening Observatory on one reusable 60fps HTML5 `<canvas>` + narrated WebAudio film engine (`web/src/short/engine/`) with 1-click **1080p `.webm`/MP4 video export** and an **`Inspect data`** slide-over (endpoints, claim verification, raw JSON, CSV), scrolling cleanly into a hairline-divided editorial Season Program (`#episodes`).
+- **Seven-Episode Season (2017 to Today):**
+  1. **Ep 01 · 2017–22 — *The Fastest Road*** *(Live)* — Solana's 4 a.m. clock idea to $77B.
+  2. **Ep 02 · 2023 — *The Builders Stayed*** *(Live)* — Post-FTX survival and builder retention.
+  3. **Ep 03 · 2024 — *Rush Hour*** *(Live)* — Solana's return, memecoin flood, and congestion fixes.
+  4. **Ep 04 · 2024–25 — *The Top*** *(Live)* — Peak crowd load and on-ramp pressure.
+  5. **Ep 05 · 2025 — *Wall Street Moves In*** *(Live)* — TradFi treasuries, ETFs, and tokenized stocks.
+  6. **Ep 06 · 2026 — *Busiest Ever*** *(Live)* — Record non-vote traffic, the 29% near miss, and Alpenglow.
+  7. **Ep 07 · Today — *Still Open*** *(In production)* — Live-data finale on mainnet's "beta" sign.
 
 ## 3. Principles
 
-1. **Real data only.** Zero fabricated numbers. Every frame, caption, card, and export is reproduced by deterministic code over live API responses.
+1. **Real data only.** Zero fabricated numbers. Every frame, caption, card, and export is reproduced by deterministic code over live API responses, and each narrated episode verifies its spoken claims against live data before airing.
 2. **Data & scripts first.** Interrogate raw API semantics, selection biases, and caveats before designing or animating any episode.
-3. **CoinGecko core, best source for truth.** CoinGecko Pro anchors every experience (attributed everywhere); DeFiLlama and Tokens.xyz enrich protocol-wide fees, stablecoins, TVL, and verified Solana RWA registries with transparent source attribution.
+3. **CoinGecko core, best source for truth.** CoinGecko Pro anchors every experience (attributed everywhere); DeFiLlama, Tokens.xyz, and Helius enrich protocol-wide fees, stablecoins, TVL, verified Solana RWA registries, and wallet flows with transparent source attribution.
 4. **Minimalism without loss.** One clean visual brand (**Origins** — flat saturated vector cinema, warm gold & mint over deep indigo; no third-party style references in copy or docs). Heavy tables stay one click away inside `Inspect data`.
 5. **The key stays on the server.** The browser never sees `COINGECKO_API_KEY` ([ADR 0001](adr/0001-the-key-stays-on-the-server.md)). Wallet connect is strictly read-only.
 
@@ -59,14 +66,15 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 · Data pipeline & Wrapped | Server API proxy, disk caches, 150 tests, 2026 Solana & Wallet Wrapped foil pack | Done |
-| 2 · Unified shell & immersive Wrapped | Remove 3D game/hub/Dispatch clutter; unify `/` Wrapped + `/shorts` Studio; ship living-world 2026 Wrapped, Collector Studio (4×3×5 + privacy), and MP4/WebM Wrapped Highlight Film; extract reusable `<FilmPlayer />` + Ep 01 prototype | Done |
-| 3 · Data audit & 5 episode scripts | Deep-verify raw API feeds for all 5 sectors, write beat-by-beat scripts & server data contracts (including upgraded 2,000+ pool Ep 01) | Next |
-| 4 · Build Ep 01–05 | Ship all 5 live sector shorts | Planned |
-| 5 · Submission | Attribution audit, Render deploy, final screenshots, 3-minute demo video, submit by Dec 15 | Planned |
+| 1 · Data pipeline & Wrapped | Server API proxy, disk caches, 170+ offline tests, 2026 Solana & Wallet Wrapped foil pack | Done |
+| 2 · Unified shell & immersive Wrapped | Remove 3D game/hub/Dispatch clutter; ship Collector Studio (4×3×5 + privacy), MP4/WebM highlight film, and reusable `<FilmPlayer />` | Done |
+| 3 · Solana Stories 7-episode season | Build narrated 60fps episodes Ep 01–06 on live `/api/stories/solana` & `/api/stories/history` pipelines + audio/export engine | Done (Ep 01–06 live; Ep 07 finale in production) |
+| 4 · 4K 2.5D parallax & clean navigation | Dedicated Home (`/`), direct-entry `/wrapped` & `/stories`, always-visible `Home · Wrapped · Stories` TopBar, 20 flat-vector 4K layers (`2.6 MB`), upgraded booster-pack unwrapping, WCAG contrast QA & UI unslop pass | Done |
+| 5 · Submission | Complete Ep 07 finale, public Render deploy, final attribution audit, 3-minute demo video, submit by Dec 15 | Next |
 
 ## 5. History of decisions
 
-- **Dec 1, 2026:** Initial concept (Solana’s Life 2D scroll + Wallet walk + Extinction Lab & RWA Biome).
+- **Dec 1, 2026:** Initial concept (Solana's Life 2D scroll + Wallet walk + Extinction Lab & RWA Biome).
 - **Dec 2–3, 2026:** Explored a 3-island Universe Hub, a Three.js 3D Living Museum (`/life`), a Blockworks-style Data Biome (`/lab`), and the foil-pack 2026 Wrapped (`/wrapped`).
-- **Dec 4, 2026:** Unified into one focused product (**2026 Wrapped** at `/` + **Live Shorts** at `/shorts` on one shared procedural film engine). Scrapped the 3D game (`three`), floating-island hub, stone doors, full-page dashboard chrome, and Dispatch drawer (all preserved in git history at `c0ea83a`). Locked 5 Solana sector episodes powered by CoinGecko + DeFiLlama + Tokens.xyz, with data audit & scripting before building Episodes 02–05. Reimagined 2026 Wrapped with continuous `<WorldScene>` atmosphere, interactive 2026 price ridge + companion, open-air charts, live Alpenglow finality race, 3D flip-able Collector Slab finale, and Collector Studio (4 formats × 3 styles × 5 palettes, wallet privacy toggles, PNG + MP4/WebM highlight film export).
+- **Dec 4, 2026:** Unified into one focused product (**2026 Wrapped** + **Solana Stories** on one shared procedural film engine). Scrapped the 3D game (`three`), floating-island hub, stone doors, full-page dashboard chrome, and Dispatch drawer (all preserved in git history at `c0ea83a`). Shipped Collector Studio (4 formats × 3 styles × 5 palettes, wallet privacy toggles, PNG + MP4/WebM highlight film export).
+- **Dec 5–8, 2026:** Evolved Solana Stories into a cohesive 7-episode chronological narrated season (*The Fastest Road* through *Still Open*, Ep 01–06 live with claim-checked scripts, synthesized WebAudio scores, and voice tracks). Reimagined the web shell with a shared 4K multi-plane 2.5D flat-vector parallax stage (20 custom WebP layers matching Origins' art bible), upgraded the Wrapped booster-pack unwrapping sequence, and separated the site into three direct routes (`/` Home, `/wrapped` 2026 Wrapped, `/stories` Solana Stories) under one always-visible `Home · Wrapped · Stories` navigation bar.

@@ -1987,6 +1987,22 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   position: relative;
   gap: 0;
 }
+/* Flat open-air moment slides never 3D-flip or tilt: keep them out of preserve-3d / backface-hidden
+   so Chromium never drops composited hero-counter text layers during MechanicalOdometer count-ups. */
+.wr-reveal.is-moment .wr-card {
+  perspective: none;
+}
+.wr-reveal.is-moment .wr-card-tilt,
+.wr-reveal.is-moment .wr-card-spin {
+  transform-style: flat;
+}
+.wr-reveal.is-moment .wr-card-front {
+  -webkit-backface-visibility: visible;
+  backface-visibility: visible;
+}
+.wr-reveal.is-moment .wr-card.is-kinetic .wr-hero-value {
+  animation: wr-stat-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) var(--kd) both;
+}
 .wr-reveal .wr-card:not(.is-holo) .wr-card-front,
 .wr-reveal .wr-card:not(.is-holo) .wr-card-face {
   border: 0;
@@ -3587,7 +3603,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   @keyframes wr-visual-breathe { from { opacity: 0.16; } to { opacity: 0.55; } }
 }
 
-/* --- Funnel to Live Shorts (Holo rail) -------------------------------------------------------- */
+/* --- Funnel to Solana Stories (Holo rail) ----------------------------------------------------- */
 .wr-shorts-link {
   appearance: none;
   align-self: center;
