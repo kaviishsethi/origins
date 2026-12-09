@@ -29,9 +29,21 @@ import * as Rd from '../rushHour/world.ts';
 type G = CanvasRenderingContext2D;
 type Pt = { x: number; y: number };
 const TAU = Math.PI * 2;
-/** The series' cars and Ep 3's grey bot boxes (Rush Hour's). */
-export const { mix, drawCar, drawBot } = Rd;
+/** The series' cars (Rush Hour's). */
+export const { mix, drawCar } = Rd;
 export type { CarLook } from '../rushHour/world.ts';
+/** Ep 3's grey bot box, its empty window filled over again so it carries no glint (this film draws no thin light lines). */
+export function drawBot(g: G, x: number, y: number, s: number, o: Parameters<typeof Rd.drawBot>[4], sky: Parameters<typeof Rd.drawBot>[5]): void {
+  Rd.drawBot(g, x, y, s, o, sky);
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  g.fillStyle = '#262a38';
+  g.beginPath();
+  g.roundRect(13, -38, 19, 15, 3);
+  g.fill();
+  g.restore();
+}
 
 // --- The light ---------------------------------------------------------------------------------------------------------
 
@@ -178,8 +190,8 @@ export const BOOTH = { w: 24, h: 30, first: 180, step: 40, count: 24 } as const;
 export const BOOTHS: readonly number[] = Array.from({ length: BOOTH.count }, (_, k) => BOOTH.first + k * BOOTH.step);
 /** A booth's lamp: its middle's height and its radius. */
 export const LAMP = { y: DECK.rail - BOOTH.h - 15, r: 6 } as const;
-/** The painted line after the eighth booth: a third of the 24, across the railing and the deck. Its width fills the
- *  gap between the two booths. */
+/** The painted line after the eighth booth: a third of the 24, a short divider between it and the ninth, from the
+ *  booths' roofs down to the curb, never out across the lanes. Its width fills the gap between the two booths. */
 export const LINE_X = (BOOTHS[7] + BOOTHS[8]) / 2;
 const LINE_W = BOOTH.step - BOOTH.w - 2;
 /** The huts on the rim (the hosting companies): each holds the machines of the booths `first`..`first + count - 1`,
@@ -247,11 +259,12 @@ const STARS = Array.from({ length: 520 }, (_, i) => ({
   r: 0.6 + hash(i * 3 + 3) * 1.3,
 }));
 /** A few flat-bottomed clouds, high over the desert: x, y, width. */
-const CLOUDS: [number, number, number][] = [[-640, 110, 150], [-90, 64, 110], [330, 128, 150], [860, 82, 120], [1420, 120, 160], [1980, 70, 130]];
+const CLOUDS: [number, number, number][] = [[-640, 110, 150], [-90, 64, 110], [1100, 128, 150], [860, 82, 120], [1420, 120, 160], [1980, 70, 130]];
 const CLOUD_SPAN = 4200;
 
-/** The sky over [x0, x1]: its colours down to the horizon, stars and the moon at night, the sun by day, and clouds. */
-export function drawSky(g: G, s: Canyon, t: number, x0: number, x1: number): void {
+/** The sky over [x0, x1]: its colours down to the horizon, stars and the moon at night, the sun by day, and clouds. No
+ *  star shows under the frame's shields (beside the corner's lettering one would read as a full stop). */
+export function drawSky(g: G, s: Canyon, t: number, x0: number, x1: number, frame?: Frame): void {
   const lg = g.createLinearGradient(0, 0, 0, HORIZON + 4);
   lg.addColorStop(0, s.top);
   lg.addColorStop(0.55, s.mid);
@@ -264,6 +277,7 @@ export function drawSky(g: G, s: Canyon, t: number, x0: number, x1: number): voi
     g.fillStyle = '#eef0ff';
     for (const [i, st] of STARS.entries()) {
       if (st.x < x0 || st.x > x1) continue;
+      if (frame?.shields?.some((b) => b.a > 0.01 && st.x > b.x0 - 6 && st.x < b.x1 + 6 && st.y > b.y0 - 6 && st.y < b.y1 + 6)) continue;
       g.globalAlpha = s.stars * (0.45 + 0.4 * Math.sin(t * 1.3 + i)) * clamp((HORIZON - st.y) / 150);
       g.beginPath();
       g.arc(st.x, st.y, st.r, 0, TAU);
@@ -325,20 +339,22 @@ function cloud(g: G, x: number, y: number, w: number, color: string, shadeTo: st
   g.restore();
 }
 
+/** The tallest butte's middle. */
+export const TALL_BUTTE = 430;
 /** The mesas on the horizon beyond the rim: middle, half the width of the flat top, height, and how far back (1 is the
  *  farthest, palest). */
 const MESAS: [number, number, number, number][] = [
-  [-560, 90, 40, 1], [-210, 34, 58, 0.5], [120, 130, 46, 1], [430, 30, 70, 0.45], [700, 170, 34, 1], [1010, 64, 52, 0.6],
+  [-560, 90, 40, 1], [-210, 34, 58, 0.5], [120, 130, 46, 1], [TALL_BUTTE, 30, 70, 0.45], [700, 170, 34, 1], [1010, 64, 52, 0.6],
   [1330, 110, 42, 1], [1660, 40, 66, 0.5], [2000, 140, 38, 1],
 ];
 
 /** The distant desert beyond the rim: flat-topped mesas and buttes on the horizon, crisp against the lighter sky low
  *  over it, each a cliff band under its flat top over a skirt of fallen rock, the farthest a little paler; their cliffs
- *  catch the light (rose in October's alpenglow). */
-export function drawMesas(g: G, s: Canyon, x0: number, x1: number): void {
+ *  catch the light (rose in October's alpenglow). A shot can leave out the one whose middle is `without`. */
+export function drawMesas(g: G, s: Canyon, x0: number, x1: number, without?: number): void {
   for (const pass of [1, 0]) {
     for (const [mx, hw, h, back] of MESAS) {
-      if ((back > 0.75 ? 1 : 0) !== pass) continue;
+      if ((back > 0.75 ? 1 : 0) !== pass || mx === without) continue;
       const foot = h * 1.1;
       if (mx + hw + foot < x0 || mx - hw - foot > x1) continue;
       const top = HORIZON - h;
@@ -501,14 +517,14 @@ function wireAt(k: number, u: number): Pt {
   return { x: v * v * a.x + 2 * v * u * c.x + u * u * b.x, y: v * v * a.y + 2 * v * u * c.y + u * u * b.y };
 }
 
-/** The 24 wires down the rock: dark, unlit conduits, whatever their huts and lamps are doing (dark lines on the rock by
- *  day, a dull violet after dark so they still show on the night rock). */
+/** The 24 wires down the rock: unlit conduits, whatever their huts and lamps are doing, in the rock's own colour so they
+ *  never web the frame (by day the shade of its grooves, a dull violet after dark, the night rock's). */
 export function drawWires(g: G, s: Canyon, x0: number, x1: number): void {
   const N = 30;
   g.save();
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  g.strokeStyle = mix(mix(s.wallLo, '#2a1a20', 0.55), lit(s, '#5a4a74'), s.lit);
+  g.strokeStyle = mix(mix(s.wall, s.wallLo, 0.75), lit(s, '#5a4a74'), s.lit);
   g.lineWidth = 2;
   for (let k = 0; k < BOOTH.count; k++) {
     const pts = Array.from({ length: N + 1 }, (_, i) => wireAt(k, i / N));
@@ -859,11 +875,11 @@ export function drawMint(g: G, s: Canyon, press: number, frame: Frame): void {
 
 /** The booths along the far railing in [x0, x1], each with Ep 1's guard at its window and its lamp lit `on(k)` 0..1 (0 is
  *  dark, a little is dim) and flashing `flash(k)` 0..1 (a vote: a slow wave along the booths before October, all
- *  together after); and, as far as `line` 0..1 has painted it up from the deck's near edge (`lanes` wide), the line
- *  after the eighth booth, a bold coral stripe across the deck and up the railing between the two booths, bright under
- *  the lamps either side of it after dark (0: not painted). */
-export function drawBooths(g: G, s: Canyon, t: number, on: (k: number) => number, flash: (k: number) => number, x0: number, x1: number, line = 0, lanes = 5): void {
-  if (line > 0.01 && LINE_X > x0 - 10 && LINE_X < x1 + 10) paintedLine(g, s, Math.max(clamp(on(7)), clamp(on(8))), clamp(line), lanes);
+ *  together after); and, as far as `line` 0..1 has painted it up from the curb, the line after the eighth booth, a bold
+ *  coral divider between the two booths up to their roofs, bright under the lamps either side of it after dark (0: not
+ *  painted). */
+export function drawBooths(g: G, s: Canyon, t: number, on: (k: number) => number, flash: (k: number) => number, x0: number, x1: number, line = 0): void {
+  if (line > 0.01 && LINE_X > x0 - 10 && LINE_X < x1 + 10) paintedLine(g, s, Math.max(clamp(on(7)), clamp(on(8))), clamp(line));
   for (let k = 0; k < BOOTH.count; k++) {
     const x = BOOTHS[k];
     if (x < x0 - 40 || x > x1 + 40) continue;
@@ -871,12 +887,11 @@ export function drawBooths(g: G, s: Canyon, t: number, on: (k: number) => number
   }
 }
 
-/** The line after the eighth booth, a third: a coral stripe as wide as the gap between the booths, painted `done` of
- *  the way from the deck's near edge across the lanes and up the railing to its top. Drawn on the road, under the
- *  traffic. */
-function paintedLine(g: G, s: Canyon, lamps: number, done: number, lanes: number): void {
-  const top = DECK.rail - DECK.railH - 1;
-  const foot = lipY(lanes) - 1;
+/** The line after the eighth booth, a third: a coral divider as wide as the gap between the booths, painted `done` of
+ *  the way from the curb up to the booths' roofs. It stops at the curb, so no vehicle ever drives across it. */
+function paintedLine(g: G, s: Canyon, lamps: number, done: number): void {
+  const top = DECK.rail - BOOTH.h - 4;
+  const foot = DECK.rail + 1;
   const paint = '#ff5a4e';
   const h = (foot - top) * done;
   g.fillStyle = mix(lit(s, paint), paint, clamp(0.35 + lamps * s.lit));
@@ -952,14 +967,14 @@ function lamp(g: G, s: Canyon, x: number, on: number, flash: number): void {
 
 /** A lamp's flash at (x, y), at scale k: a gold bloom round a warm cream core. */
 function lampFlash(g: G, s: Canyon, x: number, y: number, k: number, flash: number): void {
-  drawGlow(g, '#ffc865', x, y, 34 * k, 0.7 * flash * (0.45 + 0.55 * s.lit));
-  const core = g.createRadialGradient(x, y, 0, x, y, 13 * k);
+  drawGlow(g, '#ffc865', x, y, 48 * k, 0.9 * flash * (0.5 + 0.5 * s.lit));
+  const core = g.createRadialGradient(x, y, 0, x, y, 18 * k);
   core.addColorStop(0, withAlpha(FLASH_CORE, 0.95 * flash));
-  core.addColorStop(0.45, withAlpha(FLASH_CORE, 0.55 * flash));
+  core.addColorStop(0.5, withAlpha(FLASH_CORE, 0.6 * flash));
   core.addColorStop(1, withAlpha(FLASH_CORE, 0));
   g.fillStyle = core;
   g.beginPath();
-  g.arc(x, y, 13 * k, 0, TAU);
+  g.arc(x, y, 18 * k, 0, TAU);
   g.fill();
 }
 
@@ -1163,42 +1178,66 @@ export function drawCrate(g: G, x: number, y: number, k: number, s: Canyon, fram
 const RING = '#3ff0dd';
 const RING_DIM = '#2b8f8a';
 
-/** A ring on the road round a vehicle: how much of it is drawn, 0..1, from the vehicle's tail round its near side and
- *  nose and back along its far side (1: closed); how bright, 0..1 (1: closed and final, 0: dim, open, waiting); and how
- *  opaque. */
+/** A ring on the road round a vehicle: how much of it is drawn, 0..1 (1: closed); how bright, 0..1 (1: closed and final,
+ *  0: dim, open, waiting); how opaque; and how it's drawn: from the vehicle's tail round its near side and nose and back
+ *  along its far side, or, `open`, both ways at once from the point opposite its gap, so what's missing is a stretch of
+ *  its near side, centred below the vehicle (GAP_MID), the C of a trip still waiting, whose ends run round to meet as it
+ *  closes. */
 export interface RingLook {
   sweep: number;
   bright: number;
   a: number;
+  open?: boolean;
 }
+
+/** Where an open ring's gap is centred (canvas angles, y down: 0 the nose, π/2 the near side): on the part nearest the
+ *  camera, just below the vehicle's middle, so the ring reads broken open, both cut ends in front of it. A gap at the
+ *  nose, with the headlights ahead, read as a speed swoosh, and one across the whole near side left two hooks. */
+const GAP_MID = Math.PI / 2;
 
 /** A ring on the road round a vehicle whose wheels' middle is at (x, y), `half` its half-length (HALF), its band `lw`
  *  world px wide: the far half (`back`, drawn before the vehicle) or the near half (`front`, after it), so the vehicle
- *  sits inside it. A ring being drawn shows its round leading end; an open one stops at its tail-to-nose half. */
+ *  sits inside it. A ring being drawn shows its round leading end; an open one's ends are cut square. */
 export function drawRing(g: G, x: number, y: number, half: number, ring: RingLook, pass: 'back' | 'front', lw: number): void {
   if (ring.a <= 0.01 || ring.sweep <= 0.005) return;
   const rx = half + 8;
   const ry = 6.8;
   const cy = y - 1;
-  // Canvas angles, y down: π is the tail, π/2 the near side, 0 the nose, −π/2 the far side.
-  const end = Math.PI - TAU * clamp(ring.sweep);
-  const arc: [number, number] | null = pass === 'front' ? (end < Math.PI ? [Math.max(end, 0), Math.PI] : null) : end < 0 ? [end, 0] : null;
-  if (!arc) return;
-  const color = mix(RING_DIM, RING, ring.bright);
-  g.save();
-  g.lineCap = ring.sweep >= 0.999 ? 'butt' : 'round';
-  if (ring.bright > 0.05) {
-    g.strokeStyle = withAlpha(RING, 0.2 * ring.bright * ring.a);
-    g.lineWidth = lw * 2.4;
-    g.beginPath();
-    g.ellipse(x, cy, rx, ry, 0, arc[0], arc[1]);
-    g.stroke();
+  // Canvas angles, y down: π is the tail, π/2 the near side, 0 the nose, −π/2 (3π/2) the far side. The near half is
+  // [0, π], the far half [π, 2π].
+  const s = clamp(ring.sweep);
+  const arcs: [number, number][] = [];
+  if (s >= 0.999) arcs.push(pass === 'front' ? [0, Math.PI] : [Math.PI, TAU]);
+  else if (ring.open) {
+    // [lo, hi] centred opposite the gap; past 2π it runs on round the nose into the near half.
+    const lo = GAP_MID + Math.PI * (1 - s);
+    const hi = GAP_MID + Math.PI * (1 + s);
+    if (pass === 'front') {
+      if (lo < Math.PI) arcs.push([lo, Math.PI]);
+      if (hi > TAU) arcs.push([0, hi - TAU]);
+    } else if (Math.max(lo, Math.PI) < Math.min(hi, TAU)) arcs.push([Math.max(lo, Math.PI), Math.min(hi, TAU)]);
+  } else {
+    const end = Math.PI - TAU * s;
+    if (pass === 'front' && end < Math.PI) arcs.push([Math.max(end, 0), Math.PI]);
+    if (pass === 'back' && end < 0) arcs.push([end, 0]);
   }
-  g.strokeStyle = withAlpha(color, ring.a * (0.62 + 0.38 * ring.bright));
-  g.lineWidth = lw;
-  g.beginPath();
-  g.ellipse(x, cy, rx, ry, 0, arc[0], arc[1]);
-  g.stroke();
+  if (!arcs.length) return;
+  const color = mix(RING_DIM, RING, ring.bright);
+  const stroke = (style: string, width: number) => {
+    g.strokeStyle = style;
+    g.lineWidth = width;
+    g.beginPath();
+    for (const [a0, a1] of arcs) {
+      g.moveTo(x + rx * Math.cos(a0), cy + ry * Math.sin(a0));
+      g.ellipse(x, cy, rx, ry, 0, a0, a1);
+    }
+    g.stroke();
+  };
+  g.save();
+  g.lineCap = ring.open || s >= 0.999 ? 'butt' : 'round';
+  // The glow round the band, a dim C's as wide as a closed ring's, only fainter.
+  stroke(withAlpha(RING, 0.2 * (0.5 + 0.5 * ring.bright) * ring.a), lw * 2.4);
+  stroke(withAlpha(color, ring.a * (0.62 + 0.38 * ring.bright)), lw);
   g.restore();
 }
 

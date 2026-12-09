@@ -94,9 +94,9 @@ export const EPISODES: readonly Episode[] = [
     era: 'Finale · Nov 2026 to today',
     years: 'Today',
     title: 'Still Open',
-    teaser: 'The finale, on live data: did the little “beta” sign ever come down?',
-    sources: 'CoinGecko',
-    status: 'production',
+    teaser: 'After a thousand days without a stop, the little “beta” sign finally came down.',
+    sources: 'CoinGecko · DeFiLlama · Solana Status · The Block · Decrypt',
+    status: 'live',
     accent: '#ffc145',
   },
 ];

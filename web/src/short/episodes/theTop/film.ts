@@ -56,9 +56,9 @@ const word = (id: string, text: string, k = 0) => spoken(id, text, k).start;
 const wordEnd = (id: string, text: string, k = 0) => spoken(id, text, k).end;
 
 /** The scenes, each from where it starts: July under the map; the election a second after "still to come"; the coin,
- *  the weekend, the dawn and the title a breath before their lines, on the cut; the on-ramps and the road as the camera
- *  moves to them, so the band thins under "The on-ramps buckled" and comes back full under "The road itself never
- *  stopped", neither change on a word. */
+ *  the weekend and the dawn a breath before their lines, on the cut; the title on the cut to the top car as its line
+ *  starts; the on-ramps and the road as the camera moves to them, so the band thins under "The on-ramps buckled" and
+ *  comes back full under "The road itself never stopped", neither change on a word. */
 const SCENES = [
   ['hook', 'July', 0],
   ['election', 'The election', wordEnd('hook', 'come') + 1],
@@ -67,13 +67,31 @@ const SCENES = [
   ['ramps', 'The on-ramps', at('ramps') - 0.25],
   ['held', 'The road', at('held') - 0.1],
   ['gone', 'Gone home', at('gone') - 0.1],
-  ['title', 'The top', at('title') - 0.45],
+  ['title', 'The top', at('title') - 0.05],
 ] as const;
 type SceneId = (typeof SCENES)[number][0];
 
 export const ACTS: FilmAct[] = SCENES.map(([, title, start]) => ({ start, title }));
 const S = Object.fromEntries(SCENES.map(([id, , start]) => [id, start])) as Record<SceneId, number>;
-const CAPTIONS = N.lines.flatMap((l) => l.chunks);
+/** The captions, phrase by phrase as voiced, but for two breaks moved onto better words: the coin's line breaks before
+ *  "his", so "Donald Trump launched" leaves nothing hanging and "his own coin on Solana." reads whole; and "$293." comes
+ *  up on its own word, as the firework writes it, not with "…all-time high:" three seconds before. */
+const HIS = spoken('trump', 'his', 1);
+const CAPTIONS = N.lines
+  .flatMap((l) => l.chunks)
+  .flatMap((c) => {
+    if (c.text === 'Donald Trump launched his') return [{ ...c, text: 'Donald Trump launched', end: wordEnd('trump', 'launched') }];
+    if (c.text === 'own coin on Solana.') return [{ ...c, text: 'his own coin on Solana.', start: HIS.start }];
+    if (!c.text.endsWith('$293.')) return [c];
+    const [high, usd] = [spoken('weekend', 'high'), spoken('weekend', '$293')];
+    return [
+      { ...c, text: c.text.slice(0, -'$293.'.length).trimEnd(), end: high.end },
+      { ...c, text: '$293.', start: usd.start, end: usd.end },
+    ];
+  });
+if (CAPTIONS.filter((c) => c.text === 'Donald Trump launched' || c.text === 'his own coin on Solana.').length !== 2) {
+  throw new Error('The coin line is no longer chunked "Donald Trump launched his" / "own coin on Solana.": re-break it.');
+}
 const NEXT = EPISODES.find((e) => e.number === 5)!;
 
 /** The beats, each on the word it belongs to. */
@@ -90,36 +108,40 @@ const B = {
   stopped: word('held', 'stopped'),
   most: word('gone', 'most'),
   home: word('gone', 'home'),
-  top: wordEnd('title', 'top'),
   once: word('title', 'once'),
 };
 
 /** July's first gate lifts as the map clears, WALLETS first (RAMPS order: EXCHANGES, WALLETS). */
 const JULY_FIRST = [OPENER_END + 1.5, OPENER_END + 0.3] as const;
-/** On "The biggest crowd" Ethereum's road fades (it led again in August) as the camera goes over to the stage. */
+/** On "The biggest crowd" Ethereum's road fades (it led again in August), the road names with it, and then the camera
+ *  goes over to the stage, so no name board reaches the frame's edge before it has gone. */
 const ETH_OUT = [B.crowd, B.crowd + 0.6] as const;
-const TO_STAGE = [B.crowd - 0.05, B.crowd + 1.5] as const;
+const TO_STAGE = [B.crowd + 0.35, B.crowd + 1.85] as const;
 /** Trump's coin: up as the scene opens; it flips into the air on "launched" and lands back in his hand. */
 const COIN_UP = [S.trump + 0.25, S.trump + 0.85] as const;
 const COIN_FLIGHT = [B.launched, B.launched + 1.1] as const;
 const COIN_DOWN = [B.launched + 1.3, B.launched + 1.9] as const;
+/** Out from Trump to the on-ramps as the coin comes down (pulling back before it pans: STAGED). */
+const PULL = [B.launched + 0.35, B.launched + 1.6] as const;
 /** The crowd pours down the on-ramps, their gates up, a moment after the coin goes up. */
 const POUR = B.launched + 0.2;
-/** On "the crowd came" the camera rises from the road to the wheel's red top car and follows it over the top, cut away
- *  on "SOL's"; the wheel turns so that car, the one left empty and rocking at dawn, crosses the top mid-hold. */
-const RIDE = [B.came - 0.1, B.cameEnd] as const;
-const TOP_PASS = (RIDE[1] + B.sols) / 2;
+/** In the captions' gap between "That weekend," and "the crowd came," a hard cut from the road to the wheel's red top
+ *  car, which the camera follows over the top until the cut away on "SOL's"; the wheel turns so that car, the one left
+ *  empty and rocking at dawn, crosses the top mid-hold, after "the crowd came". */
+const RIDE_CUT = (phrase('weekend', 'That weekend').end + B.came) / 2;
+const TOP_PASS = (B.cameEnd + B.sols) / 2;
 /** One firework, bursting into the record on "$293". */
 const FIREWORK = B.usd - 1.15;
 /** The on-ramps' gates stick on "buckled". */
 const BUCKLE = B.buckled;
-/** The close: a hard cut to the red top car on "the top", held still; a cut down to the promenade on "once it's behind
- *  you". Then nothing is said: April, and the suits' sedans, held 3.5 s after "behind you". */
-const TOP_CUT = B.top + 0.05;
+/** The close: a hard cut to the red top car as the title line starts, in the captions' gap, so the whole line plays on
+ *  the car it names, held still; a cut down to the promenade on "once it's behind you". Then nothing is said: April, and
+ *  the suits' sedans, held 4.2 s after "behind you", the lead driver's look up held a second and a half. */
+const TOP_CUT = S.title;
 const ONCE_CUT = B.once;
 const APRIL = done('title');
 /** A hard cut to the title. */
-const TITLE_AT = APRIL + 3.5;
+const TITLE_AT = APRIL + 4.2;
 /** The card's lamp goes out just before the end. */
 export const DURATION = TITLE_AT + 4.7;
 const LIGHTS_OUT = DURATION - 0.8;
@@ -127,8 +149,7 @@ const LIGHTS_OUT = DURATION - 0.8;
 /** The corner date, from the film's first frame. */
 const CHIPS: readonly (readonly [number, string])[] = [
   [0, 'JUL 2024'],
-  [S.election, 'OCT 2024'],
-  [B.election, 'NOV 2024'],
+  [S.election, 'NOV 2024'],
   [S.trump, 'JAN 2025'],
   [S.gone, 'MAR 2025'],
   [APRIL, 'APR 2025'],
@@ -136,8 +157,9 @@ const CHIPS: readonly (readonly [number, string])[] = [
 
 // --- The light -------------------------------------------------------------------------------------------------------
 
-/** The season: July's sun, October's leaves turning to November's cold on the same hill, the January night, March's dawn,
- *  and April's spring coming up in the last shot over a beach still empty (no umbrellas: the crowd hasn't come back). */
+/** The season: July's sun, the autumn's leaves turning to November's first cold on the same hill, the January night,
+ *  March's dawn, and April's spring coming up in the last shot over a beach still empty (no umbrellas: the crowd hasn't
+ *  come back). */
 function lightAt(t: number): Coast {
   if (t < S.election) return Wd.coastAt(LIGHT.summer);
   if (t < B.election - 0.1) return Wd.coastAt(LIGHT.autumn);
@@ -151,8 +173,8 @@ function lightAt(t: number): Coast {
 //
 // April's black sedans come in from the town along the promenade, at street level and never on the road, and brake
 // evenly into a row of bays beside it, the lead first: the suits came to hold, not to trade, and in Ep 5 Wall Street
-// stays beside the road until JPMorgan's ramp. As the last one parks the camera pushes in on the lead, whose driver
-// climbs out and looks up at the road.
+// stays beside the road until JPMorgan's ramp. As the last one parks the camera pushes in on the lead, under the empty
+// wheel, whose driver climbs out with a briefcase and looks up at it.
 
 const SEDAN_K = 0.9;
 const PARK_Y = 494;
@@ -163,10 +185,12 @@ const SEDAN_V = 440;
 const SEDAN_BRAKE = 0.9;
 const SEDAN_NOSE = 46 * SEDAN_K;
 const SUIT_SKINS = ['#f1c9a5', '#8d5a3b', '#e0a878', '#5e3a28'];
-/** The littered promenade, empty, and the bays; then the lead sedan and its driver, big enough to read on a phone, the
- *  frame's top on the pier's deck, under the wheel's lowest car, so nothing but the deck is behind the corner. */
+/** The littered promenade, empty, and the bays; then, pushed in and up, the lead sedan and its driver, big enough to
+ *  read on a phone, under the empty wheel: its lower half across the frame's top (its red top car at the top, out of
+ *  frame), so the driver's look up lands on it, and the gull still on the stage. The frame's top runs just under the
+ *  hub, so the cabins either side of it hang whole, and the corner is over the sky above the stage. */
 const PROM_SHOT = { zoom: 2.35, x: 1040, y: 462 } as const;
-const LEAD_SHOT = { zoom: 5.0, x: 1212, y: 482 } as const;
+const LEAD_SHOT = { zoom: 3.0, x: 1073, y: 391 } as const;
 /** The lead's nose comes into the promenade shot just after the voice ends; each sedan behind stops a beat after it. */
 const LEAD_STOP = (() => {
   const from = PROM_SHOT.x - W / 2 / PROM_SHOT.zoom - SEDAN_NOSE;
@@ -176,7 +200,7 @@ const LEAD_STOP = (() => {
 const SEDANS = SEDAN_BAYS.map((x, k) => ({ x, stop: LEAD_STOP + 0.09 * k }));
 const LAST_PARKED = SEDANS[SEDANS.length - 1].stop;
 /** As the last parks, the push in; the lead's front door swings open, its driver straightens up out of the car, and
- *  looks up at the road as the push lands. */
+ *  looks up at the wheel as the push lands. */
 const PUSH = [LAST_PARKED - 0.1, LAST_PARKED + 0.7] as const;
 const DOOR = [LEAD_STOP + 0.12, LEAD_STOP + 0.32] as const;
 const STEP = [DOOR[1] - 0.06, DOOR[1] + 0.4] as const;
@@ -212,23 +236,27 @@ const CAM: readonly (readonly [number, number, number, number])[] = [
   // July, close on the hill's two on-ramps and the coast road below them, the far shore across the bay; a slow push.
   [0, 2.12, 298, 444],
   [TO_STAGE[0], 2.22, 304, 442],
-  // On "The biggest crowd" in on the pier's festival stage, dark and empty in the sun, held into the cut: the caption on
-  // its plinth, the frame's foot on the pier's deck, so the beach's umbrellas and lamps stay below the frame.
+  // On "The biggest crowd" over to the pier's festival stage and in on it (STAGED), dark and empty in the sun, held into
+  // the cut: the caption on its plinth, the frame's foot on the pier's deck, so the beach's umbrellas and lamps stay below
+  // the frame.
   [TO_STAGE[1], 4.4, 912, 337],
   [S.election - CUT, 4.45, 912, 337],
-  // October on the same ramps, wider for the road's traffic, pushing in slowly through November.
+  // November on the same ramps, wider for the road's traffic, pushing in slowly.
   [S.election, 1.8, 310, 448],
   [S.trump - CUT, 1.88, 318, 450],
-  // January: Trump on the pier's stage, close; out to the on-ramps as the crowd pours down them.
-  [S.trump, 4.0, 908, 356],
-  [B.launched + 0.35, 3.9, 908, 352],
-  [B.launched + 1.6, 1.15, 530, 420],
+  // January: Trump on the pier's stage, close, the promenade's two lit lamps low in the frame but above the caption band
+  // (and the coin's flip below the frame's top); out to the on-ramps as the crowd pours down them (PULL).
+  [S.trump, 3.6, 908, 368],
+  [PULL[0], 3.5, 908, 366],
+  [PULL[1], 1.15, 530, 420],
   [S.weekend - CUT, 1.17, 534, 420],
-  // That weekend: close on the packed road by the festival; on "the crowd came" up to the wheel's top car (rideShot);
-  // a cut on "SOL's" to the wide for the wheel and the record, both signs whole.
+  // That weekend: close on the packed road by the festival; a cut to the wheel's top car before "the crowd came", which
+  // rideShot follows over the top (TOP_CAR) mid-hold; a cut on "SOL's" to the wide for the wheel and the record, both
+  // signs whole.
   [S.weekend, 1.5, 912, 470],
-  [RIDE[0], 1.5, 945, 470],
-  [B.sols - CUT, 1.5, 945, 470],
+  [RIDE_CUT - CUT, 1.5, 945, 470],
+  [RIDE_CUT, RIDE_ZOOM, TOP_CAR.x, TOP_CAR.y],
+  [B.sols - CUT, RIDE_ZOOM, TOP_CAR.x, TOP_CAR.y],
   [B.sols, 1.0, 670, 340],
   [S.ramps, 1.0, 670, 340],
   // The on-ramps, framed as in the autumn; then down onto the road, WALLETS' stuck queue still in at the left.
@@ -245,7 +273,8 @@ const CAM: readonly (readonly [number, number, number, number])[] = [
   // "The top": the empty top car, still, no move.
   [TOP_CUT, RIDE_ZOOM, TOP_CAR.x, TOP_CAR.y],
   [ONCE_CUT - CUT, RIDE_ZOOM, TOP_CAR.x, TOP_CAR.y],
-  // "once it's behind you": down to the promenade; as the last sedan parks, in on the lead and its driver.
+  // "once it's behind you": down to the promenade; as the last sedan parks, in on the lead and its driver, under the
+  // wheel.
   [ONCE_CUT, PROM_SHOT.zoom, PROM_SHOT.x, PROM_SHOT.y],
   [PUSH[0], PROM_SHOT.zoom, PROM_SHOT.x, PROM_SHOT.y],
   [PUSH[1], LEAD_SHOT.zoom, LEAD_SHOT.x, LEAD_SHOT.y],
@@ -255,19 +284,28 @@ for (let i = 1; i < CAM.length; i++) if (CAM[i][0] < CAM[i - 1][0]) throw new Er
 /** Every cut, for the captions: no phrase crosses one. */
 const CUTS = [...CAM.flatMap(([t], i) => (i > 0 && t - CAM[i - 1][0] < 2 * CUT ? [t] : [])), TITLE_AT].sort((a, b) => a - b);
 
-/** "The crowd came": from the packed road up to the wheel's top car, packed too, following it over the top; a cut to the
- *  wide on "SOL's". Framed as the close frames the same car, empty, on "the top". */
+/** "The crowd came": the wheel's top car, packed too, followed over the top from the cut before the line to the cut to
+ *  the wide on "SOL's". Framed as the close frames the same car, empty, under "That's the thing about the top". */
 const rideShot = (t: number): Shot => {
   const p = Wd.wheelCar(0, wheelAt(t).rot);
   return { zoom: RIDE_ZOOM, focus: { x: p.x, y: p.y + TOP_CAR_DY } };
 };
 
+/** Two moves run their pan and their push (zoom and tilt) on stretches of their own, as fractions of the move, so the
+ *  promenade's lamp posts cross the caption's width only above it: over to the stage, the pan first and then the push
+ *  in; out from Trump, the pull back first and then the pan. */
+const STAGED = [
+  { move: TO_STAGE, pan: [0.05, 0.7], push: [0.45, 1] },
+  { move: PULL, pan: [0.25, 1], push: [0, 1] },
+] as const;
 function shotAt(t: number): Shot {
-  if (t >= RIDE[0] && t < B.sols) {
-    const from = camAt(RIDE[0]);
-    const to = rideShot(t);
-    const e = easeInOut(prog(t, RIDE[0], RIDE[1]));
-    return { zoom: from.zoom * (to.zoom / from.zoom) ** e, focus: { x: lerp(from.focus.x, to.focus.x, e), y: lerp(from.focus.y, to.focus.y, e) } };
+  if (t >= RIDE_CUT && t < B.sols) return rideShot(t);
+  for (const { move, pan, push } of STAGED) {
+    if (t < move[0] || t >= move[1]) continue;
+    const [from, to] = [camAt(move[0]), camAt(move[1])];
+    const p = prog(t, move[0], move[1]);
+    const [x, z] = [easeInOut(prog(p, pan[0], pan[1])), easeInOut(prog(p, push[0], push[1]))];
+    return { zoom: from.zoom * (to.zoom / from.zoom) ** z, focus: { x: lerp(from.focus.x, to.focus.x, x), y: lerp(from.focus.y, to.focus.y, z) } };
   }
   return camAt(t);
 }
@@ -433,9 +471,10 @@ const byTs = (a: RampCar, b: RampCar) => a.ts - b.ts;
 /** Whether an EXCHANGES car merging across to the near lane at τ would hit a far-lane car that joined at X_IN at e. */
 const crosses = (farE: readonly number[], τ: number, r: Wd.Ramp) => farE.some((e) => Math.abs(X_IN + V * (τ - e) - r.xr) < 110);
 
-/** July to November on the hill: July's traffic, October's, then November's, the traders down the ramps nose to tail
- *  (WALLETS to the far lane, EXCHANGES across to the near one), each gate lifting for each car; on "election" a burst
- *  queues at each gate and clears. */
+/** July, then November on the hill: July's traffic; then, until the traffic doubles after "election", October's (the
+ *  month before the vote), and November's after it. The traders come down the ramps nose to tail (WALLETS to the far
+ *  lane, EXCHANGES across to the near one), each gate lifting for each car; on "election" a burst queues at each gate
+ *  and clears. */
 function buildJuly(story: Story, max: number, id: () => number): Segment {
   const t0 = 0;
   const t1 = S.trump;
@@ -489,8 +528,24 @@ function buildThrough(kind: Kind, t0: number, t1: number, gap: (τ: number) => n
   return { kind, t0, t1, road, ramps: [[], []], speed: 0.2 };
 }
 
+/** The caption pill's rows (toon.ts draws it from y 642 to 686): nothing on the road is seen passing through them. */
+const CAPTION_BAND = [642, 686] as const;
+/** Whether the pull-out from Trump, bringing the road up from below the frame, would show this car or van (its wheels
+ *  to its roof or aerial) passing through the caption band. */
+function crossesCaption(c: RoadCar): boolean {
+  for (let t = PULL[0]; t < PULL[1]; t += TICK) {
+    const p = placeRoad(c, t);
+    if (!p) continue;
+    const sh = shotAt(t);
+    const [a, b] = [toScreen(sh, p.x - 37 * p.s, p.y - (c.bot ? 58 : 48) * p.s), toScreen(sh, p.x + 37 * p.s, p.y)];
+    if (b.x > 0 && a.x < W && b.y > CAPTION_BAND[0] && a.y < CAPTION_BAND[1]) return true;
+  }
+  return false;
+}
+
 /** January 17: the week before's traffic, all of it driving in along the coast; a moment after the coin goes up the
- *  gates lift and the crowd pours down both ramps at the launch day's turnover. */
+ *  gates lift and the crowd pours down both ramps at the launch day's turnover. The few the pull-out would show passing
+ *  through the caption are left off the road, so vans and cars come into its shot only once the road is clear of it. */
 function buildPour(story: Story, max: number, id: () => number): Segment {
   const t0 = S.trump;
   const t1 = S.weekend;
@@ -507,13 +562,16 @@ function buildPour(story: Story, max: number, id: () => number): Segment {
     for (const τ of laneTimes(t0 - PREROLL, t1 + 2, (τ) => (τ < from ? pre : pour), 31 + L * 5)) {
       const n = id();
       if (τ < from) {
-        road.push({ id: n, lane: L, bot: isBot(n, 0.15), x0: X_IN, t0: τ - lag, ramp: -1 });
-        if (L === 0) farE.push(τ - lag);
+        const c: RoadCar = { id: n, lane: L, bot: isBot(n, 0.15), x0: X_IN, t0: τ - lag, ramp: -1 };
+        if (crossesCaption(c)) continue;
+        road.push(c);
+        if (L === 0) farE.push(c.t0);
         continue;
       }
-      if (L === 1 && crosses(farE, τ, r)) continue;
+      const c: RoadCar = { id: n, lane: L, bot: false, x0: r.xr, t0: τ, ramp: ri };
+      if ((L === 1 && crosses(farE, τ, r)) || crossesCaption(c)) continue;
       ramps[ri].push({ id: n, ts: τ - downT(r), tg: -Infinity, tm: τ, open: true });
-      road.push({ id: n, lane: L, bot: false, x0: r.xr, t0: τ, ramp: ri });
+      road.push(c);
     }
   }
   for (const list of ramps) list.sort(byTs);
@@ -641,6 +699,12 @@ const roadSpeed = (seg: Segment, t: number) => (seg.kind === 'weekend' ? lerp(se
 type Item = { y: number; draw: () => void };
 const byY = (a: Item, b: Item) => a.y - b.y;
 
+/** A car's or van's headlight at night, a small gold glow off its lamp, as every light in the series is: the car is
+ *  drawn with its own (cream, added) glow off, facing right with its wheels on (x, y) at scale k. */
+function headlight(g: G, x: number, y: number, k: number, on: number): void {
+  T.drawLightGlow(g, x + 40 * k, y - 20 * k, 18 * k, 0.55 * on);
+}
+
 /** The on-ramps' cars. Each shows only past its ramp's crest, coming out from behind the bush there instead of
  *  appearing on the hill; on the upper slope, until its nose reaches the gate's booth (`upper`), it's drawn before the
  *  bushes and the gates, under their name boards, so no car ever crosses a name; the rest go in among the road's
@@ -666,7 +730,8 @@ function rampItems(g: G, seg: Segment, t: number, s: Coast): { upper: Item[]; lo
           }
           g.translate(c.x, y);
           g.rotate(Math.atan(slope));
-          Wd.drawCar(g, 0, 0, RAMP_S, { color: bodyOf(c.id), driver: driverOf(c.id), lights: s.lit, brake: c.brake, look: 0.5 }, s);
+          Wd.drawCar(g, 0, 0, RAMP_S, { color: bodyOf(c.id), driver: driverOf(c.id), lights: 0, brake: c.brake, look: 0.5 }, s);
+          headlight(g, 0, 0, RAMP_S, s.lit);
           if (stuck * c.brake > 0.01) T.drawGlow(g, '#ff2a3c', -34 * RAMP_S, -14 * RAMP_S, 46 * RAMP_S, 0.95 * stuck * c.brake);
           g.restore();
         },
@@ -701,8 +766,9 @@ function drawTraffic(g: G, seg: Segment, t: number, s: Coast, vx: readonly [numb
     items.push({
       y: p.y,
       draw: () => {
-        if (c.bot) Wd.drawBot(g, p.x, p.y, p.s, { lights: s.lit, blink: hash(c.id + Math.floor(t * 2)) < 0.5 ? 1 : 0.3, speed }, s);
-        else Wd.drawCar(g, p.x, p.y, p.s, { color: bodyOf(c.id), driver: driverOf(c.id), lights: s.lit, look: 0.5, speed }, s);
+        if (c.bot) Wd.drawBot(g, p.x, p.y, p.s, { lights: 0, blink: hash(c.id + Math.floor(t * 2)) < 0.5 ? 1 : 0.3, speed }, s);
+        else Wd.drawCar(g, p.x, p.y, p.s, { color: bodyOf(c.id), driver: driverOf(c.id), lights: 0, look: 0.5, speed }, s);
+        headlight(g, p.x, p.y, p.s, s.lit);
       },
     });
   }
@@ -713,7 +779,7 @@ function drawTraffic(g: G, seg: Segment, t: number, s: Coast, vx: readonly [numb
       items.push({
         y: PARK_Y,
         draw: () => {
-          Wd.drawSedan(g, s, x, PARK_Y, SEDAN_K, SUIT_SKINS[k], s.lit);
+          Wd.drawSedan(g, s, x, PARK_Y, SEDAN_K, SUIT_SKINS[k], s.lit, DRIVER.tie);
           if (k === 0) leadDriver(g, s, x, t);
         },
       });
@@ -826,22 +892,35 @@ function trump(g: G, t: number): void {
   drawPerson(g, 'trump', TRUMP.x, STAGE.floor, TRUMP.s, {
     t,
     raise,
-    prop: flying ? undefined : (gg, x, y) => Wd.drawTrumpCoin(gg, x + COIN_OFF.x * raise, y + COIN_OFF.y * raise, r, 1),
+    prop: flying ? undefined : (gg, x, y) => Wd.drawTrumpCoin(gg, x + COIN_OFF.x * raise, y + COIN_OFF.y * raise, r),
   });
   if (flying) {
     const u = prog(t, COIN_FLIGHT[0], COIN_FLIGHT[1]);
-    Wd.drawTrumpCoin(g, COIN_HOME.x, COIN_HOME.y - 4 * FLIP_H * u * (1 - u), COIN_R * TRUMP.s, Math.cos(u * Math.PI * 6));
+    Wd.drawTrumpCoin(g, COIN_HOME.x, COIN_HOME.y - 4 * FLIP_H * u * (1 - u), COIN_R * TRUMP.s, coinAngle(u));
   }
 }
+/** How far the coin has turned over through the toss (u 0 to 1): four half-turns, landing face up. Each speeds up from
+ *  face on and skips the third around its edge, as a fast flip does between frames, so every frame reads TRUMP (on both
+ *  faces), squashed at most to half, with its milled edge showing below or above. */
+const COIN_HALF_TURNS = 4;
+function coinAngle(u: number): number {
+  const h = COIN_HALF_TURNS * u;
+  const k = Math.floor(h);
+  const x = h - k;
+  return Math.PI * (k + (x < 0.5 ? (2 * x) ** 2 / 3 : 1 - (2 * (1 - x)) ** 2 / 3));
+}
 
-/** At dawn a gull flies in over the water and lands on the empty stage, where it stays. */
-const GULL = { x: 930, k: 1.4, land: B.home + 0.1, fly: 0.9, from: { x: 1120, y: 250 } } as const;
+/** At dawn, as "home" is said, a gull flies in over the water from beyond the frame's right edge, slowing as it glides
+ *  down onto the empty stage, and touches down a breath before the cut to the top car: the hold after the line is its
+ *  flight. It stays there. */
+const GULL = { x: 930, k: 1.4, from: { x: 1215, y: 228 }, fly: [B.home - 0.2, TOP_CUT - 0.4] } as const;
 function gull(g: G, t: number, s: Coast): void {
-  if (t < GULL.land - GULL.fly) return;
-  const u = prog(t, GULL.land - GULL.fly, GULL.land);
-  const x = lerp(GULL.from.x, GULL.x, easeOut(u));
-  const y = lerp(GULL.from.y, STAGE.floor, easeInOut(u)) - 12 * Math.sin(Math.PI * u);
-  const flap = u < 1 ? 1 : 1 - prog(t, GULL.land, GULL.land + 0.3);
+  const [t0, land] = GULL.fly;
+  if (t < t0) return;
+  const u = prog(t, t0, land);
+  const x = lerp(GULL.from.x, GULL.x, 1 - (1 - u) ** 2);
+  const y = lerp(GULL.from.y, STAGE.floor, u * u * (3 - 2 * u)) - 12 * Math.sin(Math.PI * u);
+  const flap = u < 1 ? 1 : 1 - prog(t, land, land + 0.3);
   Wd.drawGull(g, s, x, y, GULL.k, t, flap, -1);
 }
 
@@ -866,10 +945,33 @@ function litterBit(g: G, s: Coast, x: number, y: number, kind: number, rot: numb
   g.restore();
 }
 
-/** The lead sedan's driver: a generic suit, about 56 px tall, drawn as the series draws people (a big round head, the
- *  eyes on the side they face). They climb out of the front door, bent and with the head bowed, straighten up beside
- *  the car, and lift their head to look up at the road. */
-const DRIVER = { k: 0.85, x: 4, suit: '#47506e', tie: '#8a2433', hair: '#3a3640' } as const;
+/** The lead sedan's driver: a generic banker, about 56 px tall, drawn as the series draws people (a big round head, the
+ *  eyes on the side they face), in a slate suit with a deep green tie (a red one would be Trump's outfit, the drivers'
+ *  at their windows too) and a briefcase in hand. They climb out of the front door, bent and with the head bowed,
+ *  straighten up beside the car, and lift their head to look up at the wheel. */
+const DRIVER = { k: 0.85, x: 4, suit: '#56628c', tie: '#1e5b47', hair: '#3a3640' } as const;
+/** The briefcase, its handle in the hand at (x, y), hanging straight down: `tilt` undoes the body's lean. */
+function briefcase(g: G, s: Coast, x: number, y: number, tilt: number): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(tilt);
+  g.fillStyle = Wd.lit(s, '#3a2416');
+  g.beginPath();
+  g.roundRect(-3.5, -1.5, 7, 4.5, 1.5);
+  g.fill();
+  g.fillStyle = Wd.lit(s, '#6e4526');
+  g.beginPath();
+  g.roundRect(-8.5, 2.5, 17, 12, 1.8);
+  g.fill();
+  // The flap's edge, its clasp, and the morning along the top.
+  g.fillStyle = Wd.lit(s, '#4a2d19');
+  g.fillRect(-8.5, 5.5, 17, 1.2);
+  g.fillStyle = Wd.lit(s, '#a9aec0');
+  g.fillRect(-1.3, 5, 2.6, 2.4);
+  g.fillStyle = T.withAlpha(s.rim, 0.5);
+  g.fillRect(-7.5, 2.5, 15, 1);
+  g.restore();
+}
 /** The front door, in the sedan's own units (world.ts draws it facing right, wheels at y = 0): hinged at its front. */
 const DOOR_SHAPE: readonly (readonly [number, number])[] = [
   [-1, -8],
@@ -953,9 +1055,9 @@ function drawDriver(g: G, s: Coast, x: number, y: number, rise: number, look: nu
     g.roundRect(side * 4 - 3, -4, 10, 5, 2.5);
     g.fill();
   }
-  // From the hips up, bent forward as they climb out.
+  // From the hips up, bent forward as they climb out, and leaning back a little as they look up.
   g.translate(0, -20);
-  g.rotate(0.55 * bend);
+  g.rotate(0.55 * bend - 0.1 * look);
   g.fillStyle = suit;
   g.beginPath();
   g.roundRect(-11, -28, 22, 30, [9, 9, 5, 5]);
@@ -971,7 +1073,7 @@ function drawDriver(g: G, s: Coast, x: number, y: number, rise: number, look: nu
   g.fill();
   g.fillStyle = DRIVER.tie;
   g.fillRect(-0.3, -26, 2.6, 12);
-  // The near arm at their side.
+  // The near arm at their side, the briefcase in its hand.
   g.strokeStyle = suit;
   g.lineWidth = 6;
   g.lineCap = 'round';
@@ -979,6 +1081,7 @@ function drawDriver(g: G, s: Coast, x: number, y: number, rise: number, look: nu
   g.moveTo(-6, -23);
   g.lineTo(-7, -8);
   g.stroke();
+  briefcase(g, s, -7, -6, -0.55 * bend + 0.1 * look);
   g.fillStyle = skin;
   g.beginPath();
   g.arc(-7, -6, 3.2, 0, TAU);
@@ -991,7 +1094,7 @@ function drawDriver(g: G, s: Coast, x: number, y: number, rise: number, look: nu
   g.stroke();
   // The head: bowed as they climb out, tipped back to look up at the road.
   g.translate(0, -30);
-  g.rotate(0.3 * bend - 0.42 * look);
+  g.rotate(0.3 * bend - 0.5 * look);
   g.fillStyle = skin;
   g.beginPath();
   g.arc(0, -8, 9, 0, TAU);
@@ -1036,6 +1139,18 @@ function ethCars(plan: Plan, t: number): { x: number; id: number }[] {
   return plan.eth.map((τ, id) => ({ x: ETH_REF + V * (t - τ), id }));
 }
 const ethShown = (t: number) => (t < S.election ? 1 - prog(t, ETH_OUT[0], ETH_OUT[1]) : 0);
+/** A ramp's name board (post, board and name together) where a move carries it past the frame's edge: out with
+ *  Ethereum's name on "The biggest crowd", before the camera leaves for the stage; up as the pull-out from Trump lands,
+ *  EXCHANGES already well inside the frame; EXCHANGES out as the camera starts down onto the road, before it nears the
+ *  edge. world.ts hides a board the frame still cuts, so none ever shows cut. */
+const BOARDS_IN = [PULL[1] - 0.25, PULL[1] + 0.05] as const;
+const EXCHANGES_OUT = [S.held + 0.05, S.held + 0.35] as const;
+function boardShown(ri: number, t: number): number {
+  if (t < S.election) return ethShown(t);
+  if (t >= S.trump && t < S.weekend) return easeInOut(prog(t, BOARDS_IN[0], BOARDS_IN[1]));
+  if (ri === 0 && t >= S.held && t < S.gone) return 1 - prog(t, EXCHANGES_OUT[0], EXCHANGES_OUT[1]);
+  return 1;
+}
 
 function drawWorld(g: G, plan: Plan, t: number, s: Coast, sh: Shot): void {
   const [x0, x1] = viewX(sh);
@@ -1069,7 +1184,7 @@ function drawWorld(g: G, plan: Plan, t: number, s: Coast, sh: Shot): void {
   for (const r of RAMPS) crestBush(g, s, r);
   for (const [ri, r] of RAMPS.entries()) {
     const gate = gateAt(seg, ri, t);
-    Wd.drawGate(g, s, r, t, gate.open, gate.stuck, frame);
+    Wd.drawGate(g, s, r, t, gate.open, gate.stuck, frame, boardShown(ri, t));
   }
   if (seg) drawTraffic(g, seg, t, s, [x0, x1], ramps.lower);
   Wd.drawLawn(g, s, x0, x1);
@@ -1244,12 +1359,11 @@ export function buildCues(plan: Plan): Cue[] {
   // The map opens the film.
   cue(0.1, 'shimmer', 0.35);
   cue(1.1, 'chime', 0.35, 0);
-  // July and the autumn: each gate's arm while the ramps are in shot; the election's tick of the date.
+  // July and November: each gate's arm while the ramps are in shot (the date changes on the cut, like every other).
   const seen = (tt: number) => (tt > OPENER_END - 0.4 && tt < TO_STAGE[0] + 0.3) || (tt > S.election && tt < S.trump);
   const july = plan.segs.find((sg) => sg.kind === 'july');
   for (const list of july?.ramps ?? []) for (const rc of list) if (seen(rc.tg)) cue(rc.tg - 0.2, 'click', 0.16);
   cue(S.election, 'whoosh', 0.2);
-  cue(B.election, 'tick', 0.25, 2);
   // January: the stage's lights, the coin, the pour.
   cue(S.trump + 0.1, 'click', 0.4);
   cue(S.trump + 0.12, 'shimmer', 0.25);
@@ -1266,7 +1380,7 @@ export function buildCues(plan: Plan): Cue[] {
   for (let k = Math.ceil(S.ramps / EIGHTH); k * EIGHTH < S.gone; k++) cue(k * EIGHTH, 'tick', 0.1, 7);
   // Dawn: the gull lands.
   cue(S.gone, 'whoosh', 0.2);
-  cue(GULL.land, 'pop', 0.18, 2);
+  cue(GULL.fly[1], 'pop', 0.18, 2);
   // The top car; the lead sedan's door.
   cue(TOP_CUT, 'shimmer', 0.3);
   cue(DOOR[0], 'click', 0.2);

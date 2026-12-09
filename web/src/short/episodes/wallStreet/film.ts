@@ -68,8 +68,6 @@ const S = Object.fromEntries(SCENES.map(([id], i) => [id, ACTS[i].start])) as Re
 const CAPTIONS = N.lines.flatMap((l) => l.chunks);
 /** A hard cut to the title, 1.4 s after "moved in". */
 const TITLE_AT = wordOf('title', 'in').end + 1.4;
-/** The lamp under the title goes out just before the end. */
-const LIGHTS_OUT = DURATION - 0.8;
 const NEXT = EPISODES.find((e) => e.number === 6)!;
 
 /** The beats, each on the word it belongs to. */
@@ -114,24 +112,28 @@ const B = {
 
 /** The hook, close on DeFi Development's dark doorway: its mover swaps the FOR LEASE board for the nameplate as
  *  "Companies" is said; a suit walks a coin in along the far pavement from behind the road's next pillar, reaching the
- *  door on "stock", which swings open for him and shuts behind him; the first coin stands in the vault on "market". */
+ *  door on "stock", which swings open for him and shuts behind him; the camera then tilts up after the coin to the
+ *  vault, empty until the tilt settles. */
 const SUIT_WALK = { from: OPENER_END - 0.3, x: 792 } as const;
 const DOOR = { open: [B.stock - 0.28, B.stock], shut: [B.stock + 0.42, B.stock + 0.75] } as const;
 /** On "filling" the camera tilts up from the doorway to the vault; in the caption break after "SOL" it cuts to the
  *  street, wide. */
 const TILT = [B.filling - 0.1, B.vaults + 0.4] as const;
 const CUT_WIDE = (wordOf('hook', 'SOL').end + word('hook', 'not')) / 2;
-/** UPEXI's van pulls up just after the cut, braking evenly to a stop with its cab by UPEXI's door. */
-const VAN_U = { stop: CUT_WIDE + 0.6, x: 1043, brake: 0.9, v: 320, long: 0.85 } as const;
+/** UPEXI's van pulls up just after the cut, braking evenly to a stop with its cab by UPEXI's door, clear of the last of
+ *  the parked sedans in front of it and of Forward's board beyond it. */
+const VAN_U = { stop: CUT_WIDE + 0.6, x: 1086, brake: 0.9, v: 320, long: 0.85 } as const;
 /** FORWARD INDUSTRIES' van, the biggest yet: in at the right on "largest", slowing evenly to a stop with its cab by its
  *  door on "September". */
 const VAN_F = { enter: B.largest + 0.03, stop: B.september + 0.02, x: 1418, d0: 330, long: 1.5 } as const;
 /** Each tenant's swap: its mover takes the FOR LEASE board off its nail and puts the nameplate up in its place. */
-const SWAP = { defi: B.companies + 0.25, upexi: VAN_U.stop + 0.5, forward: VAN_F.stop + 0.6, funds: B.funds - 0.1 } as const;
-/** When each coin lands in its vault. DeFi Development's first stands on the sill once the suit is in, more drop in
- *  on "vaults" and "SOL", the last on "keep"; UPEXI's first once its nameplate is up, the rest on "to keep it";
- *  Forward's stack rises past every other once its nameplate is up, inside the hold. */
-const DEFI_COINS = [B.market + 0.1, B.vaults + 0.08, B.sol + 0.06, B.keep + 0.05] as const;
+const SWAP = { defi: B.companies + 0.25, upexi: VAN_U.stop + 0.75, forward: VAN_F.stop + 0.6, funds: B.funds - 0.1 } as const;
+/** When each coin lands in its vault. DeFi Development's first drops onto the sill as the tilt settles on "vaults"
+ *  (falling only once the vault is well down the frame, so no coin is ever level with the corner), the next on "SOL"
+ *  and one more in the pause after it, each a whole fall after the last, the last on "keep"; UPEXI's first once its
+ *  nameplate is up, the rest on "to keep it"; Forward's stack rises past every other once its nameplate is up, inside
+ *  the hold. */
+const DEFI_COINS = [TILT[1] + 0.03, B.sol + 0.14, B.sol + 0.6, B.keep + 0.05] as const;
 const UPEXI_COINS = [SWAP.upexi + 0.62, B.keep + 0.12, B.it + 0.42] as const;
 const FWD_STACK = [SWAP.forward + 0.3, SWAP.forward + 0.88] as const;
 /** The bars slide shut over each vault window once its stack is in: kept, not traded. */
@@ -144,19 +146,28 @@ const BARS = {
 const NAME_CARD = [B.anatoly - 0.1, B.anatoly + 0.25, B.wrote + 0.7, B.wrote + 1.0] as const;
 const LOOK_UP = [B.outcompete - 0.05, B.outcompete + 0.45] as const;
 const LOOK_DOWN = [B.nasdaq + 0.55, B.nasdaq + 0.95] as const;
-/** The gale: it rolls in from the cut, tears the first bets up off the street on "crashed", more on "$19 billion of
- *  bets" and the last on "force-closed", and drops away under "None of the big vaults sold". */
+/** The gale: it rolls in from the cut, sets the bets lying in the street skidding along it from "crashed", tears the
+ *  first up off the street on "crashed", more on "$19 billion of bets" and the last on "force-closed", and drops away
+ *  under "None of the big vaults sold". Each bet is swept out of the frame within SLIP_GONE s of lifting, so the street
+ *  is bare by "in a day". */
 const SLIP_WAVES = [
-  [B.crashed + 0.02, 0.7, 12],
-  [B.billion + 0.1, 1.9, 11],
-  [B.forced + 0.02, 1.0, 11],
+  [B.crashed + 0.02, 0.5],
+  [B.billion + 0.1, 1.1],
+  [B.forced + 0.02, 0.3],
 ] as const;
-/** The funds: in one shot, the night lifts into a cold, clear Oct 28 over "and before the month was out"; the queue and
- *  the hall's mover are there by morning; the hall's doors open on "opened" and the queue files in. */
+const SLIP_GONE = 1.0;
+/** The bets still down skid along the street from just before "crashed", `v` px and `turn` radians a second. */
+const SKID = { from: B.crashed - 0.3, v: 10, turn: 0.04 } as const;
+const skidded = (t: number) => Math.max(0, t - SKID.from);
+if (B.forced + 0.32 + SLIP_GONE > B.day) throw new Error('The gale’s last bets would still be in the street on “in a day”.');
+/** The funds: as the camera eases back, the night lifts into a cold, clear Oct 28 over "and before the month was
+ *  out"; the queue and the hall's mover are there by morning; the hall's doors open on "opened" and the queue files in. */
 const DAWN = [B.before - 0.05, B.out + 0.25] as const;
 const MORNING = [DAWN[0] + 0.45, DAWN[1] + 0.05] as const;
 const HALL_OPEN = [B.opened, B.opened + 0.4] as const;
 const FILE_IN = HALL_OPEN[1] - 0.05;
+/** The cut in to the queue, in the captions' break after "opened". */
+const QUEUE_CUT = (wordOf('funds', 'opened').end + wordOf('funds', 'money').start) / 2;
 /** The bank: its garage opens on "JPMorgan"; the first of the parked sedans pulls out, drives left behind the ramp and
  *  turns into the garage during "biggest bank", turns round inside, comes out onto the ramp's foot on "brought" and
  *  climbs onto the road on "onto"; the camera eases onto it from the alert on and rides along. */
@@ -169,10 +180,14 @@ const DRIVE = {
 } as const;
 const MERGE = B.onto + 0.12;
 const RIDE_IN = [B.debt + 0.15, MERGE] as const;
+/** JPMorgan's carved name, with the frieze it's cut in, fades out as the alert that names the bank lands, before the
+ *  ride's pan carries the frieze out past the frame's edge with the name still mid-frame. */
+const NAME_OUT = [B.debt + 0.1, B.debt + 0.5] as const;
 
-/** The corner date: OCT 28 as the funds open, NOV as the money flows in. */
-const OCT28_AT = B.newFunds - 0.1;
-const NOV_AT = B.flowed;
+/** The corner date: OCT 28 on "and before the month was out", as the day breaks; NOV from the cut in to the queue, as
+ *  the money flows in. */
+const OCT28_AT = wordOf('funds', 'and').start;
+const NOV_AT = QUEUE_CUT;
 const CHIPS: readonly (readonly [number, string])[] = [
   [0, 'APR 2025'],
   [S.anatoly, 'MAY 2025'],
@@ -208,11 +223,13 @@ function lightAt(t: number): Street {
 /** How much it's night on the street, for the tenants' windows and the lamps: the gale, the funds until dawn, December. */
 const nightAt = (t: number) => (t < S.crash ? 0 : t < S.bank ? 1 - easeInOut(prog(t, DAWN[0], DAWN[1])) : 1);
 
-/** The gale, 0..1: rolling in from the cut, full from "crashed", dropping away under "None of the big vaults sold". */
+/** The gale dropping away under "None of the big vaults sold", the road's cars easing back to their pace with it. */
+const CALM = [S.funds + 0.1, B.sold + 0.5] as const;
+/** The gale, 0..1: rolling in from the cut, full from "crashed", then dropping away (CALM). */
 function galeAt(t: number): number {
   if (t < S.crash || t >= S.bank) return 0;
   const rise = 0.4 * easeInOut(prog(t, S.crash + 0.2, B.crashed - 0.2)) + 0.6 * easeOut(prog(t, B.crashed - 0.2, B.crashed + 0.3));
-  return rise * (1 - easeInOut(prog(t, S.funds + 0.1, B.sold + 0.5)));
+  return rise * (1 - easeInOut(prog(t, CALM[0], CALM[1])));
 }
 interface Weather {
   clouds: number;
@@ -238,39 +255,59 @@ interface Shot {
   focus: Pt;
 }
 type Frame = readonly [number, number, number];
-/** Close on DeFi Development's doorway and the board beside it, the vault's sill just in at the top, the far lane's
- *  roofs below the corner date, UPEXI's board at the right; then tilted up to the vault, the road's traffic just above
- *  the captions. */
-const HOOK_DOOR: Frame = [2.2, 720, 598];
-const HOOK_VAULT: Frame = [2.2, 700, 430];
+/** Close on DeFi Development's doorway and the board beside it, its mover with the nameplate in hand at the left, the
+ *  vault's sill just in at the top, the far lane's roofs below the corner date, UPEXI's board at the right; then tilted
+ *  straight up to the vault, the road's traffic just above the captions. The road's pillar right of the door stands
+ *  clear of the captions' right end, so as the tilt carries its foot down through the band it never runs behind one. */
+const HOOK_DOOR: Frame = [2.2, 660, 598];
+const HOOK_VAULT: Frame = [2.2, 660, 430];
 /** The street from DeFi Development's nameplate to the hall's FOR LEASE board, vault windows to the parked sedans: the
- *  corner over the sky and DeFi Development's roof, the sedans' wheels above the captions. Held still: a push in would
- *  take the signs at its edges out. */
-const WIDE: Frame = [1.1, 1060, 520];
-/** Behind Anatoly: the world framed up on NASDAQ's tower, its dark name and running ticker over the café table's far
- *  edge, the road below it hidden by the table. */
-const NASDAQ_UP: Frame = [2.5, 1892, 360];
-const NASDAQ_UP_IN: Frame = [2.55, 1893, 360];
-/** UPEXI's vault beside Forward's, Forward's door and board, its van's stop, the hall's board out at the right. */
-const SEPT: Frame = [1.5, 1180, 563];
-const SEPT_IN: Frame = [1.53, 1182, 563];
-/** The gale: the three treasuries' vaults, the road, the street the bets lie in, two lamps; the corner over JPMorgan's
- *  and DeFi Development's plain walls, clear of every vault. */
-const GALE: Frame = [1.25, 880, 575];
-const GALE_IN: Frame = [1.3, 884, 576];
-/** The funds: from wide on the vaults, a suit in each doorway, drifting along to the hall's door and its nameplate, the
- *  queue filling the right of the frame by "in a row", its feet above the captions. */
-const FUNDS_WIDE: Frame = [1.0, 1000, 520];
-const QUEUE: Frame = [2.2, 1740, 603];
-const QUEUE_IN: Frame = [2.24, 1742, 604];
-const FUNDS_DRIFT = { across: [B.sold, B.opened + 1.6], closer: [B.before, B.row + 0.05] } as const;
+ *  corner over DeFi Development's plain brick, its roofline out past the top and JPMorgan's cornice out past the left
+ *  edge, the sedans' wheels above the captions. Held still: a push in would take the signs at its edges out. */
+const WIDE: Frame = [1.1, 1072, 524];
+/** Behind Anatoly, under the café's awning: the world framed up on NASDAQ's tower, its dark name over his laptop's lid
+ *  and its running ticker over the café table's far edge, the road below it hidden by the table; then pushed in on the
+ *  name, steadily across the whole shot, the name drifting toward the middle and keeping clear of the lid. */
+const NASDAQ_UP: Frame = [2.5, 1892, 376.6];
+const NASDAQ_UP_IN: Frame = [2.95, 1906, 380.3];
+/** UPEXI's vault and nameplate beside Forward's vault, door and board, its van's stop, the hall's board at the right:
+ *  every vault's top below the corner, the van's wheels above the captions. */
+const SEPT: Frame = [1.32, 1204, 540];
+const SEPT_IN: Frame = [1.345, 1208, 541];
+/** The gale and the funds are one shot, from the cut in to the crash to the cut in to the queue. The gale: the street
+ *  from DeFi Development's nameplate to the hall's FOR LEASE board, as wide as the hook's, its three treasuries'
+ *  vaults, the road, the bare street the bets lie in, two lamps; the corner on DeFi Development's plain brick with the
+ *  vault's frame well below its date and JPMorgan out past the left edge (framed on both, the corner would have their
+ *  walls' join behind it), the lamp posts' feet above the captions; pushed in a little through the crash, then held on
+ *  through "None of the big vaults sold" as the gale drops. */
+const GALE: Frame = [1.1, 1072, 558];
+const GALE_IN: Frame = [1.12, 1066, 555];
+/** Then from "sold" the camera eases back to take in the street out to the hall as the day breaks, at rest before SOL
+ *  FUNDS goes up and the doors open. The corner stays on DeFi Development's plain brick the whole way (a drift along the
+ *  street would carry each building's join behind it), JPMorgan's cornice out past the left edge (beside the date, it
+ *  reads as a mark), the rooflines out past the top and the lamp posts' feet above the captions. */
+const REVEAL: Frame = [1.03, 1112, 545];
+const PULL = [wordOf('funds', 'sold').end, B.funds - 0.25] as const;
+/** In the captions' break after "opened", a cut in close on the queue filing in at the hall's door, its coins' SOL
+ *  legible, its feet above the captions, the corner on Forward's plain wall below its windows (out past the top) and
+ *  above the road's traffic, clear of the gap past it and of Forward's doorway and its suit, out past the frame's left
+ *  edge; the hall's wall bare of its upper windows, whose sills would stand level with the date. A push in from the
+ *  street would carry the corner across Forward's windows and the hall's columns. */
+const QUEUE: Frame = [2.2, 1622, 586.1];
+const QUEUE_IN: Frame = [2.23, 1621, 584.3];
 /** The bank, its carved name, its garage and its ramp, the parked sedans; the corner over the night sky above the empty
  *  lot beside it. */
 const BANK: Frame = [1.25, 262, 590];
 const BANK_IN: Frame = [1.27, 268, 590];
-/** Riding along with the sedan on the road, level: the vaults, the road and the nameplates in one band, NASDAQ's name
- *  under the corner's line, the sedan ahead of centre until the title line brings it back to the middle. */
-const RIDE = { zoom: 1.7, y: 515, lead: 150 } as const;
+/** Riding along with the sedan on the road, level: the vaults' frames below the corner's date, the road, the feet of
+ *  its pillars above the caption band, and every nameplate well clear above the captions, the sedan ahead of centre
+ *  until the title line brings it back to the middle. The stacks' top coins, read up close in the hook, letter SOL a
+ *  little under 22 px here (at coinText and up). */
+const RIDE = { zoom: 1.44, y: 526, lead: 150, coinText: 18 } as const;
+/** Over the hold after "moved in", the camera glides from the sedan's pace to rest at the title cut and lets the sedan
+ *  drive on ahead, so the hall's roofline comes to rest over 100 px past the corner's end, never nearer. (At the road's
+ *  pace a glide any shorter falls short of that, or stops with a jolt.) */
+const SETTLE = [TITLE_AT - 1.2, TITLE_AT] as const;
 
 const CUT = 0.001;
 const CAM: readonly (readonly [number, ...Frame])[] = [
@@ -285,10 +322,11 @@ const CAM: readonly (readonly [number, ...Frame])[] = [
   [S.tenant, ...SEPT],
   [S.crash - CUT, ...SEPT_IN],
   [S.crash, ...GALE],
-  [S.funds - CUT, ...GALE_IN],
-  [S.funds, ...FUNDS_WIDE],
-  // The funds' one shot drifts along the street (fundsShot) to the queue by "in a row".
-  [FUNDS_DRIFT.closer[1], ...QUEUE],
+  [S.funds, ...GALE_IN],
+  [PULL[0], ...GALE_IN],
+  [PULL[1], ...REVEAL],
+  [QUEUE_CUT - CUT, ...REVEAL],
+  [QUEUE_CUT, ...QUEUE],
   [S.bank - CUT, ...QUEUE_IN],
   [S.bank, ...BANK],
   [RIDE_IN[0], ...BANK_IN],
@@ -302,34 +340,42 @@ const shotOf = (f: Frame): Shot => ({ zoom: f[0], focus: { x: f[1], y: f[2] } })
 function ease(a: Shot, b: Shot, e: number): Shot {
   return { zoom: a.zoom * (b.zoom / a.zoom) ** e, focus: { x: lerp(a.focus.x, b.focus.x, e), y: lerp(a.focus.y, b.focus.y, e) } };
 }
-/** The funds' one shot: along the street first, from the vaults to the hall, then in to the queue at its door. */
-function fundsShot(t: number): Shot {
-  const across = easeInOut(prog(t, FUNDS_DRIFT.across[0], FUNDS_DRIFT.across[1]));
-  const closer = easeInOut(prog(t, FUNDS_DRIFT.closer[0], FUNDS_DRIFT.closer[1]));
-  return {
-    zoom: FUNDS_WIDE[0] * (QUEUE[0] / FUNDS_WIDE[0]) ** closer,
-    focus: { x: lerp(FUNDS_WIDE[1], QUEUE[1], across), y: lerp(FUNDS_WIDE[2], QUEUE[2], closer) },
-  };
-}
 /** Riding along with JPMorgan's sedan: ahead of it at first, so the road ahead shows, then on the title line easing back
- *  until it rests in the middle of the frame. */
+ *  until it rests in the middle of the frame; then gliding to rest (SETTLE): its pace eased off by a smoothstep. */
 function rideShot(plan: Plan, t: number): Shot {
-  const lead = RIDE.lead * (1 - easeInOut(prog(t, S.title, B.moved)));
-  return { zoom: RIDE.zoom, focus: { x: sedanAt(plan, t).x + lead, y: RIDE.y } };
+  const along = (τ: number) => sedanAt(plan, τ).x + RIDE.lead * (1 - easeInOut(prog(τ, S.title, B.moved)));
+  if (t < SETTLE[0]) return { zoom: RIDE.zoom, focus: { x: along(t), y: RIDE.y } };
+  const d = SETTLE[1] - SETTLE[0];
+  const v = (along(SETTLE[0] + 0.01) - along(SETTLE[0] - 0.01)) / 0.02;
+  const u = clamp((t - SETTLE[0]) / d);
+  return { zoom: RIDE.zoom, focus: { x: along(SETTLE[0]) + v * d * (u - u ** 3 + u ** 4 / 2), y: RIDE.y } };
 }
 function shotAt(plan: Plan, t: number): Shot {
   if (t >= RIDE_IN[0]) {
     const ride = rideShot(plan, t);
     return t < MERGE ? ease(shotOf(BANK_IN), ride, easeInOut(prog(t, RIDE_IN[0], MERGE))) : ride;
   }
-  if (t >= S.funds && t < FUNDS_DRIFT.closer[1]) return fundsShot(t);
+  return keyedShot(t);
+}
+/** The camera before the ride: its keys and the café's steady push. */
+function keyedShot(t: number): Shot {
+  if (t >= S.anatoly && t < S.tenant) return ease(shotOf(NASDAQ_UP), shotOf(NASDAQ_UP_IN), prog(t, S.anatoly, S.tenant));
   let i = 0;
   while (i < CAM.length - 1 && t >= CAM[i + 1][0]) i++;
   const [t0, ...f0] = CAM[i];
   const next = CAM[i + 1];
   if (!next) return shotOf(f0);
   const [t1, ...f1] = next;
+  // A cut is two keys a hair apart: hold the outgoing framing up to it, so no frame lands on an in-between one.
+  if (t1 - t0 < 2 * CUT) return shotOf(f0);
   return ease(shotOf(f0), shotOf(f1), easeInOut(prog(t, t0, t1)));
+}
+/** The camera over the FADE s either side of t, held at the ends of t's shot, for the signs' fades over its moves. */
+function sweepAt(plan: Plan, t: number): Wd.Sweep {
+  const from = Math.max(0, ...CUTS.filter((c) => c <= t));
+  const to = Math.min(DURATION, ...CUTS.filter((c) => c > t)) - CUT;
+  const times = Array.from({ length: 2 * Wd.FADE_STEPS + 1 }, (_, i) => clamp(t + ((i - Wd.FADE_STEPS) / Wd.FADE_STEPS) * Wd.FADE, from, to));
+  return { times, cams: times.map((τ) => shotAt(plan, τ)) };
 }
 function withShot(g: G, shot: Shot, draw: () => void): void {
   g.save();
@@ -344,18 +390,18 @@ const viewX = (sh: Shot): readonly [number, number] => [sh.focus.x - W / 2 / sh.
 
 // --- The street's fixtures -----------------------------------------------------------------------------------------------
 //
-// The road's pillars (Rush Hour's, about 300 px apart as on its own road) and our lamp posts, one in front of each
-// pillar so that a lamp hides nothing its pillar doesn't, stand where they hide no door, no sign, no garage and no
-// nameplate in a mover's hand. JPMorgan's ramp, the film's only one, is a drive in the bank's stone from its garage up
-// to the road's near lane, its deck on a pier as the road is on its pillars, so the street shows under it and nothing
-// that drives along behind it is lost; it ends in front of the bank, leaving DeFi Development's nameplate whole. It's
-// there all year; only its garage stays shut until December.
+// The road's pillars (Rush Hour's, about 300 px apart as on its own road) stand where they hide no door, no sign and no
+// garage; the movers work at the kerb in front of them, so none hides what a mover carries. October's lamp posts each
+// stand in front of a pillar, so a lamp hides nothing its pillar doesn't. JPMorgan's ramp, the film's only one, is a drive in the bank's stone from its garage up
+// to the road's near lane, its deck spanning from the street to the road with no pier (one would stand in the near
+// lane and run down through the captions as the ride frames up), so the street shows under it and nothing that drives
+// along behind it is lost; it ends in front of the bank, leaving DeFi Development's nameplate whole. It's there all
+// year; only its garage stays shut until December.
 
 const PILLARS = [-110, 200, 410, 800, 1066, 1386, 1700, 2006, 2316] as const;
 const PILLAR_HALF = 18;
-/** The ramp's foot, in the street's near lane, and its top, where it meets the road's near lane; its deck's depth, and
- *  its pier, under the deck's middle. */
-const RAMP = { x0: 130, x1: 500, deck: 24, pier: 318 } as const;
+/** The ramp's foot, in the street's near lane, and its top, where it meets the road's near lane; its deck's depth. */
+const RAMP = { x0: 130, x1: 500, deck: 24 } as const;
 /** The ramp's surface at x, where wheels on it touch. */
 const rampY = (x: number) => lerp(LANE.near, ROAD.near, easeInOut(clamp((x - RAMP.x0) / (RAMP.x1 - RAMP.x0))));
 
@@ -377,18 +423,13 @@ function drawRoad(g: G, s: Street, x0: number, x1: number): void {
     g.fillRect(x - 24, ROAD.base, 48, 6);
   }
 }
-/** The ramp: its pier, then its deck's side to us in the bank's stone (shaded as everything under the road is), its
- *  underside in shadow and its coping along the top; at its foot the deck meets the street. */
+/** The ramp: its deck's side to us in the bank's stone (shaded as everything under the road is), its underside in
+ *  shadow and its coping along the top; at its foot the deck meets the street. */
 function drawRamp(g: G, s: Street): void {
   const ground = Wd.NEAR_KERB + 4;
   const top = (x: number) => rampY(x) - 2;
   const under = (x: number) => Math.min(ground, top(x) + RAMP.deck);
   const stone = Wd.mix(Wd.lit(s, s.stone), s.shade, 0.42 * (1 - 0.4 * s.dim));
-  const p = RAMP.pier;
-  g.fillStyle = Wd.mix(stone, s.shade, 0.22);
-  g.fillRect(p - 10, under(p) - 2, 20, ground - under(p) + 2);
-  g.fillStyle = 'rgba(8, 6, 30, 0.16)';
-  g.fillRect(p + 2, under(p), 8, ground - under(p));
   g.fillStyle = stone;
   g.beginPath();
   for (let x = RAMP.x0; x <= RAMP.x1; x += 5) g.lineTo(x, top(x));
@@ -414,9 +455,13 @@ function drawRamp(g: G, s: Street): void {
 // The road's cars all move together, so none closes on another: every car on a scene's road covers the same distance
 // D(t), and a car that joined at X_IN when the road had covered d0 is at X_IN + D(t) − d0. A lane's cars come a gap
 // apart, the gap set by the day's turnover against Ep 4's TRUMP weekend, the busiest week the road has carried, so the
-// road runs on from where Ep 4 left it. The gale's road speeds up on "crashed", and from then its cars come twice as
-// close, streaming in from the left edge of the frame. Each scene's road is built on its own, already full when the
-// scene cuts in.
+// road runs on from where Ep 4 left it. Both lanes' cars come as one stream, half the gap apart and never closer than
+// CAR_ROOM, each mostly in the other lane from the one before it: the lanes are only 23 px apart, so a car beside one in
+// the next lane covers it as surely as one too close behind it in its own, and this way no car's body ever overlaps
+// another's. The gale's road speeds up on "crashed", and from then its cars come twice as close, streaming in from the
+// left edge of the frame; they ease back to their pace as the gale drops and come as close on through the funds, the
+// same shot, until November's come with the cut in to the queue. Each scene's road is built on its own, already full
+// when the scene cuts in.
 
 const V = 230;
 const STORM_V = 340;
@@ -437,19 +482,26 @@ const driverOf = (id: number) => DRIVERS[Math.floor(hash(id * 2.9 + 5) * DRIVERS
 const PACK = 100;
 const gapOf = (traffic: number, max: number) => clamp((PACK * max) / Math.max(traffic, 1e-9), PACK, 1600);
 
-/** The road's speed: v0, then from a to b evenly up (or down) to v1. */
+/** The road's speed: v, then over each ramp in turn, from its a to its b, evenly up (or down) to its v. */
 interface Flow {
-  v0: number;
-  v1: number;
-  a: number;
-  b: number;
+  v: number;
+  ramps: readonly { a: number; b: number; v: number }[];
 }
-const steady = (v: number): Flow => ({ v0: v, v1: v, a: 0, b: 1 });
+const steady = (v: number): Flow => ({ v, ramps: [] });
 /** The distance the road's cars have covered by t (0 at t = 0, before any change of speed). */
 function dist(f: Flow, t: number): number {
-  if (t <= f.a) return f.v0 * t;
-  const r = Math.min(t, f.b) - f.a;
-  return f.v0 * f.a + f.v0 * r + ((f.v1 - f.v0) * r * r) / (2 * (f.b - f.a)) + (t > f.b ? f.v1 * (t - f.b) : 0);
+  let d = 0;
+  let from = 0;
+  let v = f.v;
+  for (const r of f.ramps) {
+    if (t <= r.a) break;
+    const e = Math.min(t, r.b) - r.a;
+    d += v * (r.a - from) + v * e + ((r.v - v) * e * e) / (2 * (r.b - r.a));
+    if (t < r.b) return d;
+    from = r.b;
+    v = r.v;
+  }
+  return d + v * (t - from);
 }
 
 /** A car on the road: at X_IN + D(t) − d0. */
@@ -467,14 +519,18 @@ interface Segment {
   road: RoadCar[];
 }
 
-/** The times a lane's cars pass x = ref: one whenever the road has covered the moment's gap (jittered) since the last. */
+/** No two of a road's cars come closer than this, middle to middle, in either lane (a car is about 77 px long). */
+const CAR_ROOM = 92;
+
+/** The times the road's cars pass x = ref: one whenever the road has covered the moment's gap (jittered, and never
+ *  under CAR_ROOM) since the last. */
 function passTimes(from: number, to: number, gap: (τ: number) => number, f: Flow, seed: number): number[] {
   const out: number[] = [];
   let last = dist(f, from) - gap(from) * hash(seed * 3.3 + 0.7);
   let k = 0;
   for (let τ = from; τ < to; τ += TICK) {
     const d = dist(f, τ);
-    if (d - last < gap(τ) * (0.78 + 0.44 * hash(k * 7.13 + seed))) continue;
+    if (d - last < Math.max(CAR_ROOM, gap(τ) * (0.78 + 0.44 * hash(k * 7.13 + seed)))) continue;
     out.push(τ);
     last = d;
     k++;
@@ -482,42 +538,39 @@ function passTimes(from: number, to: number, gap: (τ: number) => number, f: Flo
   return out;
 }
 
+/** A scene's road at a lane's gap: one stream, half that gap apart, three cars in four changing lane from the last. */
 function buildRoad(kind: Kind, t0: number, t1: number, gap: (τ: number) => number, flow: Flow, id: () => number, ref = 700): Segment {
-  const road: RoadCar[] = [];
-  const pre = (X_OUT - X_IN) / flow.v0 + 1;
-  for (const L of [0, 1] as const) {
-    for (const τ of passTimes(t0 - pre, t1 + 2, gap, flow, 23 + L * 5 + t0)) road.push({ id: id(), lane: L, d0: dist(flow, τ) - (ref - X_IN) });
-  }
+  const pre = (X_OUT - X_IN) / flow.v + 1;
+  let lane: 0 | 1 = hash(t0 * 1.7 + 0.3) < 0.5 ? 0 : 1;
+  const road = passTimes(t0 - pre, t1 + 2, (τ) => gap(τ) / 2, flow, 23 + t0).map((τ, k): RoadCar => {
+    if (hash(k * 5.71 + t0) < 0.75) lane = lane === 0 ? 1 : 0;
+    return { id: id(), lane, d0: dist(flow, τ) - (ref - X_IN) };
+  });
   return { kind, t0, t1, flow, road };
 }
 
 const xOf = (seg: Segment, c: RoadCar, t: number) => X_IN + dist(seg.flow, t) - c.d0;
 const segAt = (plan: Plan, t: number) => plan.segs.find((sg) => t >= sg.t0 && t < sg.t1);
 
-/** The gale night: the road at a normal day's traffic until "crashed", then at Oct 10's, twice as busy, and faster. The
- *  denser cars are those that pass the frame's left edge from "crashed" on, so they stream in from the left. */
+/** The gale night and the funds after it, one shot: the road at a normal day's traffic until "crashed", then at Oct
+ *  10's, twice as busy, and faster, easing back to its pace as the gale drops (CALM) and as busy on to the cut in to the
+ *  queue. The denser cars are those that pass the frame's left edge from "crashed" on, so they stream in from the left. */
 function buildStorm(story: Story, max: number, id: () => number): Segment {
   const dense = gapOf(story.trafficDay(NEWS.crash), max);
   const normal = gapOf(story.trafficNormal, max);
-  const flow: Flow = { v0: V, v1: STORM_V, a: B.crashed, b: B.crashed + 0.6 };
+  const flow: Flow = { v: V, ramps: [{ a: B.crashed, b: B.crashed + 0.6, v: STORM_V }, { a: CALM[0], b: CALM[1], v: V }] };
   const left = GALE[1] - W / 2 / GALE[0];
-  return buildRoad('storm', S.crash, S.funds, (τ) => (τ < B.crashed ? normal : dense), flow, id, left);
+  return buildRoad('storm', S.crash, NOV_AT, (τ) => (τ < B.crashed ? normal : dense), flow, id, left);
 }
 
-/** December: the sedan merges into the middle of a gap in the near lane (that lane's cars are set that much along, its
- *  gaps unchanged; everything moves together, so it rides between the same two cars), and no far-lane car sits right
- *  beside it while the camera rides along. */
+/** December: the sedan merges into a gap the road keeps for it, no car in either lane within SLOT of it (everything
+ *  moves together, so it rides between the same two cars all the way to the title). */
+const SLOT = 150;
 function buildDecember(story: Story, max: number, id: () => number): Segment {
   const flow = steady(DEC_V);
   const seg = buildRoad('december', S.bank, DURATION + 1, () => gapOf(story.traffic(NEWS.jpm), max), flow, id);
   const dv = dist(flow, MERGE) - (RAMP.x1 - X_IN);
-  const near = seg.road.filter((c) => c.lane === 1).map((c) => c.d0).sort((a, b) => a - b);
-  const i = near.findIndex((d) => d > dv);
-  if (i > 0) {
-    const shift = dv - (near[i - 1] + near[i]) / 2;
-    for (const c of seg.road) if (c.lane === 1) c.d0 += shift;
-  }
-  seg.road = seg.road.filter((c) => c.lane === 1 || Math.abs(c.d0 - dv) > 105);
+  seg.road = seg.road.filter((c) => Math.abs(c.d0 - dv) >= SLOT);
   return seg;
 }
 
@@ -538,8 +591,6 @@ export function planFilm(story: Story): Plan {
   const apr = gapOf(story.trafficMonth('2025-04'), max);
   const may = gapOf(story.traffic(NEWS.essay), max);
   const sep = gapOf(story.traffic(NEWS.forward), max);
-  const normal = gapOf(story.trafficNormal, max);
-  const oct = gapOf(story.traffic(NEWS.funds), max);
   const nov = gapOf(story.trafficMonth('2025-11'), max);
   // Each stack, its top coin's face included, has to fit its vault window, and each hook coin has its beat.
   for (const [k, c] of Object.entries(story.coins)) if (c * Wd.COIN.th + Wd.COIN.ry + 2 > Wd.STACK_ROOM) throw new Error(`The ${k} stack (${c} coins) overflows its vault window.`);
@@ -552,7 +603,7 @@ export function planFilm(story: Story): Plan {
       buildRoad('may', S.anatoly, S.tenant, () => may, steady(V), id),
       buildRoad('sept', S.tenant, S.crash, () => sep, steady(V), id),
       buildStorm(story, max, id),
-      buildRoad('funds', S.funds, S.bank, (τ) => (τ < DAWN[1] ? normal : τ < NOV_AT ? oct : nov), steady(V), id),
+      buildRoad('funds', NOV_AT, S.bank, () => nov, steady(V), id),
       buildDecember(story, max, id),
     ],
   };
@@ -581,23 +632,23 @@ function lookAt(plan: Plan, t: number): Wd.StreetLook {
   const night = nightAt(t);
   const tenant = (moved: boolean, lands: readonly number[], open = 0): Wd.Tenancy => ({ lit: moved ? night : 0, name: 0, lease: 0, coins: coinsAt(lands, t), door: moved ? night : 0, open });
   const swing = t < CUT_WIDE ? 0.9 * easeInOut(prog(t, DOOR.open[0], DOOR.open[1])) * (1 - easeInOut(prog(t, DOOR.shut[0], DOOR.shut[1]))) : 0;
-  const forward = tenant(t >= S.tenant, fwdLands(plan));
   return {
     defi: tenant(true, DEFI_COINS, swing),
     upexi: tenant(true, UPEXI_COINS),
-    // Forward's lights run over its base and its two setbacks (0..3): all of them at once, at night.
-    forward: { ...forward, lit: 3 * forward.lit },
-    funds: { ...tenant(t >= S.bank, []), day: 0 },
-    jpm: { name: 0, lit: t >= S.bank ? 1 : 0, garage: easeInOut(prog(t, GARAGE[0], GARAGE[1])) },
+    forward: tenant(t >= S.tenant, fwdLands(plan)),
+    funds: { ...tenant(t >= S.bank, []), day: 0, bare: t >= QUEUE_CUT && t < S.bank },
+    // The bank's windows stay dark, as on October's night: only its garage lights, as it opens. (Lit, its arches would
+    // pass under the corner's date as the ride sets off.)
+    jpm: { name: 0, frieze: 1 - easeInOut(prog(t, NAME_OUT[0], NAME_OUT[1])), lit: 0, garage: easeInOut(prog(t, GARAGE[0], GARAGE[1])) },
   };
 }
 
 /** A treasury's vault window bars: a sliding gate of steel bars on rails, bunched at the window's right side until its
- *  stack is in, then slid shut across it (`shut` 0..1). */
-function vaultBars(g: G, s: Street, b: Box, shut: number): void {
+ *  stack is in, then slid shut across it (`shut` 0..1), evenly or with each bar's left edge at `at`. */
+function vaultBars(g: G, s: Street, b: Box, shut: number, at?: readonly number[]): void {
   const steel = Wd.lit(s, '#8a92a4');
   const lo = Wd.mix(steel, '#0b0d24', 0.4);
-  const n = 7;
+  const n = at?.length ?? 7;
   const bw = 5;
   const e = easeInOut(clamp(shut));
   g.fillStyle = lo;
@@ -605,7 +656,7 @@ function vaultBars(g: G, s: Street, b: Box, shut: number): void {
   g.fillRect(b.x - 3, b.y + b.h - 6, b.w + 6, 5);
   for (let i = 0; i < n; i++) {
     const open = b.x + b.w - bw - 2 - (n - 1 - i) * 2.6;
-    const closed = b.x + 7 + (i * (b.w - 14 - bw)) / (n - 1);
+    const closed = at?.[i] ?? b.x + 7 + (i * (b.w - 14 - bw)) / (n - 1);
     const x = lerp(open, closed, e);
     g.fillStyle = steel;
     g.fillRect(x, b.y + 2, bw, b.h - 4);
@@ -632,8 +683,9 @@ function hallDoors(g: G, s: Street, t: number): void {
 //
 // Each building to let has a FOR LEASE board hung by its door, at a mover's reach; moving in, the mover takes it down
 // and screws the tenant's nameplate up in its place, cream on dark slate, never lit. FORWARD INDUSTRIES', the largest
-// tenant's, is the widest. Lettering is left off where it would be smaller than 22 px on the stage, and every sign shows
-// whole or not at all.
+// tenant's, is the widest. Lettering is left off where it would be smaller than 22 px on the stage, and a sign shows
+// whole, board and lettering together, or not at all: each fades out as one before a frame's edge or the caption band
+// would cut it, and comes in only once whole. Carried, every sign is drawn big enough to read.
 
 interface PlateSpec {
   lines: readonly string[];
@@ -693,20 +745,20 @@ function placardsOf(g: G, k: Wd.Tenant): { plate: Placard; board: Placard } {
 
 /** What's over the stage this frame (the corner, the alert), for the signs. */
 let covers: readonly Wd.Shield[] = [];
-/** How much of a sign to show: 1 while its box sits EDGE px or more inside the stage and clear of the covers, down to 0
- *  at an edge or under one (as world.ts does for its own lettering). */
-function wholeOnStage(g: G, b: Box): number {
+/** The top of the caption band, the bottom 90 px, which no sign enters. */
+const BAND = H - 90;
+/** How much of a sign to show: 1 while its box sits EDGE px or more inside the stage, above the caption band and clear
+ *  of the covers, down to 0 at an edge or under one, and over a camera move eased over FADE s (as world.ts does for its
+ *  own lettering); one carried has its middle at `moved` at a time. */
+function wholeOnStage(g: G, b: Box, moved?: (t: number) => Pt): number {
   const m = g.getTransform();
   const k = g.canvas.width / W;
-  let room = Infinity;
-  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
-    const sx = (m.a * x + m.c * y + m.e) / k;
-    const sy = (m.b * x + m.d * y + m.f) / k;
-    room = Math.min(room, sx, W - sx, sy, H - sy);
-    [x0, y0, x1, y1] = [Math.min(x0, sx), Math.min(y0, sy), Math.max(x1, sx), Math.max(y1, sy)];
-  }
-  let show = clamp(room / EDGE);
+  const pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(([x, y]) => ({ x: (m.a * x + m.c * y + m.e) / k, y: (m.b * x + m.d * y + m.f) / k }));
+  const inside = (ps: readonly Pt[]) => clamp(Math.min(...ps.map((p) => Math.min(p.x, W - p.x, p.y, BAND - p.y))) / EDGE);
+  let show = Wd.swept(pts, inside, moved);
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   for (const c of covers) {
     if (c.coinsOnly) continue;
     const gap = Math.max(c.x0 - x1, x0 - c.x1, c.y0 - y1, y0 - c.y1);
@@ -716,8 +768,8 @@ function wholeOnStage(g: G, b: Box): number {
 }
 
 /** A placard: dark slate with a cream rule and cream lettering, no light of its own; `screws` of its four corner screws
- *  in (a nameplate), or hung from a nail by a cord (a board). */
-function drawPlacard(g: G, s: Street, p: Placard, a: number, kind: 'plate' | 'board', screws = 0): void {
+ *  in (a nameplate), or a board with its cord (hung from its nail, `nail`, until it's taken down). */
+function drawPlacard(g: G, s: Street, p: Placard, a: number, kind: 'plate' | 'board', screws = 0, nail = false): void {
   if (a <= 0.01) return;
   const { x, y, w, h } = p.box;
   g.save();
@@ -730,10 +782,12 @@ function drawPlacard(g: G, s: Street, p: Placard, a: number, kind: 'plate' | 'bo
     g.lineTo(x + w / 2, y - 12);
     g.lineTo(x + w - 12, y);
     g.stroke();
-    g.fillStyle = Wd.lit(s, '#5d6474');
-    g.beginPath();
-    g.arc(x + w / 2, y - 12, 2.4, 0, TAU);
-    g.fill();
+    if (nail) {
+      g.fillStyle = Wd.lit(s, '#5d6474');
+      g.beginPath();
+      g.arc(x + w / 2, y - 12, 2.4, 0, TAU);
+      g.fill();
+    }
   }
   g.fillStyle = Wd.mix(kind === 'plate' ? '#29303d' : '#2c3040', s.shade, s.dim * 0.4);
   g.beginPath();
@@ -771,38 +825,41 @@ function drawPlacard(g: G, s: Street, p: Placard, a: number, kind: 'plate' | 'bo
   g.restore();
 }
 
-/** A swap at `a`: the board lifts off its nail and drops away over 0.24 s; from a + 0.12 the nameplate rises from the
- *  mover's hand into its place; its four screws go in from a + 0.42, 0.08 s apart. */
+/** A swap at `a` takes SWAP_T s: the board comes off its nail and down the lower lane into the mover's free hand while
+ *  the nameplate goes up from it along the upper lane into the board's place, so neither ever covers the other; from
+ *  a + 0.42 the plate's four screws go in, 0.08 s apart. */
+const SWAP_T = 0.36;
 const SCREWS = [0.42, 0.5, 0.58, 0.66] as const;
-/** A nameplate's size in a mover's hand: small enough that its lettering, under 22 px in every shot, stays off. */
-const HELD = 0.42;
+/** The signs on the walls: each board on its nail until its swap, each nameplate once it's up. (In between, and in the
+ *  movers' hands, the movers draw them.) They hang in one row, so they're measured against the frame's top and bottom
+ *  as the row's tallest sign is: a tilt fades the row out at the caption band together, not board by board. */
 function signs(g: G, s: Street, t: number): void {
+  const half = Math.max(...TENANTS.flatMap((k) => Object.values(placardsOf(g, k)).map((p) => p.box.h))) / 2;
+  const inRow = (b: Box): Box => ({ ...b, y: SIGN_Y - half, h: 2 * half });
   for (const k of TENANTS) {
     const { plate, board } = placardsOf(g, k);
     const a = SWAP[k];
-    // The board, hanging until the swap, then lifted off and dropped away.
-    if (t < a + 0.24) {
-      const off = prog(t, a, a + 0.24);
-      const lift = Math.min(1, off * 4) * 4 - off * off * 34;
-      const b = { ...board, box: { ...board.box, y: board.box.y - lift }, baselines: board.baselines.map((y) => y - lift) };
-      drawPlacard(g, s, b, (1 - off) * wholeOnStage(g, b.box), 'board');
-    }
-    if (t < a + 0.12) continue;
-    // The nameplate: from the mover's hand up into its place, then screwed on.
-    const up = easeOut(prog(t, a + 0.12, a + 0.36));
-    const hand = carryHand(k);
-    const mid = { x: plate.box.x + plate.box.w / 2, y: plate.box.y + plate.box.h / 2 };
-    const sc = lerp(HELD, 1, up);
-    const cx = lerp(hand.x, mid.x, up);
-    const cy = lerp(hand.y, mid.y, up);
-    g.save();
-    g.translate(cx, cy);
-    g.scale(sc, sc);
-    g.translate(-mid.x, -mid.y);
-    const screws = SCREWS.filter((d) => t >= a + d).length;
-    drawPlacard(g, s, plate, wholeOnStage(g, plate.box), 'plate', screws);
-    g.restore();
+    if (t < a) drawPlacard(g, s, board, wholeOnStage(g, inRow(board.box)), 'board', 0, true);
+    else if (t >= a + SWAP_T) drawPlacard(g, s, plate, wholeOnStage(g, inRow(plate.box)), 'plate', SCREWS.filter((d) => t >= a + d).length);
   }
+}
+
+/** A placard in someone's hands or in the air: drawn at `c` of its size, its middle at `at`. */
+interface Carried {
+  p: Placard;
+  kind: 'plate' | 'board';
+  c: number;
+  at: Pt;
+}
+const midOf = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+function drawCarried(g: G, s: Street, it: Carried, moved: (t: number) => Pt): void {
+  const mid = midOf(it.p.box);
+  g.save();
+  g.translate(it.at.x, it.at.y);
+  g.scale(it.c, it.c);
+  g.translate(-mid.x, -mid.y);
+  drawPlacard(g, s, it.p, wholeOnStage(g, it.p.box, moved), it.kind);
+  g.restore();
 }
 
 // --- The people and the vehicles ------------------------------------------------------------------------------------------
@@ -855,52 +912,117 @@ function coinAt(x: number, edge = -Infinity): (g: G) => void {
   };
 }
 
-/** The movers: each stands by its tenant's board facing it, holding the nameplate low until the swap; then steps back.
- *  DeFi Development's is there from the start and walks off left once the plate is up; UPEXI's and Forward's climb out
- *  of their vans' cabs; the hall's is there by the cold morning and walks off left, away from its queue. */
+/** The movers: each stands at the kerb by its tenant's board, facing it, with the nameplate at their side, puts it up in
+ *  the board's place and keeps the board. DeFi Development's is there from the start and walks off left with the board
+ *  once the plate is screwed on; UPEXI's and Forward's climb out of their vans' cabs and, once the plate is up, walk
+ *  back with the board and climb in again, before the hold (out of the wide frames on foot would take seconds); the
+ *  hall's is there by the cold morning. They work at the kerb, in front of the road's pillars, so no pillar cuts what
+ *  they carry. Nothing they carry ever covers their face: close by the board, the plate goes over their head and the
+ *  board comes across in front of them from the chin down; standing back from it (`aside`), the two change places at
+ *  their front, clear of them. */
 interface Mover {
   look: Wd.PersonLook;
   path: Keys;
+  /** In the street over this span, fading in over its first 0.2 s (out of their van's cab, or at the start). */
   show: readonly [number, number];
+  /** Back into their van's cab as `show` ends, fading out over its last 0.2 s (otherwise a cut ends it). */
+  cab?: boolean;
   /** Which way they face at the board. */
   face: 1 | -1;
+  /** Standing a placard's width back from the board, holding what they carry on the board's side. */
+  aside?: boolean;
 }
 const MOVER_A: Wd.PersonLook = { skin: '#c68a5e', coat: '#3e6a8a', hair: '#2a2024' };
 const MOVER_B: Wd.PersonLook = { skin: '#f1c9a5', coat: '#35607e', hair: '#8a5a30' };
 const MOVERS: Record<Wd.Tenant, Mover> = {
-  defi: { look: MOVER_A, path: [[0, 497], [SWAP.defi + 0.95, 497], [CUT_WIDE - 0.2, 380]], show: [0, CUT_WIDE], face: 1 },
-  upexi: { look: MOVER_B, path: [[VAN_U.stop + 0.05, 1000], [SWAP.upexi - 0.05, 948], [SWAP.upexi + 0.95, 948], [SWAP.upexi + 1.5, 986]], show: [VAN_U.stop + 0.05, S.anatoly], face: -1 },
-  forward: { look: MOVER_A, path: [[VAN_F.stop + 0.02, 1360], [SWAP.forward - 0.05, 1284], [SWAP.forward + 0.95, 1284], [SWAP.forward + 1.3, 1316]], show: [VAN_F.stop + 0.02, S.crash], face: -1 },
-  funds: { look: MOVER_B, path: [[MORNING[0], 1486], [SWAP.funds + 0.9, 1486], [SWAP.funds + 2.4, 1330]], show: [MORNING[0], S.bank], face: 1 },
+  // Standing aside: DeFi Development's a placard's width left of its board, so it walks off with the board behind it,
+  // the two out of the frame together before the camera tilts up; UPEXI's by the van's cab, right of its board; the
+  // hall's in front of the pillar left of its board, clear of Forward's doorway behind them, walking off left with the
+  // board once the plate is up, gone by the cut in to the queue.
+  defi: { look: MOVER_A, path: [[0, 450], [SWAP.defi + SWAP_T + 0.34, 450], [SWAP.defi + 2.35, 320]], show: [0, CUT_WIDE], face: 1, aside: true },
+  upexi: { look: MOVER_B, path: [[VAN_U.stop + 0.05, 1036], [SWAP.upexi + 0.7, 1036], [SWAP.upexi + 0.95, 1052]], show: [VAN_U.stop + 0.05, SWAP.upexi + 1], face: -1, aside: true, cab: true },
+  forward: { look: MOVER_A, path: [[VAN_F.stop + 0.02, 1350], [SWAP.forward - 0.05, 1284], [SWAP.forward + 0.46, 1284], [SWAP.forward + 1, 1350]], show: [VAN_F.stop + 0.02, SWAP.forward + 1.05], face: -1, cab: true },
+  funds: { look: MOVER_B, path: [[MORNING[0], 1378], [SWAP.funds + SWAP_T + 0.2, 1378], [QUEUE_CUT + 1.5, 1230]], show: [MORNING[0], QUEUE_CUT], face: 1, aside: true },
 };
 const MOVER_K = 1;
-/** Where a mover holds the nameplate before it goes up: their free hand. */
-function carryHand(k: Wd.Tenant): Pt {
-  const m = MOVERS[k];
-  const x = along(m.path, SWAP[k]).x;
-  return { x: x - 22 * MOVER_K * m.face, y: FAR_WALK - 2 - 48 * MOVER_K };
+const MOVER_Y = Wd.KERB;
+/** What a mover carries rides at their side, its near edge NEAR px from their middle, its foot at CARRY_FOOT (clear of
+ *  a van's box beside it): the nameplate before the swap and the board after, on the side behind them as they face the
+ *  board (aside, on the board's side). It stays on that side when they turn, so it never jumps from hand to hand. */
+const NEAR = 12;
+const CARRY_FOOT = 670;
+/** Carried, a placard is drawn as small as keeps its lettering LEGIBLE px on the stage in every frame it's carried in. */
+const LEGIBLE = 22.5;
+/** The least zoom over [t0, t1). */
+function leastZoom(t0: number, t1: number): number {
+  let z = Infinity;
+  for (let t = t0; t < t1 - 0.005; t += 0.02) z = Math.min(z, keyedShot(t).zoom);
+  return z;
 }
-function movers(g: G, s: Street, t: number, far: Placed[]): void {
+const CARRY = Object.fromEntries(
+  TENANTS.map((k) => {
+    const m = MOVERS[k];
+    return [k, { plate: Math.min(1, LEGIBLE / (PLATES[k].size * leastZoom(m.show[0], SWAP[k]))), board: Math.min(1, LEGIBLE / (BOARD.size * leastZoom(SWAP[k], m.show[1]))) }];
+  }),
+) as Record<Wd.Tenant, { plate: number; board: number }>;
+/** The swap's two lanes: the plate's over the board's, LANE_GAP apart. Aside, both lie between the road's deck and the
+ *  kerb; close by, the plate's clears the mover's hair and the board's starts at their chin, so their face shows. */
+const LANE_TOP = 584;
+const LANE_FOOT = 710;
+const LANE_GAP = 6;
+const HAIR = MOVER_Y - 72 * MOVER_K;
+const CHIN = MOVER_Y - 53 * MOVER_K;
+/** Where a mover at x carries a placard at c of its size, on `side`. */
+const carriedAt = (x: number, side: number, p: Placard, c: number): Pt => ({ x: x + side * (NEAR + (p.box.w * c) / 2), y: CARRY_FOOT - (p.box.h * c) / 2 });
+/** What a mover at x holds at t: the nameplate, the two in the swap, then the board. In the swap the board comes off
+ *  its nail, shrinking to its carried size, and drops to the lower lane, the plate rises to the upper; only once both
+ *  are in their lanes do they pass each other, then the board comes up into the hand and the plate settles into the
+ *  board's place, growing to its own size. */
+function carriedOf(g: G, k: Wd.Tenant, x: number, t: number): Carried[] {
+  const { plate, board } = placardsOf(g, k);
+  const m = MOVERS[k];
+  const a = SWAP[k];
+  const c = CARRY[k];
+  const side = m.aside ? m.face : -m.face;
+  if (t < a) return [{ p: plate, kind: 'plate', c: c.plate, at: carriedAt(x, side, plate, c.plate) }];
+  if (t >= a + SWAP_T) return [{ p: board, kind: 'board', c: c.board, at: carriedAt(x, side, board, c.board) }];
+  const u = prog(t, a, a + SWAP_T);
+  const hp = plate.box.h * c.plate;
+  const hb = board.box.h * c.board;
+  const split = (LANE_TOP + hp + LANE_FOOT - hb) / 2;
+  const hi = m.aside ? split - LANE_GAP / 2 - hp / 2 : HAIR - LANE_GAP / 2 - hp / 2;
+  const lo = m.aside ? split + LANE_GAP / 2 + hb / 2 : CHIN + hb / 2;
+  const across = smooth(clamp((u - 0.1) / 0.7));
+  const off = smooth(clamp(u / 0.25));
+  const on = smooth(clamp((u - 0.75) / 0.25));
+  const lane = (from: number, at: number, to: number) => (u < 0.75 ? lerp(from, at, off) : lerp(at, to, on));
+  const b0 = midOf(board.box);
+  const b1 = carriedAt(x, side, board, c.board);
+  const p0 = carriedAt(x, side, plate, c.plate);
+  const p1 = midOf(plate.box);
+  return [
+    { p: board, kind: 'board', c: lerp(1, c.board, off), at: { x: lerp(b0.x, b1.x, across), y: lane(b0.y, lo, b1.y) } },
+    { p: plate, kind: 'plate', c: lerp(c.plate, 1, on), at: { x: lerp(p0.x, p1.x, across), y: lane(p0.y, hi, p1.y) } },
+  ];
+}
+function movers(g: G, s: Street, t: number, street: Placed[]): void {
   for (const k of TENANTS) {
     const m = MOVERS[k];
     if (t < m.show[0] || t >= m.show[1]) continue;
     const p = along(m.path, t);
     const face = p.moving ? p.dir : m.face;
-    const fade = easeOut(prog(t, m.show[0], m.show[0] + 0.2));
-    const plate = placardsOf(g, k).plate;
-    const carry = t < SWAP[k] + 0.12 ? held(face, (gg) => {
-      gg.save();
-      gg.scale(HELD, HELD);
-      gg.translate(-(plate.box.x + plate.box.w / 2), -(plate.box.y + plate.box.h / 2));
-      drawPlacard(gg, s, plate, 1, 'plate');
-      gg.restore();
-    }) : undefined;
-    far.push({
-      y: FAR_WALK,
+    const fade = easeOut(prog(t, m.show[0], m.show[0] + 0.2)) * (m.cab ? 1 - smooth(prog(t, m.show[1] - 0.2, m.show[1])) : 1);
+    const items = carriedOf(g, k, p.x, t);
+    // The hand behind them holds what's on that side; turned round, the raised hand holds it.
+    const behind = items.some((it) => (it.at.x - p.x) * face < 0);
+    street.push({
+      y: MOVER_Y,
       draw: () => {
         g.save();
         g.globalAlpha *= fade;
-        Wd.drawPerson(g, s, p.x, FAR_WALK - 2, MOVER_K, m.look, { face, open: 0, up: p.moving ? 0 : 0.25, walk: p.moving ? t * 9 + k.length : NaN, wind: 0, carry }, t);
+        Wd.drawPerson(g, s, p.x, MOVER_Y, MOVER_K, m.look, { face, open: 0, up: p.moving ? 0 : 0.25, walk: p.moving ? t * 9 + k.length : NaN, wind: 0, carry: behind ? () => {} : undefined }, t);
+        // Where each is carried to at a time, so it fades as it's carried out of the frame (on its wall, off the mover).
+        for (const it of items) drawCarried(g, s, it, (τ) => carriedOf(g, k, along(m.path, τ).x, τ).find((o) => o.p === it.p)?.at ?? midOf(it.p.box));
         g.restore();
       },
     });
@@ -926,17 +1048,30 @@ function hookSuit(g: G, s: Street, t: number, far: Placed[]): void {
   });
 }
 
-/** Ep 4's drivers, one in each treasury's doorway as the gale drops: none of the big vaults sold. */
+/** Ep 4's drivers, one stepping out into each treasury's doorway as the gale drops, on "None", "big" and "vaults", and
+ *  standing there: none of the big vaults sold. */
 const SUITS: readonly Wd.PersonLook[] = [
   { skin: '#8d5a3b', coat: '#232a3c', hair: '#141016', tie: '#3a5aa0' },
   { skin: '#e0a878', coat: '#36373f', hair: '#8a8a92', tie: '#6a3a7a' },
   { skin: '#f1c9a5', coat: '#2c3140', hair: '#3a2a20', tie: '#9a2a3a' },
 ];
 const DOORWAYS = [F.defi.door, F.upexi.door, F.forward.door] as const;
+const SUITS_OUT = [B.none, word('funds', 'big'), word('funds', 'vaults')] as const;
 function doorwaySuits(g: G, s: Street, t: number, far: Placed[]): void {
-  if (t < S.funds || t >= S.bank) return;
+  if (t < SUITS_OUT[0] || t >= S.bank) return;
   for (const [i, d] of DOORWAYS.entries()) {
-    far.push({ y: FAR_WALK - 1, draw: () => Wd.drawPerson(g, s, d.x + d.w / 2, FAR_WALK - 3, 1, SUITS[i], { face: i === 1 ? -1 : 1, open: 0, up: 0, walk: NaN, wind: 0 }, t) });
+    // Out of the dark inside onto the doorstep: the hook's suit going in at its door, the other way.
+    const u = easeOut(prog(t, SUITS_OUT[i], SUITS_OUT[i] + 0.4));
+    if (u <= 0) continue;
+    far.push({
+      y: FAR_WALK - 1,
+      draw: () => {
+        g.save();
+        g.globalAlpha *= u;
+        Wd.drawPerson(g, s, d.x + d.w / 2, FAR_WALK - 3 - 3 * (1 - u), 1 - 0.06 * (1 - u), SUITS[i], { face: i === 1 ? -1 : 1, open: 0, up: 0, walk: u < 1 ? t * 9 : NaN, wind: 0 }, t);
+        g.restore();
+      },
+    });
   }
 }
 
@@ -996,46 +1131,52 @@ function queue(g: G, s: Street, t: number, far: Placed[]): void {
 }
 
 /** A moving van's place: driving left along the far lane at v, braking evenly to a stop at `x` at `stop`. */
-function vanX(stop: number, x: number, brake: number, v: number, t: number): { x: number; brake: number } {
+function vanX(stop: number, x: number, brake: number, v: number, t: number): number {
   const b = stop - brake;
   const half = (v * brake) / 2;
-  if (t >= stop) return { x, brake: 1 - prog(t, stop + 0.6, stop + 1.2) };
-  if (t >= b) return { x: x + half * (1 - (t - b) / brake) ** 2, brake: 1 };
-  return { x: x + half + v * (b - t), brake: 0 };
+  if (t >= stop) return x;
+  if (t >= b) return x + half * (1 - (t - b) / brake) ** 2;
+  return x + half + v * (b - t);
 }
 /** Forward's van: in at the right edge on "largest", slowing evenly to its stop. */
-function fwdVanX(t: number): { x: number; brake: number } {
+function fwdVanX(t: number): number {
   const u = prog(t, VAN_F.enter, VAN_F.stop);
   const span = VAN_F.stop - VAN_F.enter;
-  return { x: VAN_F.x + VAN_F.d0 * (1 - u) ** 2 + (t < VAN_F.enter ? (2 * VAN_F.d0 * (VAN_F.enter - t)) / span : 0), brake: t < VAN_F.stop + 0.6 ? 1 : 0 };
+  return VAN_F.x + VAN_F.d0 * (1 - u) ** 2 + (t < VAN_F.enter ? (2 * VAN_F.d0 * (VAN_F.enter - t)) / span : 0);
 }
 function movingVans(g: G, s: Street, t: number, street: Placed[]): void {
-  const draw = (x: number, long: number, brake: number) => () => {
+  const draw = (x: number, long: number) => () => {
     g.save();
     g.translate(x, 0);
     g.scale(-1, 1);
-    Wd.drawMovingVan(g, s, 0, LANE.far, 1, long, brake);
+    Wd.drawMovingVan(g, s, 0, LANE.far, 1, long);
     g.restore();
   };
-  if (t >= CUT_WIDE - 0.5 && t < S.anatoly) {
-    const p = vanX(VAN_U.stop, VAN_U.x, VAN_U.brake, VAN_U.v, t);
-    street.push({ y: LANE.far, draw: draw(p.x, VAN_U.long, p.brake) });
-  }
-  if (t >= S.tenant && t < S.crash) {
-    const p = fwdVanX(t);
-    street.push({ y: LANE.far, draw: draw(p.x, VAN_F.long, p.brake) });
-  }
+  if (t >= CUT_WIDE - 0.5 && t < S.anatoly) street.push({ y: LANE.far, draw: draw(vanX(VAN_U.stop, VAN_U.x, VAN_U.brake, VAN_U.v, t), VAN_U.long) });
+  if (t >= S.tenant && t < S.crash) street.push({ y: LANE.far, draw: draw(fwdVanX(t), VAN_F.long) });
 }
 
 /** Ep 4's black sedans, parked in a row in the street's near lane as Ep 4 left them, facing the way they came in; they
  *  never drive on the road, until in December the first, its driver at the wheel all year, pulls out for JPMorgan's
- *  garage and ramp. */
+ *  garage and ramp. Each month they're parked where its frames keep them whole above the captions or out of the frame
+ *  altogether: none in the hook's close, September's frame or October's (the gale's bets blow off a bare street; over
+ *  the sedans' roofs they'd read as parking tickets, and the funds are the same shot), and in December the
+ *  rest of the row left of JPMorgan's garage, so the ride leaves them behind. */
 const SEDANS = [650, 762, 874, 986] as const;
 const SEDAN_K = 0.9;
 const DRIVER_SKIN = '#5e3a28';
 const parkedSkin = ['#f1c9a5', '#8d5a3b', '#e0a878'];
+/** Where the row is parked from each time on, the first with its driver (none: out of the frame). */
+const PARKED: readonly (readonly [number, readonly number[]])[] = [
+  [0, []],
+  [CUT_WIDE, SEDANS],
+  [S.tenant, []],
+  [S.bank, [SEDANS[0], -370, -258, -146]],
+];
 function sedans(g: G, s: Street, t: number, street: Placed[]): void {
-  for (const [k, x] of SEDANS.entries()) {
+  let row: readonly number[] = [];
+  for (const [from, xs] of PARKED) if (t >= from) row = xs;
+  for (const [k, x] of row.entries()) {
     if (k === 0 && t >= DRIVE.pull) continue;
     street.push({ y: LANE.near, draw: () => Wd.drawParkedSedan(g, s, x, LANE.near, SEDAN_K, k === 0 ? DRIVER_SKIN : parkedSkin[k - 1], k === 0) });
   }
@@ -1099,58 +1240,84 @@ function drawSedan(g: G, s: Street, c: Car): void {
 // --- The gale's bets ----------------------------------------------------------------------------------------------------
 
 /** A bet lying in the street (most of the crash's bets were off Solana's road, so they blow off the street, not off
- *  it), torn up by the gale at `lift` and swept away up and to the right, tumbling, into the dark. */
+ *  it), a ticket big enough to read as a betting slip on a phone, skidding along in the gale until it's torn up at
+ *  `lift` from (x0, y0), turned `rot`, and swept off to the right out of the frame within `gone` s along its lane of air
+ *  (`fly`), standing up and tumbling end over end. None ever crosses a nameplate or the caption band. */
 interface Slip {
   x0: number;
   y0: number;
+  fly: number;
   lift: number;
+  gone: number;
   rot: number;
   spin: number;
   phase: number;
-  vx: number;
-  vy: number;
 }
+/** How big a bet is drawn (80 by 52 in the gale's frame, reaching 47 across from its middle and 34 up or down, turned
+ *  as far as it turns); the lanes the bets lie in and are blown along; and where they lie, a pair to each wave, right
+ *  one first. They lie in the bare street's two lanes and stand up into the air, the far lane's at 724 and the near
+ *  lane's at 742, each well under the lowest nameplate's foot, Forward's (673), and over the caption band. Each lies
+ *  clear of the next and of the lamp posts until it lifts, skidding included; of each pair the right one is gone before
+ *  the left, blown along after it, gets there. */
+const SLIP_K = 2.25;
+const SLIP_LANES = {
+  far: { y: 731, fly: 724 },
+  near: { y: 765, fly: 742 },
+} as const;
+const SLIP_RESTS = [
+  [[1450, 'far'], [1300, 'near']],
+  [[1190, 'far'], [940, 'near']],
+  [[690, 'far'], [570, 'near']],
+] as const;
+/** How soon a bet is torn up into its lane of air, before the gale sweeps it off. */
+const SLIP_RISE = 0.2;
+/** Past the gale's frame on the right, where every bet has blown to by `gone`. */
+const SLIP_OUT = 1700;
 function planSlips(): Slip[] {
-  const out: Slip[] = [];
-  let i = 0;
-  for (const [t0, span, n] of SLIP_WAVES) {
-    for (let k = 0; k < n; k++, i++) {
-      const pave = hash(i * 9.1) < 0.3;
-      out.push({
-        x0: lerp(380, 1340, hash(i * 3.7 + 1)),
-        y0: pave ? lerp(703, 709, hash(i * 2.2)) : lerp(718, 772, hash(i * 5.3 + 2)),
-        lift: t0 + span * hash(i * 7.9 + 3),
-        rot: (hash(i * 4.4) - 0.5) * 2.4,
+  return SLIP_WAVES.flatMap(([t0, span], w) =>
+    SLIP_RESTS[w].map(([rest, lane], side) => {
+      const i = 2 * w + side;
+      const ln = SLIP_LANES[lane];
+      const lift = t0 + (span * (0.5 + side)) / 2;
+      // It lifts where it has skidded to from where it lay.
+      const x0 = rest + SKID.v * skidded(lift);
+      return {
+        x0,
+        y0: ln.y,
+        fly: ln.fly,
+        lift,
+        gone: clamp((SLIP_OUT - x0) / 500, 0.7, SLIP_GONE),
+        rot: (hash(i * 4.4) - 0.5) * 0.4,
         spin: hash(i * 6.1) < 0.5 ? -1 : 1,
         phase: hash(i * 8.3) * TAU,
-        vx: 230 + 140 * hash(i * 1.9),
-        vy: 120 + 90 * hash(i * 2.7),
-      });
-    }
-  }
-  return out;
+      };
+    }),
+  );
 }
-/** The bets still lying in the street, ruffling as the gale rolls in. */
+/** The bets still lying in the street, laid flat on it, shivering as the gale rolls in, then skidding along to where
+ *  they lift. */
 function lyingSlips(g: G, plan: Plan, t: number): void {
   if (t < S.crash || t >= S.funds) return;
-  const ruffle = galeAt(t);
+  const gale = galeAt(t);
   for (const sl of plan.slips) {
     if (t >= sl.lift) continue;
-    Wd.drawSlip(g, sl.x0, sl.y0, sl.rot + 0.07 * ruffle * Math.sin(t * 17 + sl.phase), 1.4, 1);
+    const shiver = gale * Math.sin(t * 19 + sl.phase);
+    const back = skidded(sl.lift) - skidded(t);
+    Wd.drawSlip(g, sl.x0 - SKID.v * back + 1.5 * shiver, sl.y0, sl.rot - sl.spin * SKID.turn * back + 0.05 * shiver, 0, 1, SLIP_K, 1);
   }
 }
-/** The bets in the air, in front of everything but our pavement, fading as they rise into the dark. */
+/** The bets in the air, blown along the street (behind our kerb's lamp posts): each is torn up into its lane of air
+ *  first, standing right up, then swept right, tumbling, faster and faster, out of the frame by its `gone`. */
 function flyingSlips(g: G, plan: Plan, t: number): void {
   if (t < S.crash || t >= S.funds) return;
   for (const sl of plan.slips) {
     const u = t - sl.lift;
-    if (u < 0) continue;
-    const settle = Math.min(1, 2 * u);
-    const x = sl.x0 + sl.vx * u + 90 * u * u + 18 * Math.sin(3.2 * u + sl.phase) * settle;
-    const y = sl.y0 - sl.vy * u - 30 * u * u + 9 * Math.sin(4.1 * u + sl.phase) * settle;
-    const a = clamp((y - 300) / 120) * clamp(u * 10);
-    if (a <= 0.01) continue;
-    Wd.drawSlip(g, x, y, sl.rot + sl.spin * 4.5 * u, 1.25 + 6.5 * u, a);
+    if (u < 0 || u > sl.gone + 0.1) continue;
+    const up = easeOut(clamp(u / SLIP_RISE));
+    const x = sl.x0 + (SLIP_OUT - sl.x0) * (u / sl.gone) ** 2.2;
+    const y = lerp(sl.y0, sl.fly, up) + 2 * up * Math.sin(sl.phase + 11 * u);
+    const rot = lerp(sl.rot, 0.2 * Math.sin(sl.phase + 7 * u * sl.spin), up);
+    Wd.drawSlip(g, x, y, rot, 1.25 + 9 * u, 1, SLIP_K, 1 - up);
   }
 }
 
@@ -1162,7 +1329,7 @@ function drawTraffic(g: G, plan: Plan, seg: Segment, t: number, s: Street, vx: r
     const x = xOf(seg, c, t);
     if (x < X_IN - 10 || x > X_OUT || x < vx[0] - 90 || x > vx[1] + 90) continue;
     const lane = LANES[c.lane];
-    items.push({ y: lane.y, draw: () => Wd.drawCar(g, x, lane.y, lane.s, { color: bodyOf(c.id), driver: driverOf(c.id), lights: s.lit, look: 0.5 }, s) });
+    items.push({ y: lane.y, draw: () => Wd.drawCar(g, x, lane.y, lane.s, { color: bodyOf(c.id), driver: driverOf(c.id), lights: 0, look: 0.5 }, s) });
   }
   if (seg.kind === 'december' && t >= MERGE) {
     const c = sedanAt(plan, t);
@@ -1174,41 +1341,27 @@ function drawTraffic(g: G, plan: Plan, seg: Segment, t: number, s: Street, vx: r
 
 // --- The world -----------------------------------------------------------------------------------------------------------
 
-/** A lamp post on our kerb in front of each pillar, shaking on its post in the gale. */
+/** October's two lamp posts on our kerb, either side of UPEXI's, shaking on their posts in the gale and settling as it
+ *  drops. They stand only in October's shot, whose frames end them above the captions with no car parked in the
+ *  street (the queue's frame is past them); elsewhere a post would run down into the captions or through a car, so
+ *  there are none. */
+const LAMP_POSTS = [800, 1066] as const;
+/** They stand on the kerb stone, this far above where a post's foot is drawn, so every October frame ends them above
+ *  the caption band. */
+const LAMP_LIFT = 8;
 function lamps(g: G, s: Street, w: Weather, t: number, x0: number, x1: number): void {
-  const foot = Wd.NEAR_KERB + 14;
-  for (const [i, x] of PILLARS.entries()) {
+  if (t < S.crash || t >= S.bank) return;
+  const foot = Wd.NEAR_KERB + 14 - LAMP_LIFT;
+  for (const [i, x] of LAMP_POSTS.entries()) {
     if (x < x0 - 40 || x > x1 + 40) continue;
     const shake = w.gale * (0.032 * Math.sin(t * 14.5 + i * 2.1) + 0.016 * Math.sin(t * 31 + i * 4.7));
     g.save();
     g.translate(x, foot);
     g.rotate(shake);
-    g.translate(-x, -foot);
+    g.translate(-x, -foot - LAMP_LIFT);
     Wd.drawLampPost(g, s, x, w.lamps);
     g.restore();
   }
-}
-
-/** The district's skyline, its far windows left dark under the corner, where a lit one would read as a stray mark by the
- *  date: drawn twice, each clipped to its side of the corner, so its haze lies on every pixel once. */
-function skyline(g: G, s: Street, sh: Shot, x0: number, x1: number): void {
-  const cx = sh.focus.x + (CORNER.x0 - W / 2) / sh.zoom;
-  const cy = sh.focus.y + (CORNER.y0 - H / 2) / sh.zoom;
-  const cw = (CORNER.x1 - CORNER.x0) / sh.zoom;
-  const ch = (CORNER.y1 - CORNER.y0) / sh.zoom;
-  g.save();
-  g.beginPath();
-  g.rect(x0 - 10, -1e4, x1 - x0 + 20, 2e4);
-  g.rect(cx, cy, cw, ch);
-  g.clip('evenodd');
-  Wd.drawSkyline(g, s, x0, x1);
-  g.restore();
-  g.save();
-  g.beginPath();
-  g.rect(cx, cy, cw, ch);
-  g.clip();
-  Wd.drawSkyline(g, { ...s, lit: 0 }, x0, x1);
-  g.restore();
 }
 
 function drawWorld(g: G, plan: Plan, t: number, s: Street, sh: Shot): void {
@@ -1216,7 +1369,9 @@ function drawWorld(g: G, plan: Plan, t: number, s: Street, sh: Shot): void {
   const w = weatherAt(t);
   const look = lookAt(plan, t);
   Wd.drawSky(g, s, t, x0, x1, w.clouds, 0);
-  skyline(g, s, sh, x0, x1);
+  // The district's far skyline, its windows dark: a lit one passing under the corner would read as a stray mark beside
+  // the date.
+  Wd.drawSkyline(g, { ...s, lit: Math.min(s.lit, 0.5) }, x0, x1);
   // JPMorgan's sedan, in its garage's bay while it turns round.
   const car = t >= DRIVE.pull ? sedanAt(plan, t) : undefined;
   Wd.drawBuildings(g, s, t, look, sh.zoom, x0, x1, car?.on === 'garage' ? () => drawSedan(g, s, car) : undefined);
@@ -1226,11 +1381,11 @@ function drawWorld(g: G, plan: Plan, t: number, s: Street, sh: Shot): void {
   hallDoors(g, s, t);
   Wd.drawFarPavement(g, s, x0, x1);
   signs(g, s, t);
-  // The far pavement's people, and the sedan at the garage's door, behind the road's pillars.
+  // The far pavement's people, and the sedan at the garage's door, behind the road's pillars; the movers at the kerb.
   const far: Placed[] = [];
   const street: Placed[] = [];
   if (t < S.anatoly) hookSuit(g, s, t, far);
-  movers(g, s, t, far);
+  movers(g, s, t, street);
   doorwaySuits(g, s, t, far);
   queue(g, s, t, far);
   if (car?.on === 'street') (car.y <= Wd.KERB ? far : street).push({ y: car.y, draw: () => drawSedan(g, s, car) });
@@ -1239,9 +1394,11 @@ function drawWorld(g: G, plan: Plan, t: number, s: Street, sh: Shot): void {
   drawRoad(g, s, x0, x1);
   const seg = segAt(plan, t);
   if (seg) drawTraffic(g, plan, seg, t, s, [x0, x1]);
-  // Under the road: the street and the bets lying in it, the vans and the sedans; then the ramp.
+  // Under the road: the street and the bets lying in it and blowing along it, the movers, the vans and the sedans; then
+  // the ramp.
   Wd.drawStreet(g, s, x0, x1);
   lyingSlips(g, plan, t);
+  flyingSlips(g, plan, t);
   movingVans(g, s, t, street);
   sedans(g, s, t, street);
   street.sort((a, b) => a.y - b.y);
@@ -1250,19 +1407,20 @@ function drawWorld(g: G, plan: Plan, t: number, s: Street, sh: Shot): void {
   if (car?.on === 'ramp') drawSedan(g, s, car);
   Wd.drawNearPavement(g, s, x0, x1);
   lamps(g, s, w, t, x0, x1);
-  flyingSlips(g, plan, t);
 }
 
 // --- Anatoly, over his shoulder -----------------------------------------------------------------------------------------
 //
-// May: we sit low behind Anatoly at his café table, his laptop on the table in front of him, its screen to him and to
-// us, and beyond them across the street NASDAQ's tower, its name dark and its ticker running. The road is out of the
-// shot, below the table's far edge. He's drawn on the stage, in front of the world.
+// May: we sit low behind Anatoly at his café table, under the café's awning, his laptop on the table in front of him,
+// its screen to him and to us, and beyond them across the street NASDAQ's tower, its name dark and its ticker running.
+// The road is out of the shot, below the table's far edge. He, his table and the awning are drawn on the stage, in
+// front of the world, and stay put as the camera pushes in on the tower. His hand on the keys and the laptop's deck
+// stand above the caption band.
 
-const CAFE_FG = { neck: { x: 300, y: 616 }, k: 1.18, laptop: { x: 905, y: 638 } } as const;
+const CAFE_FG = { neck: { x: 300, y: 616 }, k: 1.18, laptop: { x: 905, y: 598 } } as const;
 const TABLE_EDGE = (g: G) => {
-  g.moveTo(-20, 618);
-  g.quadraticCurveTo(640, 586, 1300, 618);
+  g.moveTo(-20, 578);
+  g.quadraticCurveTo(640, 546, 1300, 578);
 };
 function cafeTable(g: G, s: Street): void {
   const shape = () => {
@@ -1275,7 +1433,7 @@ function cafeTable(g: G, s: Street): void {
   g.fillStyle = Wd.lit(s, '#ece6d8');
   shape();
   g.fill();
-  const near = g.createLinearGradient(0, 600, 0, 720);
+  const near = g.createLinearGradient(0, 560, 0, 720);
   near.addColorStop(0, 'rgba(90, 60, 70, 0)');
   near.addColorStop(1, 'rgba(90, 60, 70, 0.24)');
   g.fillStyle = near;
@@ -1488,6 +1646,23 @@ function cafeShot(g: G, s: Street, t: number): void {
   laptop(g, s, t);
   tolyBack(g, s, t, up, 1 - up);
 }
+/** The café's awning over us, seen from under it: plain canvas in shade across the top of the frame, a little lighter
+ *  toward its hem where the morning comes through, the hem's scallops well under the corner, so the date and the series
+ *  mark sit on the plain canvas; out of the sun, so it's drawn over May's warm light. */
+const AWNING = { hem: 118, scallop: 80, dip: 14 } as const;
+function cafeAwning(g: G, s: Street): void {
+  const shade = g.createLinearGradient(0, 0, 0, AWNING.hem + AWNING.dip);
+  shade.addColorStop(0, Wd.lit(s, '#1f2f2a'));
+  shade.addColorStop(1, Wd.lit(s, '#2f473f'));
+  g.fillStyle = shade;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(W, 0);
+  g.lineTo(W, AWNING.hem);
+  for (let x = W; x > 0; x -= AWNING.scallop) g.quadraticCurveTo(x - AWNING.scallop / 2, AWNING.hem + 2 * AWNING.dip, x - AWNING.scallop, AWNING.hem);
+  g.closePath();
+  g.fill();
+}
 
 /** May's morning sun, up to the left over the street, warming the frame from its top left. */
 function drawMaySun(g: G, t: number): void {
@@ -1550,17 +1725,20 @@ function chip(t: number): { text: string; a: number } | null {
 
 // --- The end card --------------------------------------------------------------------------------------------------------
 
-/** Under the title: one of the street's lamp posts on a clear December night, lit, which goes out at the end. */
+/** Under the title, the film's emblem: one of its vault windows on a clear December night, lit, its stack kept behind
+ *  its bars and the last coin coming down onto it face on, its SOL clear between the two middle bars. It fades in with
+ *  the card and is otherwise still. The window's box, its frame's foot at 0; and the bars' left edges, from its middle. */
+const EMBLEM = { x: 640, foot: 602, k: 1.16, box: { x: -56, y: -131, w: 112, h: 124 }, coins: 4.7, bars: [-49, -32, 27, 44] } as const;
 function endCardStage(g: G, t: number): void {
   const a = easeOut(prog(t, TITLE_AT + 0.8, TITLE_AT + 1.4));
   if (a <= 0.01) return;
-  const on = T.switchOn(t, TITLE_AT + 1.0) * (t < LIGHTS_OUT ? 1 : t < LIGHTS_OUT + 0.08 ? 0.4 : 0);
+  const b = EMBLEM.box;
   g.save();
   g.globalAlpha *= a;
-  g.translate(640, 606);
-  g.scale(0.78, 0.78);
-  g.translate(-640, -(Wd.NEAR_KERB + 14));
-  Wd.drawLampPost(g, DECEMBER, 640, on);
+  g.translate(EMBLEM.x, EMBLEM.foot);
+  g.scale(EMBLEM.k, EMBLEM.k);
+  Wd.vaultWindow(g, DECEMBER, b, { lit: 1, name: 0, lease: 0, coins: EMBLEM.coins, door: 0, open: 0 }, EMBLEM.k);
+  vaultBars(g, DECEMBER, b, 1, EMBLEM.bars.map((x) => b.x + b.w / 2 + x));
   g.restore();
 }
 
@@ -1571,9 +1749,10 @@ export function drawFrame(g: G, plan: Plan, t: number, state: FrameState): void 
   const s = lightAt(t);
   const card = cardAt(t);
   covers = [{ ...CORNER, a: markAlpha(t) }, ...(card ? [card] : [])];
-  Wd.shielded(covers, () => withShot(g, sh, () => drawWorld(g, plan, t, s, sh)));
+  Wd.shielded(covers, () => withShot(g, sh, () => drawWorld(g, plan, t, s, sh)), t >= RIDE_IN[0] ? RIDE.coinText : undefined, sweepAt(plan, t));
   if (t >= S.anatoly && t < S.tenant) cafeShot(g, s, t);
   drawMaySun(g, t);
+  if (t >= S.anatoly && t < S.tenant) cafeAwning(g, s);
   T.drawVignette(g);
   T.drawHud();
   labels(g, t);
@@ -1699,10 +1878,8 @@ export function buildCues(plan: Plan): Cue[] {
   // The close: "Wall Street moved in".
   cue(B.moved, 'chime', 0.26, 3);
   cue(B.movedIn + 0.12, 'chime', 0.22, 2);
-  // The title, and the lamp on and off.
+  // The title.
   cue(TITLE_AT, 'shimmer', 0.6);
   cue(TITLE_AT + 0.2, 'chime', 0.8, 0);
-  cue(TITLE_AT + 1.0, 'click', 0.6);
-  cue(LIGHTS_OUT, 'click', 0.5);
   return c.sort((a, b) => a.t - b.t);
 }

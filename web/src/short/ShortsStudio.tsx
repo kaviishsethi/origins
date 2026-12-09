@@ -14,6 +14,7 @@ const FILMS: Record<string, LazyExoticComponent<ComponentType>> = {
   'the-top': lazy(() => import('./episodes/theTop/TheTopEpisode.tsx').then((m) => ({ default: m.TheTopEpisode }))),
   'wall-street-moves-in': lazy(() => import('./episodes/wallStreet/WallStreetEpisode.tsx').then((m) => ({ default: m.WallStreetEpisode }))),
   'busiest-ever': lazy(() => import('./episodes/busiestEver/BusiestEverEpisode.tsx').then((m) => ({ default: m.BusiestEverEpisode }))),
+  'still-open': lazy(() => import('./episodes/stillOpen/StillOpenEpisode.tsx').then((m) => ({ default: m.StillOpenEpisode }))),
 };
 
 const STORIES_SCENES: readonly ParallaxSceneSpec[] = [

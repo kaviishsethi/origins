@@ -2,7 +2,7 @@
 import type { Narration } from '../../engine/narrated.ts';
 
 export const NARRATION: Narration = {
- "duration": 57.086,
+ "duration": 56.386,
  "lines": [
   {
    "id": "hook",
@@ -108,7 +108,7 @@ export const NARRATION: Narration = {
     {
      "text": "Until February 2024.",
      "start": 11.55,
-     "end": 13.49
+     "end": 13.51
     }
    ],
    "words": [
@@ -124,438 +124,438 @@ export const NARRATION: Narration = {
     },
     {
      "text": "2024.",
-     "start": 13.49,
-     "end": 13.49
+     "start": 13.51,
+     "end": 13.51
     }
    ]
   },
   {
    "id": "going",
-   "start": 15.363,
-   "end": 17.805,
+   "start": 14.663,
+   "end": 17.105,
    "caption": "After that, it kept going.",
    "chunks": [
     {
      "text": "After that,",
-     "start": 15.363,
-     "end": 16.153
+     "start": 14.663,
+     "end": 15.453
     },
     {
      "text": "it kept going.",
-     "start": 16.833,
-     "end": 17.623
+     "start": 16.133,
+     "end": 16.923
     }
    ],
    "words": [
     {
      "text": "After",
-     "start": 15.363,
-     "end": 15.663
+     "start": 14.663,
+     "end": 14.963
     },
     {
      "text": "that,",
-     "start": 15.663,
-     "end": 16.153
+     "start": 14.963,
+     "end": 15.453
     },
     {
      "text": "it",
-     "start": 16.833,
-     "end": 16.963
+     "start": 16.133,
+     "end": 16.263
     },
     {
      "text": "kept",
-     "start": 16.963,
-     "end": 17.203
+     "start": 16.263,
+     "end": 16.503
     },
     {
      "text": "going.",
-     "start": 17.203,
-     "end": 17.623
+     "start": 16.503,
+     "end": 16.923
     }
    ]
   },
   {
    "id": "days",
-   "start": 21.305,
-   "end": 24.17,
+   "start": 20.605,
+   "end": 23.47,
    "caption": "A thousand days without a stop.",
    "chunks": [
     {
      "text": "A thousand days without a stop.",
-     "start": 21.305,
-     "end": 23.925
+     "start": 20.605,
+     "end": 23.225
     }
    ],
    "words": [
     {
      "text": "A",
-     "start": 21.305,
-     "end": 21.485
+     "start": 20.605,
+     "end": 20.785
     },
     {
      "text": "thousand",
-     "start": 21.485,
-     "end": 22.065
+     "start": 20.785,
+     "end": 21.365
     },
     {
      "text": "days",
-     "start": 22.065,
-     "end": 22.745
+     "start": 21.365,
+     "end": 22.045
     },
     {
      "text": "without",
-     "start": 23.125,
-     "end": 23.405
+     "start": 22.425,
+     "end": 22.705
     },
     {
      "text": "a",
-     "start": 23.405,
-     "end": 23.625
+     "start": 22.705,
+     "end": 22.925
     },
     {
      "text": "stop.",
-     "start": 23.625,
-     "end": 23.925
+     "start": 22.925,
+     "end": 23.225
     }
    ]
   },
   {
    "id": "sign",
-   "start": 24.97,
-   "end": 28.888,
+   "start": 24.27,
+   "end": 28.188,
    "caption": "Fourteen days later, the “beta” sign finally came down.",
    "chunks": [
     {
      "text": "Fourteen days later,",
-     "start": 24.97,
-     "end": 26.28
+     "start": 24.27,
+     "end": 25.58
     },
     {
      "text": "the “beta” sign finally came down.",
-     "start": 26.67,
-     "end": 28.75
+     "start": 25.97,
+     "end": 28.05
     }
    ],
    "words": [
     {
      "text": "Fourteen",
-     "start": 24.97,
-     "end": 25.53
+     "start": 24.27,
+     "end": 24.83
     },
     {
      "text": "days",
-     "start": 25.53,
-     "end": 25.81
+     "start": 24.83,
+     "end": 25.11
     },
     {
      "text": "later,",
-     "start": 25.81,
-     "end": 26.28
+     "start": 25.11,
+     "end": 25.58
     },
     {
      "text": "the",
-     "start": 26.67,
-     "end": 26.81
+     "start": 25.97,
+     "end": 26.11
     },
     {
      "text": "“beta”",
-     "start": 26.81,
-     "end": 27.09
+     "start": 26.11,
+     "end": 26.39
     },
     {
      "text": "sign",
-     "start": 27.09,
-     "end": 27.53
+     "start": 26.39,
+     "end": 26.83
     },
     {
      "text": "finally",
-     "start": 27.53,
-     "end": 28.01
+     "start": 26.83,
+     "end": 27.31
     },
     {
      "text": "came",
-     "start": 28.01,
-     "end": 28.41
+     "start": 27.31,
+     "end": 27.71
     },
     {
      "text": "down.",
-     "start": 28.41,
-     "end": 28.75
+     "start": 27.71,
+     "end": 28.05
     }
    ]
   },
   {
    "id": "crash",
-   "start": 31.888,
-   "end": 37.16,
+   "start": 31.188,
+   "end": 36.46,
    "caption": "In December, SOL's value fell to its lowest since 2023.",
    "chunks": [
     {
      "text": "In December,",
-     "start": 31.888,
-     "end": 32.618
+     "start": 31.188,
+     "end": 31.918
     },
     {
      "text": "SOL's value fell",
-     "start": 32.908,
-     "end": 34.375
+     "start": 32.208,
+     "end": 33.675
     },
     {
      "text": "to its lowest since 2023.",
-     "start": 34.428,
-     "end": 36.988
+     "start": 33.728,
+     "end": 36.288
     }
    ],
    "words": [
     {
      "text": "In",
-     "start": 31.888,
-     "end": 32.073
+     "start": 31.188,
+     "end": 31.373
     },
     {
      "text": "December,",
-     "start": 32.071,
-     "end": 32.618
+     "start": 31.371,
+     "end": 31.918
     },
     {
      "text": "SOL's",
-     "start": 32.908,
-     "end": 33.265
+     "start": 32.208,
+     "end": 32.565
     },
     {
      "text": "value",
-     "start": 33.265,
-     "end": 33.845
+     "start": 32.565,
+     "end": 33.145
     },
     {
      "text": "fell",
-     "start": 33.845,
-     "end": 33.998
+     "start": 33.145,
+     "end": 33.298
     },
     {
      "text": "to",
-     "start": 34.428,
-     "end": 34.642
+     "start": 33.728,
+     "end": 33.942
     },
     {
      "text": "its",
-     "start": 34.688,
-     "end": 34.815
+     "start": 33.988,
+     "end": 34.115
     },
     {
      "text": "lowest",
-     "start": 34.828,
-     "end": 35.278
+     "start": 34.128,
+     "end": 34.578
     },
     {
      "text": "since",
-     "start": 35.288,
-     "end": 35.928
+     "start": 34.588,
+     "end": 35.228
     },
     {
      "text": "2023.",
-     "start": 36.988,
-     "end": 36.988
+     "start": 36.288,
+     "end": 36.288
     }
    ]
   },
   {
    "id": "board",
-   "start": 38.66,
-   "end": 40.847,
+   "start": 37.96,
+   "end": 40.147,
    "caption": "The board just added a day.",
    "chunks": [
     {
      "text": "The board just added a day.",
-     "start": 38.66,
-     "end": 40.66
+     "start": 37.96,
+     "end": 39.96
     }
    ],
    "words": [
     {
      "text": "The",
-     "start": 38.66,
-     "end": 38.84
+     "start": 37.96,
+     "end": 38.14
     },
     {
      "text": "board",
-     "start": 38.84,
-     "end": 39.24
+     "start": 38.14,
+     "end": 38.54
     },
     {
      "text": "just",
-     "start": 39.24,
-     "end": 39.66
+     "start": 38.54,
+     "end": 38.96
     },
     {
      "text": "added",
-     "start": 39.96,
-     "end": 40.24
+     "start": 39.26,
+     "end": 39.54
     },
     {
      "text": "a",
-     "start": 40.24,
-     "end": 40.44
+     "start": 39.54,
+     "end": 39.74
     },
     {
      "text": "day.",
-     "start": 40.44,
-     "end": 40.66
+     "start": 39.74,
+     "end": 39.96
     }
    ]
   },
   {
    "id": "title",
-   "start": 42.347,
-   "end": 51.086,
+   "start": 41.647,
+   "end": 50.386,
    "caption": "It started as an idea at four in the morning. Nine years later, thanks to the people who stayed, the road is still open.",
    "chunks": [
     {
      "text": "It started as an idea",
-     "start": 42.347,
-     "end": 43.907
+     "start": 41.647,
+     "end": 43.207
     },
     {
      "text": "at four in the morning.",
-     "start": 43.907,
-     "end": 45.507
+     "start": 43.207,
+     "end": 44.807
     },
     {
      "text": "Nine years later,",
-     "start": 46.367,
-     "end": 47.127
+     "start": 45.667,
+     "end": 46.427
     },
     {
      "text": "thanks to the people who stayed,",
-     "start": 47.667,
-     "end": 48.987
+     "start": 46.967,
+     "end": 48.287
     },
     {
      "text": "the road is still open.",
-     "start": 49.467,
-     "end": 50.867
+     "start": 48.767,
+     "end": 50.167
     }
    ],
    "words": [
     {
      "text": "It",
-     "start": 42.347,
-     "end": 42.477
+     "start": 41.647,
+     "end": 41.777
     },
     {
      "text": "started",
-     "start": 42.657,
-     "end": 43.047
+     "start": 41.957,
+     "end": 42.347
     },
     {
      "text": "as",
-     "start": 43.047,
-     "end": 43.327
+     "start": 42.347,
+     "end": 42.627
     },
     {
      "text": "an",
-     "start": 43.327,
-     "end": 43.487
+     "start": 42.627,
+     "end": 42.787
     },
     {
      "text": "idea",
-     "start": 43.487,
-     "end": 43.907
+     "start": 42.787,
+     "end": 43.207
     },
     {
      "text": "at",
-     "start": 44.287,
-     "end": 44.457
+     "start": 43.587,
+     "end": 43.757
     },
     {
      "text": "four",
-     "start": 44.627,
-     "end": 44.947
+     "start": 43.927,
+     "end": 44.247
     },
     {
      "text": "in",
-     "start": 44.947,
-     "end": 45.087
+     "start": 44.247,
+     "end": 44.387
     },
     {
      "text": "the",
-     "start": 45.087,
-     "end": 45.187
+     "start": 44.387,
+     "end": 44.487
     },
     {
      "text": "morning.",
-     "start": 45.187,
-     "end": 45.507
+     "start": 44.487,
+     "end": 44.807
     },
     {
      "text": "Nine",
-     "start": 46.367,
-     "end": 46.507
+     "start": 45.667,
+     "end": 45.807
     },
     {
      "text": "years",
-     "start": 46.507,
-     "end": 46.707
+     "start": 45.807,
+     "end": 46.007
     },
     {
      "text": "later,",
-     "start": 46.707,
-     "end": 47.127
+     "start": 46.007,
+     "end": 46.427
     },
     {
      "text": "thanks",
-     "start": 47.667,
-     "end": 47.827
+     "start": 46.967,
+     "end": 47.127
     },
     {
      "text": "to",
-     "start": 47.827,
-     "end": 48.027
+     "start": 47.127,
+     "end": 47.327
     },
     {
      "text": "the",
-     "start": 48.027,
-     "end": 48.147
+     "start": 47.327,
+     "end": 47.447
     },
     {
      "text": "people",
-     "start": 48.147,
-     "end": 48.347
+     "start": 47.447,
+     "end": 47.647
     },
     {
      "text": "who",
-     "start": 48.347,
-     "end": 48.547
+     "start": 47.647,
+     "end": 47.847
     },
     {
      "text": "stayed,",
-     "start": 48.547,
-     "end": 48.987
+     "start": 47.847,
+     "end": 48.287
     },
     {
      "text": "the",
-     "start": 49.467,
-     "end": 49.567
+     "start": 48.767,
+     "end": 48.867
     },
     {
      "text": "road",
-     "start": 49.567,
-     "end": 49.927
+     "start": 48.867,
+     "end": 49.227
     },
     {
      "text": "is",
-     "start": 49.927,
-     "end": 50.227
+     "start": 49.227,
+     "end": 49.527
     },
     {
      "text": "still",
-     "start": 50.227,
-     "end": 50.587
+     "start": 49.527,
+     "end": 49.887
     },
     {
      "text": "open.",
-     "start": 50.587,
-     "end": 50.867
+     "start": 49.887,
+     "end": 50.167
     }
    ]
   }

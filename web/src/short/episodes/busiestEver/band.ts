@@ -98,18 +98,23 @@ function celesta(audio: FilmAudio, out: AudioNode, at: number, f: number, peak: 
 }
 
 const rooms = new WeakMap<BaseAudioContext, AudioBuffer>();
-/** A small room for the band: 1.3 s of decaying noise, different in each ear. */
+/** A small room for the band: 1.3 s of decaying noise, different in each ear, seeded so every export sounds the same. */
 function room(ctx: BaseAudioContext): AudioBuffer {
   let b = rooms.get(ctx);
   if (b) return b;
   const len = Math.floor(ctx.sampleRate * 1.3);
   b = ctx.createBuffer(2, len, ctx.sampleRate);
+  let seed = 0x6b8b4567;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed / 2 ** 32) * 2 - 1;
+  };
   for (let ch = 0; ch < 2; ch++) {
     const d = b.getChannelData(ch);
     let lp = 0;
     for (let i = 0; i < len; i++) {
       const p = i / len;
-      lp += (Math.random() * 2 - 1 - lp) * (0.75 - 0.5 * p);
+      lp += (rnd() - lp) * (0.75 - 0.5 * p);
       d[i] = lp * (1 - p) ** 3 * (i < 60 ? i / 60 : 1);
     }
   }
