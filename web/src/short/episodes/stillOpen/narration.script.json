@@ -7,7 +7,7 @@
   "lines": [
     {"id": "hook", "say": "Some bolts take years to undo.", "caption": "Some bolts take years to undo.", "pause": 1.0},
     {"id": "stops", "say": "Early on, Solana's road kept stopping.", "caption": "Early on, Solana's road kept stopping.", "pause": 1.5},
-    {"id": "last", "say": "Until February twenty twenty-four.", "caption": "Until February 2024.", "pause": 1.2},
+    {"id": "last", "say": "Until February twenty twenty-four.", "caption": "Until February 2024.", "pause": 0.5},
     {"id": "going", "say": "After that, it kept going.", "caption": "After that, it kept going.", "pause": 3.5},
     {"id": "days", "say": "A thousand days without a stop.", "caption": "A thousand days without a stop.", "pause": 0.8},
     {"id": "sign", "say": "Fourteen days later, the beta sign finally came down.", "caption": "Fourteen days later, the “beta” sign finally came down.", "pause": 3.0},

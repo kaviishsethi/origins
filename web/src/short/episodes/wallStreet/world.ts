@@ -8,7 +8,7 @@
 // over any span, so the camera can take in the whole street.
 
 import { clamp, easeInOut, easeOut, hash, lerp, setFont } from '../../engine/kit.ts';
-import { drawGlow, withAlpha } from '../../history/toon.ts';
+import { drawGlow, drawLightGlow, withAlpha } from '../../history/toon.ts';
 import * as Rd from '../rushHour/world.ts';
 import * as Tp from '../theTop/world.ts';
 
@@ -181,22 +181,25 @@ const VAULT_H = 124;
 const DOOR_H = 84;
 
 export const F: Record<Bld, Facade> = {
+  // JPMorgan's block stands high enough that its cornice is above the corner's mark at the hook's end.
   jpm: {
-    x0: 0, x1: 480, top: 296, name: ['JPMORGAN'], nx: 240, ny: [470],
+    x0: 0, x1: 480, top: 268, name: ['JPMORGAN'], nx: 240, ny: [470],
     door: { x: 58, y: FOOT - 82, w: 116, h: 82 },
   },
+  // The three treasuries stand tall enough that their cornices are out past the top of every wide shot, so the corner
+  // sits on their plain walls, never on a roofline.
   defi: {
-    x0: 500, x1: 800, top: 246, name: ['DEFI', 'DEVELOPMENT'], nx: 650, ny: [296, 296 + NAME_LINE],
+    x0: 500, x1: 800, top: 150, name: ['DEFI', 'DEVELOPMENT'], nx: 650, ny: [296, 296 + NAME_LINE],
     door: { x: 690, y: FOOT - DOOR_H, w: 46, h: DOOR_H },
     vault: { x: 594, y: VAULT_Y, w: 112, h: VAULT_H },
   },
   upexi: {
-    x0: 820, x1: 1030, top: 268, name: ['UPEXI'], nx: 925, ny: [330],
+    x0: 820, x1: 1030, top: 150, name: ['UPEXI'], nx: 925, ny: [330],
     door: { x: 944, y: FOOT - DOOR_H, w: 46, h: DOOR_H },
     vault: { x: 873, y: VAULT_Y, w: 104, h: VAULT_H },
   },
   forward: {
-    x0: 1050, x1: 1470, top: 246, name: ['FORWARD', 'INDUSTRIES'], nx: 1260, ny: [296, 296 + NAME_LINE],
+    x0: 1050, x1: 1470, top: 150, name: ['FORWARD', 'INDUSTRIES'], nx: 1260, ny: [296, 296 + NAME_LINE],
     door: { x: 1278, y: FOOT - 90, w: 66, h: 90 },
     vault: { x: 1198, y: VAULT_Y, w: 124, h: VAULT_H },
   },
@@ -215,11 +218,6 @@ F.forward.lease = F.forward.vault;
 /** The columned hall's middle bay, between its two middle columns, above the road. */
 F.funds.lease = { x: 1606, y: 362, w: 68, h: 104 };
 
-/** Forward Industries' stepped top: two setbacks over its base block. */
-const FWD_STEPS: readonly Box[] = [
-  { x: 1112, y: 198, w: 296, h: 48 },
-  { x: 1172, y: 158, w: 176, h: 40 },
-];
 /** JPMorgan's tower over its base block, and the crown on it. */
 const JPM_TOWER = { x0: 106, x1: 374, top: -40 } as const;
 /** NASDAQ's podium band with its name, and the ticker band under it. */
@@ -384,19 +382,18 @@ export interface Tenancy {
 export interface StreetLook {
   defi: Tenancy;
   upexi: Tenancy;
-  /** Forward's lights come on step by step: `lit` runs 0..3, its base, then each setback. */
   forward: Tenancy;
-  /** The hall's count of days of money in, on its door (0: none shown). */
-  funds: Tenancy & { day: number };
-  /** JPMorgan's carved name lit, its garage open and its windows lit, 0..1. */
-  jpm: { name: number; garage: number; lit: number };
+  /** The hall's count of days of money in, on its door (0: none shown); `bare`, its wall without its upper windows. */
+  funds: Tenancy & { day: number; bare: boolean };
+  /** JPMorgan's carved name lit, its frieze shown (with the name cut in it), its garage open and its windows lit, 0..1. */
+  jpm: { name: number; frieze: number; garage: number; lit: number };
 }
 
 /** Lettering smaller than this on screen is left off rather than drawn illegibly. */
 const MIN_TEXT = 21.5;
 /** A sign shows only whole: it fades out over its last EDGE px before a frame edge would slice it, so a camera move
- *  takes a name out of the frame, or brings it in, whole (no still ever reads "ELOPMENT"). CAP is the letters' height
- *  over their size. */
+ *  takes a name out of the frame, or brings it in, whole (no still ever reads "ELOPMENT"), and over FADE s however fast
+ *  the move (`swept`). CAP is the letters' height over their size. */
 const EDGE = 10;
 const CAP = 0.76;
 /** Something laid over the stage, in stage px, with how opaque it is: lettering treats its edges as frame edges, so none
@@ -411,29 +408,74 @@ export interface Shield {
   coinsOnly?: boolean;
 }
 let shields: readonly Shield[] = [];
-/** Draws with the lettering kept out from under `covers`, for this drawing only. */
-export function shielded(covers: readonly Shield[], draw: () => void): void {
+/** The smallest a coin's SOL is lettered at, on the stage. */
+let coinText = MIN_TEXT;
+/** The camera, for a sign's fade: stage px per world px, and the world point at the stage's middle. */
+export interface Cam {
+  zoom: number;
+  focus: { x: number; y: number };
+}
+/** The camera at the frame being drawn (`cams[FADE_STEPS]`) and FADE_STEPS steps either side of it over FADE s, held
+ *  at the ends of its shot, with the times they're at. */
+export interface Sweep {
+  times: readonly number[];
+  cams: readonly Cam[];
+}
+export const FADE = 0.4;
+export const FADE_STEPS = 24;
+let sweep: Sweep | null = null;
+/** Draws with the lettering kept out from under `covers`, and fading over the camera's moves as `moves` has them, for
+ *  this drawing only; `coinMin` lets a coin's SOL, read up close earlier in the film, letter a little smaller than
+ *  other lettering. */
+export function shielded(covers: readonly Shield[], draw: () => void, coinMin = MIN_TEXT, moves: Sweep | null = null): void {
   shields = covers;
+  coinText = coinMin;
+  sweep = moves;
   try {
     draw();
   } finally {
     shields = [];
+    coinText = MIN_TEXT;
+    sweep = null;
   }
 }
+type P = { x: number; y: number };
+/** How much of a sign to show, from how whole it is (`whole` of its corners on the stage) now and over the FADE s
+ *  either side: through a camera move it eases out over the FADE s before the move takes it out of whole, and in over
+ *  the FADE s after the move has it whole, rather than in the frame or two a fast move takes over its last EDGE px.
+ *  It stands still in the world, or for one carried, its middle is at `moved` at a time. A cut ends it with its shot. */
+export function swept(pts: readonly P[], whole: (pts: readonly P[]) => number, moved?: (t: number) => P): number {
+  const now = whole(pts);
+  if (!sweep) return now;
+  const { times, cams } = sweep;
+  const c = cams[FADE_STEPS];
+  const here = moved?.(times[FADE_STEPS]) ?? { x: 0, y: 0 };
+  const rel = pts.map((p) => ({ x: c.focus.x + (p.x - W / 2) / c.zoom - here.x, y: c.focus.y + (p.y - H / 2) / c.zoom - here.y }));
+  const at = (i: number) => {
+    const cam = cams[i];
+    const mid = moved?.(times[i]) ?? { x: 0, y: 0 };
+    return whole(rel.map((p) => ({ x: W / 2 + (p.x + mid.x - cam.focus.x) * cam.zoom, y: H / 2 + (p.y + mid.y - cam.focus.y) * cam.zoom })));
+  };
+  let ahead = 0;
+  let behind = 0;
+  for (let i = 1; i <= FADE_STEPS; i++) {
+    ahead += at(FADE_STEPS + i);
+    behind += at(FADE_STEPS - i);
+  }
+  return Math.min(now, ahead / FADE_STEPS, behind / FADE_STEPS);
+}
 /** How much of a sign (or, with `coin`, a coin's SOL) to show: 1 while its box (in world units, under the current
- *  transform) sits EDGE px or more inside the stage and clear of the shields over it, down to 0 at an edge or under one. */
+ *  transform) sits EDGE px or more inside the stage and clear of the shields over it, down to 0 at an edge or under
+ *  one, a sign over a camera move as `swept` has it (a coin moves on its own, and its SOL goes with it frame by frame). */
 function wholeOnStage(g: G, x0: number, y0: number, x1: number, y1: number, coin = false): number {
   const m = g.getTransform();
   const k = g.canvas.width / W;
-  let room = Infinity;
-  let [bx0, by0, bx1, by1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
-    const sx = (m.a * x + m.c * y + m.e) / k;
-    const sy = (m.b * x + m.d * y + m.f) / k;
-    room = Math.min(room, sx, W - sx, sy, H - sy);
-    [bx0, by0, bx1, by1] = [Math.min(bx0, sx), Math.min(by0, sy), Math.max(bx1, sx), Math.max(by1, sy)];
-  }
-  let show = clamp(room / EDGE);
+  const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => ({ x: (m.a * x + m.c * y + m.e) / k, y: (m.b * x + m.d * y + m.f) / k }));
+  const inside = (ps: readonly P[]) => clamp(Math.min(...ps.map((p) => Math.min(p.x, W - p.x, p.y, H - p.y))) / EDGE);
+  let show = coin ? inside(pts) : swept(pts, inside);
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const [bx0, by0, bx1, by1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   // Its clearance from each shield, negative where they overlap; a shield hides it as much as the shield is there.
   for (const s of shields) {
     if (s.coinsOnly && !coin) continue;
@@ -631,7 +673,7 @@ export function drawSolCoin(g: G, x: number, y: number, r: number, turn = 1): vo
   const size = r * 0.8;
   const m = g.getTransform();
   const onStage = (size * Math.min(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d))) / (g.canvas.width / W);
-  const big = clamp((onStage - (MIN_TEXT - 1.5)) / 1.5);
+  const big = clamp((onStage - (coinText - 1.5)) / 1.5);
   if (big > 0.01 && Math.abs(turn) > 0.45) {
     setFont(g, size, 800, 0);
     g.textAlign = 'center';
@@ -748,8 +790,8 @@ function coinStack(g: G, x: number, sill: number, coins: number, zoom: number): 
 }
 
 /** A vault window above the road: a heavy steel frame with rivets; inside, dark and to let (the FOR LEASE board), or
- *  lit warm with its stack of SOL on a plinth. */
-function vaultWindow(g: G, s: Street, b: Box, tn: Tenancy, zoom: number): void {
+ *  lit warm with its stack of SOL on a plinth. (The film's end card draws one as its emblem.) */
+export function vaultWindow(g: G, s: Street, b: Box, tn: Tenancy, zoom: number): void {
   const frame = lit(s, '#5d6474');
   g.fillStyle = frame;
   g.beginPath();
@@ -844,19 +886,28 @@ function jpm(g: G, s: Street, t: number, k: StreetLook['jpm'], zoom: number, inG
   }
   ledgeSnow(g, s, tw.x0 + 26, tw.x1 - 26, tw.top - 60, 7);
   ledgeSnow(g, s, tw.x0, tw.x1, tw.top, 6);
-  // The base block: a cornice, tall arched windows, the frieze with the carved name.
+  // The base block: a cornice over a plain wall, which the corner stands over wherever the block is behind it, and a
+  // row of four arched windows under the tower, standing on the frieze (their frames end at its top) with the carved
+  // name. They end short of the block's right end, so none is in the hook's frame as it tilts up past the corner.
   g.fillStyle = stone;
   g.fillRect(f.x0, f.top, f.x1 - f.x0, FOOT - f.top);
   g.fillStyle = stoneLo;
   g.fillRect(f.x0 - 6, f.top - 6, f.x1 - f.x0 + 12, 14);
   ledgeSnow(g, s, f.x0 - 6, f.x1 + 6, f.top - 6, 7);
-  for (let c = 0; c < 5; c++) windowAt(g, s, { x: 36 + c * 88, y: f.top + 26, w: 52, h: 46 }, k.lit, stoneLo, true);
-  // The frieze, low on the block, so the name sits just over the road.
-  g.fillStyle = stoneLo;
-  g.fillRect(f.x0, 424, f.x1 - f.x0, 58);
-  g.fillStyle = withAlpha(s.rim, 0.25);
-  g.fillRect(f.x0, 424, f.x1 - f.x0, 2);
-  carvedName(g, s, 'JPMORGAN', f.nx, f.ny[0], NAME_SIZE, k.name);
+  for (let c = 0; c < 4; c++) windowAt(g, s, { x: 118 + c * 66, y: 386, w: 46, h: 36 }, k.lit, stoneLo, true);
+  // The frieze, low on the block, so the name sits just over the road: the name's board, so it shows whole with its
+  // name or not at all (without it, the block's plain stone), and fades with it (`frieze`).
+  const frieze = k.frieze * wholeOnStage(g, f.x0, 424, f.x1, 482);
+  if (frieze > 0.01) {
+    g.save();
+    g.globalAlpha *= frieze;
+    g.fillStyle = stoneLo;
+    g.fillRect(f.x0, 424, f.x1 - f.x0, 58);
+    g.fillStyle = withAlpha(s.rim, 0.25);
+    g.fillRect(f.x0, 424, f.x1 - f.x0, 2);
+    carvedName(g, s, 'JPMORGAN', f.nx, f.ny[0], NAME_SIZE, k.name);
+    g.restore();
+  }
   // Under the road: rusticated stone and the garage.
   g.fillStyle = under(s, s.stone);
   g.fillRect(f.x0, ROAD.base, f.x1 - f.x0, FOOT - ROAD.base);
@@ -891,31 +942,31 @@ function garage(g: G, s: Street, d: Box, open: number, inside?: () => void): voi
   if (open > 0.05) drawGlow(g, '#ffc46a', d.x + d.w / 2, d.y + d.h * 0.7, d.w * 0.9, 0.4 * open);
 }
 
-/** A small brick building: a cornice, its name band, the vault storey (two narrow windows each side of the vault), and a
- *  ground floor with its door under the road. */
+/** A brick building: a cornice, its name band, the vault storey (narrow windows each side of the vault), and a ground
+ *  floor with its door under the road. */
 function brickBuilding(g: G, s: Street, f: Facade, brick: string, tn: Tenancy, zoom: number): void {
   const b = lit(s, brick);
   const bLo = mix(b, s.shade, 0.28);
   g.fillStyle = b;
   g.fillRect(f.x0, f.top, f.x1 - f.x0, FOOT - f.top);
-  // Pilasters at the corners, a cornice and a sill course.
+  // Pilasters at the corners and a cornice. No sill course over the vault storey: riding past, it would run along the
+  // corner's date.
   g.fillStyle = bLo;
   g.fillRect(f.x0, f.top, 12, ROAD.rail - f.top);
   g.fillRect(f.x1 - 12, f.top, 12, ROAD.rail - f.top);
   g.fillStyle = lit(s, s.stone);
   g.fillRect(f.x0 - 6, f.top - 8, f.x1 - f.x0 + 12, 14);
-  g.fillRect(f.x0, VAULT_Y - 18, f.x1 - f.x0, 6);
   ledgeSnow(g, s, f.x0 - 6, f.x1 + 6, f.top - 8, 7);
-  ledgeSnow(g, s, f.x0, f.x1, VAULT_Y - 18, 5);
   const v = f.vault!;
-  // Narrow windows each side of the vault.
+  // Narrow windows each side of the vault, level with its middle, so in the gale's frame they stand below the corner.
   const side = (f.x1 - f.x0 - v.w - 24) / 2;
   for (const x0 of [f.x0 + 12, v.x + v.w + 12]) {
     const n = side > 110 ? 2 : 1;
     for (let k = 0; k < n; k++) {
       const w = 26;
+      const h = 66;
       const x = x0 + ((k + 0.5) * (side - 12)) / n - w / 2 + 6;
-      const win = { x, y: VAULT_Y + 8, w, h: 66 };
+      const win = { x, y: VAULT_Y + (VAULT_H - h) / 2, w, h };
       windowAt(g, s, win, tn.lit, lit(s, s.stone), true);
       windowGlow(g, s, win, tn.lit);
     }
@@ -929,43 +980,30 @@ function brickBuilding(g: G, s: Street, f: Facade, brick: string, tn: Tenancy, z
   doorAt(g, s, f.door, tn.door, under(s, s.stone), tn.open);
 }
 
-/** Forward Industries: the row's widest, a squat stepped stone block, its lights coming on step by step. */
+/** Forward Industries: the row's widest, a tall stone block, fins framing the windows each side of its vault. */
 function forward(g: G, s: Street, tn: Tenancy, zoom: number): void {
   const f = F.forward;
   const st = lit(s, s.granite);
   const stLo = mix(st, s.shade, 0.25);
   g.fillStyle = st;
-  for (const step of FWD_STEPS) g.fillRect(step.x, step.y, step.w, step.h + 2);
   g.fillRect(f.x0, f.top, f.x1 - f.x0, FOOT - f.top);
   g.fillStyle = stLo;
-  for (const step of FWD_STEPS) g.fillRect(step.x - 4, step.y - 4, step.w + 8, 7);
   g.fillRect(f.x0 - 6, f.top - 6, f.x1 - f.x0 + 12, 10);
-  for (const step of FWD_STEPS) ledgeSnow(g, s, step.x - 4, step.x + step.w + 4, step.y - 4, 6);
   ledgeSnow(g, s, f.x0 - 6, f.x1 + 6, f.top - 6, 7);
-  // Vertical fins down the base block.
+  // Vertical fins framing the vault storey's windows, ending with their frames: below them the wall is plain down to the
+  // road, and the corner sits on it in the queue's close shot, above the road's traffic.
+  const win = { y: VAULT_Y + 6, w: 24, h: 56 };
   g.fillStyle = stLo;
-  for (let x = f.x0 + 20; x < f.x1 - 10; x += 50) g.fillRect(x, VAULT_Y - 10, 6, ROAD.rail - VAULT_Y + 10);
-  // The setbacks' windows: the top step lights last.
-  const stepLit = (k: number) => clamp(tn.lit - k);
-  for (const [k, step] of FWD_STEPS.entries()) {
-    const n = Math.floor(step.w / 44);
-    for (let c = 0; c < n; c++) {
-      const win = { x: step.x + 14 + c * ((step.w - 28) / n) + 4, y: step.y + 12, w: 22, h: step.h - 20 };
-      windowAt(g, s, win, stepLit(k + 1), stLo);
-      windowGlow(g, s, win, stepLit(k + 1));
-    }
-  }
-  // The base block's windows each side of the vault.
+  for (let x = f.x0 + 20; x < f.x1 - 10; x += 50) g.fillRect(x, VAULT_Y - 10, 6, win.y + win.h + 2 - (VAULT_Y - 10));
+  // The windows each side of the vault.
   const v = f.vault!;
   for (let c = 0; c < 6; c++) {
-    const left = c < 3;
-    const x = left ? f.x0 + 30 + c * 44 : v.x + v.w + 22 + (c - 3) * 44;
-    const win = { x, y: VAULT_Y + 6, w: 24, h: 74 };
-    windowAt(g, s, win, stepLit(0), stLo);
-    windowGlow(g, s, win, stepLit(0));
+    const x = c < 3 ? f.x0 + 30 + c * 44 : v.x + v.w + 22 + (c - 3) * 44;
+    windowAt(g, s, { ...win, x }, tn.lit, stLo);
+    windowGlow(g, s, { ...win, x }, tn.lit);
   }
-  vaultWindow(g, s, v, { ...tn, lit: stepLit(0) }, zoom);
-  windowGlow(g, s, v, stepLit(0));
+  vaultWindow(g, s, v, tn, zoom);
+  windowGlow(g, s, v, tn.lit);
   litName(g, f.name, f.nx, f.ny, NAME_SIZE, tn.name);
   g.fillStyle = under(s, s.granite);
   g.fillRect(f.x0, ROAD.base, f.x1 - f.x0, FOOT - ROAD.base);
@@ -1008,19 +1046,21 @@ function hall(g: G, s: Street, tn: StreetLook['funds'], zoom: number): void {
   g.fillRect(f.x0 - 10, 290, f.x1 - f.x0 + 20, 58);
   g.fillStyle = stoneLo;
   g.fillRect(f.x0 - 10, 344, f.x1 - f.x0 + 20, 6);
-  // The wall behind the columns, the windows between them, then the columns.
+  // The wall behind the columns, the windows between them (none, `bare`), then the columns.
   g.fillStyle = mix(stoneLo, s.shade, 0.25);
   g.fillRect(f.x0, 350, f.x1 - f.x0, FOOT - 350);
   const cols = [1506, 1562, 1618, 1662, 1718, 1774];
-  for (let i = 0; i < cols.length - 1; i++) {
-    if (i === 2) continue;
-    const win = { x: cols[i] + 13, y: 362, w: cols[i + 1] - cols[i] - 26, h: 104 };
-    windowAt(g, s, win, tn.lit, stoneLo);
-    windowGlow(g, s, win, tn.lit);
-  }
   const mid = f.lease!;
-  windowAt(g, s, mid, tn.lit, stoneLo);
-  windowGlow(g, s, mid, tn.lit);
+  if (!tn.bare) {
+    for (let i = 0; i < cols.length - 1; i++) {
+      if (i === 2) continue;
+      const win = { x: cols[i] + 13, y: 362, w: cols[i + 1] - cols[i] - 26, h: 104 };
+      windowAt(g, s, win, tn.lit, stoneLo);
+      windowGlow(g, s, win, tn.lit);
+    }
+    windowAt(g, s, mid, tn.lit, stoneLo);
+    windowGlow(g, s, mid, tn.lit);
+  }
   for (const cx of cols) {
     g.fillStyle = stone;
     g.fillRect(cx - 9, 350, 18, FOOT - 350);
@@ -1099,10 +1139,10 @@ function nasdaq(g: G, s: Street, t: number): void {
   g.lineTo(f.x0, FOOT);
   g.closePath();
   g.fill();
-  // Mullions and floor lines, and a sheen of sky across the glass.
+  // Mullions and floor lines down to the ticker (behind the podium band), and a sheen of sky across the glass.
   g.fillStyle = withAlpha(s.towerLo, 0.6);
-  for (let x = f.x0 + 26; x < f.x1; x += 26) g.fillRect(x, f.top + 60 * (1 - (x - f.x0) / (f.x1 - f.x0)), 2.5, NQ_BAND.y - f.top);
-  for (let y = f.top + 80; y < NQ_BAND.y; y += 34) g.fillRect(f.x0, y, f.x1 - f.x0, 1.6);
+  for (let x = f.x0 + 26; x < f.x1; x += 26) g.fillRect(x, f.top + 60 * (1 - (x - f.x0) / (f.x1 - f.x0)), 2.5, NQ_TICKER.y - f.top);
+  for (let y = f.top + 80; y < NQ_TICKER.y; y += 34) g.fillRect(f.x0, y, f.x1 - f.x0, 1.6);
   g.save();
   g.beginPath();
   g.rect(f.x0, f.top, f.x1 - f.x0, NQ_BAND.y - f.top);
@@ -1117,11 +1157,17 @@ function nasdaq(g: G, s: Street, t: number): void {
   g.fill();
   g.restore();
   ledgeSnow(g, s, f.x0, f.x1, NQ_BAND.y, 6);
-  // The podium band and the name on it.
+  // The podium band and the name on it: the name's board, so it shows whole with its name or not at all.
   const band = lit(s, '#3a4256');
-  g.fillStyle = band;
-  g.fillRect(f.x0 - 8, NQ_BAND.y, f.x1 - f.x0 + 16, NQ_BAND.h);
-  darkName(g, s, f.name[0], f.nx, f.ny[0], NAME_SIZE, band);
+  const podium = wholeOnStage(g, f.x0 - 8, NQ_BAND.y, f.x1 + 8, NQ_BAND.y + NQ_BAND.h);
+  if (podium > 0.01) {
+    g.save();
+    g.globalAlpha *= podium;
+    g.fillStyle = band;
+    g.fillRect(f.x0 - 8, NQ_BAND.y, f.x1 - f.x0 + 16, NQ_BAND.h);
+    darkName(g, s, f.name[0], f.nx, f.ny[0], NAME_SIZE, band);
+    g.restore();
+  }
   // The ticker: a black band with short lights streaming left, in white, teal, red and green.
   const tk = NQ_TICKER;
   g.fillStyle = '#0b0d16';
@@ -1278,15 +1324,24 @@ export function drawRamp(g: G, s: Street): void {
   g.stroke();
 }
 
-/** A cast-iron lamp post on our kerb, its lantern lit (`on` 0..1). */
+/** A cast-iron lamp post on our kerb, its lantern lit (`on` 0..1): a warm cream globe in the lit windows' own gold, and
+ *  the series' gold light under it, small, so no lamp outshines the lit vaults. The light goes down first, so the globe
+ *  over it keeps the windows' gold rather than taking the light's amber. */
 export function drawLampPost(g: G, s: Street, x: number, on: number): void {
   const foot = NEAR_KERB + 14;
   const top = foot - 172;
+  if (on > 0.02) drawLightGlow(g, x, top - 17, 35, 0.4 * on);
   g.fillStyle = lit(s, '#2a2e3c');
   g.fillRect(x - 3.5, top, 7, foot - top);
   g.fillRect(x - 8, foot - 14, 16, 14);
   g.fillRect(x - 12, top - 4, 24, 5);
-  g.fillStyle = on > 0.02 ? mix('#3a3a46', '#fff1c4', on) : lit(s, '#4a5064');
+  const dark = lit(s, '#4a5064');
+  if (on > 0.02) {
+    const globe = g.createLinearGradient(0, top - 30, 0, top - 4);
+    globe.addColorStop(0, mix(dark, mix(s.window, '#fff6dc', 0.35), on));
+    globe.addColorStop(1, mix(dark, mix(s.window, '#e89a3a', 0.25), on));
+    g.fillStyle = globe;
+  } else g.fillStyle = dark;
   g.beginPath();
   g.moveTo(x - 10, top - 4);
   g.lineTo(x - 13, top - 30);
@@ -1307,7 +1362,6 @@ export function drawLampPost(g: G, s: Street, x: number, on: number): void {
     g.ellipse(x, top - 40, 9, 4, 0, 0, TAU);
     g.fill();
   }
-  if (on > 0.02) drawGlow(g, '#ffd89a', x, top - 17, 70, 0.5 * on);
 }
 
 /** The café terrace, in three layers so whoever stands at a table stands behind it: 'back' the chairs, 'tables' the
@@ -1371,12 +1425,15 @@ export function drawLaptop(g: G, s: Street, x: number, top: number, glowA: numbe
 
 // --- Vehicles ------------------------------------------------------------------------------------------------------------------
 
-/** One of Ep 4's black sedans, parked facing left as Ep 4 left them, its wheels at (x, y); snow on its roof in winter. */
+/** The deep green tie Ep 4's close dresses its drivers in (its DRIVER.tie). */
+const DRIVER_TIE = '#1e5b47';
+/** One of Ep 4's black sedans, parked facing left as Ep 4 left them, its wheels at (x, y), its headlight a small warm
+ *  dot with no halo, day or night; snow on its roof in winter. */
 export function drawParkedSedan(g: G, s: Street, x: number, y: number, k: number, skin: string, driver: boolean): void {
   g.save();
   g.translate(x, 0);
   g.scale(-1, 1);
-  Tp.drawSedan(g, coastOf(s), 0, y, k, driver ? skin : '#15151e', s.lit * 0.4);
+  Tp.drawSedan(g, coastOf(s), 0, y, k, driver ? skin : '#15151e', 0, DRIVER_TIE);
   if (!driver) {
     // Nobody at the wheel: the window dark.
     g.fillStyle = mix(s.glass, '#0b0d24', 0.55);
@@ -1404,9 +1461,9 @@ export function drawParkedSedan(g: G, s: Street, x: number, y: number, k: number
   }
 }
 
-/** A moving van facing right, its wheels at (x, y): a cab and a tall cream box with a roll-up back. `long` stretches the
- *  box (the biggest van yet). */
-export function drawMovingVan(g: G, s: Street, x: number, y: number, k: number, long = 1, brake = 0): void {
+/** A moving van facing right, its wheels at (x, y): a cab and a tall cream box with a roll-up back, its headlight a small
+ *  warm dot with no halo and its tail light unlit. `long` stretches the box (the biggest van yet). */
+export function drawMovingVan(g: G, s: Street, x: number, y: number, k: number, long = 1): void {
   const L = 96 * long;
   g.save();
   g.translate(x, y);
@@ -1453,10 +1510,8 @@ export function drawMovingVan(g: G, s: Street, x: number, y: number, k: number, 
   }
   g.fillStyle = '#fff1c4';
   g.fillRect(cx + L * 0.26 - 3, -22, 3, 5);
-  if (s.lit > 0.05) drawGlow(g, '#fff1c4', cx + L * 0.26 + 6, -20, 22, 0.5 * s.lit);
-  g.fillStyle = brake > 0.05 ? '#ff3b4e' : '#b8323f';
+  g.fillStyle = '#b8323f';
   g.fillRect(bx - 2, -24, 3, 7);
-  if (brake > 0.02) drawGlow(g, '#ff3b4e', bx - 4, -20, 18, 0.7 * brake);
   if (s.cover > 0.01) {
     g.fillStyle = withAlpha(s.snow, 0.95 * s.cover);
     g.fillRect(bx, -71, L * 0.74, 6);
@@ -1751,25 +1806,43 @@ export function drawSnow(g: G, t: number, a: number, wind = 0.15): void {
   g.restore();
 }
 
-/** A betting slip: a paper ticket with a few printed lines, at (x, y), turned `rot`, tumbling (`flip`), but never so
- *  edge-on that it thins to a white dash. */
-export function drawSlip(g: G, x: number, y: number, rot: number, flip: number, a: number, k = 1): void {
+/** The bars of a betting slip's barcode, as [width, gap] pairs along it. */
+const SLIP_BARS = [
+  [1.2, 0.7], [0.6, 0.7], [0.6, 1.1], [1.6, 0.7], [0.6, 0.7], [1, 1.1], [0.6, 0.7], [1.6, 0.7], [1, 1.1], [0.6, 0.7],
+  [1.2, 0.7], [0.6, 1.1], [1.6, 0.7],
+] as const;
+/** A betting slip: a paper ticket 40 by 26 (times `k`) with a torn-off stub, a bold line and two fine ones printed on
+ *  it, and a barcode, at (x, y), turned `rot`. `lie` 1 lays it flat on the street, seen at a slant; 0 stands it up in
+ *  the air, tumbling (`flip`), but never so edge-on that it thins to a dash. */
+export function drawSlip(g: G, x: number, y: number, rot: number, flip: number, a: number, k = 1, lie = 0): void {
   if (a <= 0.01) return;
   g.save();
   g.globalAlpha *= a;
   g.translate(x, y);
+  g.scale(1, lerp(1, 0.42, lie));
   g.rotate(rot);
-  g.scale(k, k);
-  g.scale(1, Math.max(0.55, Math.abs(Math.cos(flip))));
+  g.scale(k, k * lerp(Math.max(0.5, Math.abs(Math.cos(flip))), 1, lie));
   g.fillStyle = '#f2efe6';
   g.beginPath();
   g.roundRect(-20, -13, 40, 26, 2.5);
   g.fill();
-  g.fillStyle = '#d9d5c8';
-  g.fillRect(-20, 8, 40, 5);
-  g.fillStyle = '#8f95a8';
-  g.fillRect(-14, -7, 28, 3);
-  g.fillRect(-14, -0.5, 19, 3);
+  g.fillStyle = '#e4dfd1';
+  g.beginPath();
+  g.roundRect(11, -13, 9, 26, [0, 2.5, 2.5, 0]);
+  g.fill();
+  g.fillStyle = '#c4bdab';
+  for (let py = -11.2; py < 11.5; py += 3.2) g.fillRect(10.6, py, 0.9, 1.5);
+  g.fillStyle = '#55607c';
+  g.fillRect(-16, -8.5, 20, 3.2);
+  g.fillStyle = '#a6adbd';
+  g.fillRect(-16, -2.5, 23, 2);
+  g.fillRect(-16, 1.5, 16, 2);
+  g.fillStyle = '#3c4150';
+  let bx = -16;
+  for (const [w, gap] of SLIP_BARS) {
+    g.fillRect(bx, 5.5, w, 4.5);
+    bx += w + gap;
+  }
   g.restore();
 }
 

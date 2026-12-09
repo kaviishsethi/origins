@@ -1,5 +1,5 @@
 // Ep 4, The Top: its world. Solana's road runs along a seaside town's shore (the series' raised road, on its pillars),
-// seen from the land side, looking out to sea, through one season: the April dusk Ep 3 ended on, July sun, October's
+// seen from the land side, looking out to sea, through one season: the April dusk Ep 3 ended on, July sun, the autumn's
 // turned leaves, the November cold, a December evening, the January night of the festival and a pearl-grey March dawn,
 // then April. Behind the road: a promenade with a stall and lamps, the beach and the bay. The town climbs the hill on
 // the left, its two on-ramps coming down to the road; across the bay, Ethereum's road runs along the far shore; a pier
@@ -8,7 +8,7 @@
 // drawn in world space over any span, so the camera can pull far back along the coast.
 
 import { clamp, easeOut, hash, lerp, setFont } from '../../engine/kit.ts';
-import { drawGlow, withAlpha } from '../../history/toon.ts';
+import { drawGlow, drawLightGlow, GOLD, GOLD_HI, withAlpha } from '../../history/toon.ts';
 import type { Valley } from '../buildersStayed/world.ts';
 import * as Rd from '../rushHour/world.ts';
 
@@ -78,16 +78,18 @@ const DECEMBER: Coast = {
   sea: '#22325c', seaLo: '#141f44', foam: '#8a98c8', sand: '#4e5476', sandLo: '#3a3e60', shore: '#1e2a56', wall: '#5a6496',
   neon: 0.6, beach: 0,
 };
+/** The festival's January night, with no moon: one would sit by the corner's date in the weekend's wide, and the gold
+ *  lights already say night. */
 const NIGHT: Coast = {
   top: '#050820', mid: '#0e1440', low: '#2a1f5e', sun: '#eef2ff', sunX: 250, sunY: 92, sunR: 0, stars: 1, cloud: '#181c46',
   far: '#161c48', hill: '#121840', near: '#0e1438', ground: '#10163a', deck: '#4b5088', deckLo: '#363a6b', asphalt: '#191c3c',
-  line: '#8f92c6', rim: '#9f8cff', glass: '#26386a', glassLo: '#141c40', lit: 1, moon: 1, snow: '#cdd8f2', snowLo: '#8494c4',
+  line: '#8f92c6', rim: '#9f8cff', glass: '#26386a', glassLo: '#141c40', lit: 1, moon: 0, snow: '#cdd8f2', snowLo: '#8494c4',
   pine: '#0e1a3a', meadow: '#141c3e', leaf: '#2a2440', window: '#ffd27a', cover: 0, leaves: 0, shade: '#060a24', dim: 0.3,
   sea: '#141c50', seaLo: '#090f34', foam: '#5a68b0', sand: '#2c2c56', sandLo: '#22224a', shore: '#121a44', wall: '#3a4078',
   neon: 1, beach: 0,
 };
 const DAWN: Coast = {
-  top: '#7c86a8', mid: '#c8c2d0', low: '#f6e4da', sun: '#fff2e2', sunX: 640, sunY: 350, sunR: 24, stars: 0, cloud: '#f2e6ea',
+  top: '#7c86a8', mid: '#c8c2d0', low: '#f6e4da', sun: '#ffeccc', sunX: 640, sunY: 350, sunR: 24, stars: 0, cloud: '#f2e6ea',
   far: '#a8a8bc', hill: '#8e98a0', near: '#848a96', ground: '#8a8e8e', deck: '#ece6e4', deckLo: '#c0b8b8', asphalt: '#4a4e5e',
   line: '#f4f0ec', rim: '#fff4ec', glass: '#b8c0d4', glassLo: '#7a84a0', lit: 0.2, moon: 0, snow: '#ffffff', snowLo: '#d8dce8',
   pine: '#5a6a6a', meadow: '#8a9a86', leaf: '#9aa078', window: '#ffe2b0', cover: 0, leaves: 0.3, shade: '#4a4a60', dim: 0.05,
@@ -209,8 +211,9 @@ export function drawSky(g: G, s: Coast, t: number, x0: number, x1: number): void
     }
     g.globalAlpha = 1;
   }
+  // The moon, a flat pale disc with no halo; the sun with a small bloom of the series' gold light. Nothing gives off
+  // white light.
   if (s.moon > 0.01) {
-    drawGlow(g, '#dfe6ff', s.sunX, s.sunY, 150, 0.35 * s.moon);
     g.globalAlpha = s.moon;
     g.fillStyle = '#f3f5ff';
     g.beginPath();
@@ -225,7 +228,7 @@ export function drawSky(g: G, s: Coast, t: number, x0: number, x1: number): void
     g.globalAlpha = 1;
   }
   if (s.sunR > 0.5) {
-    drawGlow(g, s.sun, s.sunX, s.sunY, s.sunR * 6, 0.5);
+    drawLightGlow(g, s.sunX, s.sunY, s.sunR * 3.5, 0.4);
     g.fillStyle = s.sun;
     g.beginPath();
     g.arc(s.sunX, s.sunY, s.sunR, 0, TAU);
@@ -327,7 +330,15 @@ export function drawSea(g: G, s: Coast, x0: number, x1: number): void {
 
 // --- The pier, its wheel and its stage --------------------------------------------------------------------------------------
 
-const BULBS = ['#ffd166', '#ff7ad9', '#6ee7ff', '#9dffb0'] as const;
+/** A bulb on the pier (the wheel's rim, the stage's edge, the rail's string), its dot `dot` and its glow `glow` strong:
+ *  every one in the series' warm gold, its light, never a rainbow or a white glow. */
+function bulb(g: G, x: number, y: number, size: number, reach: number, glow: number, dot: number): void {
+  drawLightGlow(g, x, y, reach, glow);
+  g.fillStyle = withAlpha(GOLD_HI, clamp(dot));
+  g.beginPath();
+  g.arc(x, y, size, 0, TAU);
+  g.fill();
+}
 
 /** The pier: its legs standing in the sea, its deck and rail, and a string of lights along it (`neon` 0..1). */
 export function drawPier(g: G, s: Coast, t: number, x0: number, x1: number): void {
@@ -366,15 +377,9 @@ export function drawPier(g: G, s: Coast, t: number, x0: number, x1: number): voi
   for (let x = Math.ceil(a / 18) * 18; x < b; x += 18) g.fillRect(x, PIER.deck - 13, 1.6, 13);
   // A string of lights along the rail.
   if (s.neon > 0.02) {
-    for (let x = Math.ceil(a / 22) * 22, k = 0; x < b; x += 22, k++) {
-      const c = BULBS[Math.abs(Math.round(x / 22)) % BULBS.length];
+    for (let x = Math.ceil(a / 22) * 22; x < b; x += 22) {
       const tw = 0.7 + 0.3 * Math.sin(t * 5 + x * 0.3);
-      drawGlow(g, c, x, PIER.deck - 15, 9, 0.5 * s.neon * tw);
-      g.fillStyle = withAlpha(c, clamp(s.neon * 1.4));
-      g.beginPath();
-      g.arc(x, PIER.deck - 15, 1.8, 0, TAU);
-      g.fill();
-      void k;
+      bulb(g, x, PIER.deck - 15, 1.8, 9, 0.5 * s.neon * tw, s.neon * 1.4);
     }
   }
 }
@@ -434,18 +439,13 @@ export function drawWheel(g: G, s: Coast, t: number, o: WheelLook): void {
       const x = WHEEL.x + Math.cos(a) * (WHEEL.r - 4.5);
       const y = WHEEL.y + Math.sin(a) * (WHEEL.r - 4.5);
       const chase = 0.55 + 0.45 * Math.sin(t * 6 - k * 0.9);
-      const c = BULBS[k % BULBS.length];
-      drawGlow(g, c, x, y, 10, 0.45 * s.neon * chase);
-      g.fillStyle = withAlpha(c, clamp(s.neon * 1.5) * (0.5 + 0.5 * chase));
-      g.beginPath();
-      g.arc(x, y, 2, 0, TAU);
-      g.fill();
+      bulb(g, x, y, 2, 10, 0.45 * s.neon * chase, clamp(s.neon * 1.5) * (0.5 + 0.5 * chase));
     }
     for (let k = 0; k < 12; k++) {
       const a = o.rot + (k * TAU) / 12;
       for (let j = 1; j < 5; j++) {
         const rr = (WHEEL.r - 10) * (j / 5);
-        g.fillStyle = withAlpha('#fff1c4', clamp(s.neon * 1.2) * 0.8);
+        g.fillStyle = withAlpha(GOLD_HI, clamp(s.neon * 1.2) * 0.8);
         g.beginPath();
         g.arc(WHEEL.x + Math.cos(a) * rr, WHEEL.y + Math.sin(a) * rr, 1.3, 0, TAU);
         g.fill();
@@ -461,13 +461,14 @@ export function drawWheel(g: G, s: Coast, t: number, o: WheelLook): void {
   g.beginPath();
   g.arc(WHEEL.x, WHEEL.y, 4, 0, TAU);
   g.fill();
-  // The cars.
-  const paints = ['#ff6b6b', '#ffd166', '#5fd3c0', '#7ab8ff', '#ff9ff3', '#b59cff'];
+  // The cars, a paint each: the top car (k = 0) is the wheel's only red one, so the red cabin in any shot is the one the
+  // weekend's ride follows and the dawn leaves empty at the top.
+  const paints = ['#ff6b6b', '#ffd166', '#5fd3c0', '#7ab8ff', '#ff9ff3', '#b59cff', '#7ab8ff', '#ffd166', '#5fd3c0', '#7ab8ff', '#ff9ff3', '#b59cff'];
   for (let k = 0; k < WHEEL.cars; k++) {
     const p = wheelCar(k, o.rot);
     const swing = k === 0 ? o.swing ?? 0 : Math.sin(t * 1.1 + k) * 0.04;
     const riders = o.riders >= 1 ? 3 : hash(k * 4.7) < o.riders ? 1 : 0;
-    drawWheelCar(g, s, p.x, p.y, swing, lit(s, paints[k % paints.length]), riders, k);
+    drawWheelCar(g, s, p.x, p.y, swing, lit(s, paints[k]), riders, k);
   }
 }
 
@@ -519,7 +520,7 @@ function drawWheelCar(g: G, s: Coast, x: number, y: number, swing: number, paint
     }
     g.restore();
   }
-  if (s.neon > 0.3) drawGlow(g, '#fff1c4', 0, 15, 12, 0.25 * s.neon);
+  if (s.neon > 0.3) drawLightGlow(g, 0, 15, 12, 0.25 * s.neon);
   g.restore();
 }
 
@@ -551,7 +552,7 @@ export function drawStage(g: G, s: Coast, t: number, on: number): void {
   if (on > 0.01) {
     const lg = g.createRadialGradient(cx, floor, 4, cx, floor, rx * 1.2);
     lg.addColorStop(0, withAlpha('#ffe9b8', 0.75 * on));
-    lg.addColorStop(1, withAlpha('#ff7ad9', 0.12 * on));
+    lg.addColorStop(1, withAlpha(GOLD, 0.12 * on));
     g.fillStyle = lg;
     g.fillRect(x0, top, x1 - x0, floor - top);
   }
@@ -567,12 +568,7 @@ export function drawStage(g: G, s: Coast, t: number, on: number): void {
       const a = Math.PI + (k / 16) * Math.PI;
       const x = cx + Math.cos(a) * rx;
       const y = floor + Math.sin(a) * (floor - top);
-      const c = BULBS[k % BULBS.length];
-      drawGlow(g, c, x, y, 10, 0.5 * bulbs * (0.75 + 0.25 * Math.sin(t * 4 + k)));
-      g.fillStyle = withAlpha(c, clamp(bulbs * 1.5));
-      g.beginPath();
-      g.arc(x, y, 2.2, 0, TAU);
-      g.fill();
+      bulb(g, x, y, 2.2, 10, 0.5 * bulbs * (0.75 + 0.25 * Math.sin(t * 4 + k)), bulbs * 1.5);
     }
   }
   // The floor and its front.
@@ -733,17 +729,18 @@ export function drawPromenade(g: G, s: Coast, x0: number, x1: number): void {
   g.fillRect(a, PROM + 2, x1 - a, 2);
 }
 
-/** A promenade lamp at x: a post with a globe, lit `on` 0..1. */
+/** A promenade lamp at x: a post with a globe, lit `on` 0..1 in the series' gold light under a warm cream globe, kept
+ *  small (a cream glow added over the navy goes lavender, a cold blob in a close). */
 export function drawPromLamp(g: G, s: Coast, x: number, on: number): void {
   const foot = ROAD.rail - 6;
   g.fillStyle = lit(s, '#2a2e55');
   g.fillRect(x - 1.8, foot - 62, 3.6, 62);
   g.fillRect(x - 4, foot - 4, 8, 4);
-  g.fillStyle = mix(lit(s, '#d8dcec'), '#fff1c4', on);
+  if (on > 0.02) drawLightGlow(g, x, foot - 66, 24, 0.5 * on);
+  g.fillStyle = mix(lit(s, '#d8dcec'), '#ffe6b0', on);
   g.beginPath();
   g.arc(x, foot - 66, 6, 0, TAU);
   g.fill();
-  if (on > 0.02) drawGlow(g, '#fff1c4', x, foot - 66, 40, 0.65 * on);
 }
 
 /** The ice-cream stall: a cart-sized hut with a striped awning and a cone on its roof. */
@@ -768,7 +765,7 @@ export function drawStall(g: G, s: Coast): void {
     g.arc(l + 22 + k * 15, top + 48, 5, Math.PI, 0);
     g.fill();
   }
-  if (s.lit > 0.2) drawGlow(g, s.window, l + w / 2 - 4, top + 38, 42, 0.35 * s.lit);
+  if (s.lit > 0.2) drawLightGlow(g, l + w / 2 - 4, top + 38, 42, 0.35 * s.lit);
   // The awning.
   for (let k = 0; k < 7; k++) {
     g.fillStyle = k % 2 ? lit(s, '#fff6e6') : lit(s, '#ff7a9a');
@@ -941,7 +938,7 @@ function drawHouse(g: G, s: Coast, hs: House): void {
       const on = hash(seed * 11 + r * 7 + c * 3) < s.lit * 0.8;
       g.fillStyle = on ? s.window : lit(s, mix(s.glassLo, hs.paint, 0.3));
       g.fillRect(wx, wy, 7, 8);
-      if (on && s.lit > 0.5) drawGlow(g, s.window, wx + 3.5, wy + 4, 10, 0.25 * s.lit);
+      if (on && s.lit > 0.5) drawLightGlow(g, wx + 3.5, wy + 4, 10, 0.25 * s.lit);
     }
   }
 }
@@ -988,9 +985,9 @@ export interface Frame {
 
 /** A ramp's gate: a booth on its far side with its name on a board above it in 22 px letters, ending where the arm
  *  pivots so the arm, reaching right across the ramp, never crosses it; `open` 0 (down) to 1 (up); `stuck` 0..1 jams it,
- *  jiggling and flashing a red light. The lettering shows only when the frame keeps it 22 px or more and holds the whole
- *  board: a board the frame's edge cuts stays blank, so no name is ever read cut. */
-export function drawGate(g: G, s: Coast, r: Ramp, t: number, open: number, stuck: number, frame: Frame): void {
+ *  jiggling and flashing a red light. The board, its post and its name go together, at `shown`, and only while the
+ *  frame holds the whole board with its name lettered 22 px or more: a board is never cut by the frame or left blank. */
+export function drawGate(g: G, s: Coast, r: Ramp, t: number, open: number, stuck: number, frame: Frame, shown = 1): void {
   const x = r.gate;
   const y = rampY(r, x) - 22;
   const px = x + 16;
@@ -1004,24 +1001,27 @@ export function drawGate(g: G, s: Coast, r: Ramp, t: number, open: number, stuck
   setFont(g, 22, 800, 1);
   const tw = g.measureText(r.label).width + 22;
   const by = y - 90;
-  g.fillStyle = lit(s, s.deckLo);
-  g.fillRect(px - 14, by + 30, 3, y - 49 - by - 30);
-  g.fillStyle = lit(s, '#1f3a6e');
-  g.beginPath();
-  g.roundRect(px - tw, by, tw, 32, 6);
-  g.fill();
-  g.strokeStyle = withAlpha('#ffffff', 0.8);
-  g.lineWidth = 1.6;
-  g.beginPath();
-  g.roundRect(px - tw + 3, by + 3, tw - 6, 26, 4);
-  g.stroke();
   const margin = Math.min(px - tw - frame.x0, frame.x1 - px, by - frame.y0, frame.y1 - by - 32) * frame.zoom;
-  const legible = clamp((22 * frame.zoom - 16) / 6) * clamp(margin / 10);
-  if (legible > 0.01) {
-    g.fillStyle = withAlpha('#ffffff', legible);
+  const sign = shown * clamp((22 * frame.zoom - 16) / 6) * clamp(margin / 10);
+  if (sign > 0.01) {
+    g.save();
+    g.globalAlpha *= sign;
+    g.fillStyle = lit(s, s.deckLo);
+    g.fillRect(px - 14, by + 30, 3, y - 49 - by - 30);
+    g.fillStyle = lit(s, '#1f3a6e');
+    g.beginPath();
+    g.roundRect(px - tw, by, tw, 32, 6);
+    g.fill();
+    g.strokeStyle = withAlpha('#ffffff', 0.8);
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.roundRect(px - tw + 3, by + 3, tw - 6, 26, 4);
+    g.stroke();
+    g.fillStyle = '#ffffff';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(r.label, px - tw / 2, by + 17);
+    g.restore();
   }
   // A red light on the booth flashes while it's stuck.
   if (stuck > 0.02) {
@@ -1217,9 +1217,9 @@ export function drawGull(g: G, s: Coast, x: number, y: number, k: number, t: num
   g.restore();
 }
 
-/** A long black sedan facing right, its wheels at (x, y): a driver in a dark suit and white collar at the window. About
- *  92 px long at k = 1. */
-export function drawSedan(g: G, s: Coast, x: number, y: number, k: number, skin: string, lights: number): void {
+/** A long black sedan facing right, its wheels at (x, y): a driver in a dark suit, white collar and `tie` at the window.
+ *  About 92 px long at k = 1. */
+export function drawSedan(g: G, s: Coast, x: number, y: number, k: number, skin: string, lights: number, tie = '#7a2a3a'): void {
   g.save();
   g.translate(x, y);
   g.scale(k, k);
@@ -1272,7 +1272,7 @@ export function drawSedan(g: G, s: Coast, x: number, y: number, k: number, skin:
   g.lineTo(16, -30);
   g.closePath();
   g.fill();
-  g.fillStyle = '#7a2a3a';
+  g.fillStyle = tie;
   g.fillRect(12.4, -29, 1.4, 4);
   g.fillStyle = skin;
   g.beginPath();
@@ -1299,13 +1299,35 @@ export function drawSedan(g: G, s: Coast, x: number, y: number, k: number, skin:
   g.restore();
 }
 
-/** A coin marked TRUMP, face on: silver (gold is the series' light), `r` in radius, squashed by `turn` (cos of its
- *  flip), catching the stage's light. */
-export function drawTrumpCoin(g: G, x: number, y: number, r: number, turn = 1): void {
+/** A coin marked TRUMP on both faces: silver, giving off no light (gold is the series' light), `r` in radius, turned
+ *  over by `angle` (0 face on). As it turns, its face narrows and its milled edge shows on the side turned to the viewer,
+ *  so even edge on it reads as a coin, never a bare stroke. */
+export function drawTrumpCoin(g: G, x: number, y: number, r: number, angle = 0): void {
+  const face = Math.max(0.06, Math.abs(Math.cos(angle)));
+  const edge = r * 0.18 * Math.abs(Math.sin(angle)) * Math.sign(Math.sin(2 * angle));
   g.save();
   g.translate(x, y);
-  g.scale(1, Math.max(0.06, Math.abs(turn)));
-  drawGlow(g, '#ffffff', 0, 0, r * 2.2, 0.3);
+  if (Math.abs(edge) > 0.5) {
+    g.save();
+    g.beginPath();
+    g.ellipse(0, edge / 2, r, r * face, 0, 0, TAU);
+    g.rect(-r, -Math.abs(edge) / 2, 2 * r, Math.abs(edge));
+    g.fillStyle = '#7a839f';
+    g.fill();
+    g.clip();
+    g.strokeStyle = '#5d6582';
+    g.lineWidth = r * 0.04;
+    g.beginPath();
+    for (let k = 1; k < 16; k++) {
+      const gx = r * Math.cos((Math.PI * k) / 16);
+      g.moveTo(gx, -r);
+      g.lineTo(gx, r);
+    }
+    g.stroke();
+    g.restore();
+  }
+  g.translate(0, -edge / 2);
+  g.scale(1, face);
   g.fillStyle = '#8e97b0';
   g.beginPath();
   g.arc(0, 0, r, 0, TAU);
@@ -1319,13 +1341,11 @@ export function drawTrumpCoin(g: G, x: number, y: number, r: number, turn = 1): 
   g.beginPath();
   g.arc(0, 0, r * 0.74, 0, TAU);
   g.stroke();
-  if (turn > 0.2) {
-    setFont(g, r * 0.5, 900, 0.5);
-    g.fillStyle = '#1f2a5a';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('TRUMP', 0, r * 0.04);
-  }
+  setFont(g, r * 0.5, 900, 0.5);
+  g.fillStyle = '#1f2a5a';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('TRUMP', 0, r * 0.04);
   g.restore();
 }
 
@@ -1369,12 +1389,12 @@ export function drawFirework(g: G, t: number, t0: number, x: number, base: numbe
     for (let k = 0; k < 10; k++) {
       const ty = ry + k * 7;
       if (ty > base) break;
-      g.fillStyle = withAlpha('#fff1c4', 0.9 * (1 - k / 10));
+      g.fillStyle = withAlpha(GOLD_HI, 0.9 * (1 - k / 10));
       g.beginPath();
       g.arc(x + Math.sin(k * 1.7 + u * 20) * 1.2, ty, 2.2 - k * 0.15, 0, TAU);
       g.fill();
     }
-    drawGlow(g, '#fff1c4', x, ry, 16, 0.7);
+    drawLightGlow(g, x, ry, 16, 0.6);
     return;
   }
   const b = u - climb;
@@ -1382,8 +1402,8 @@ export function drawFirework(g: G, t: number, t0: number, x: number, base: numbe
   if (b > life) return;
   const fade = 1 - clamp((b - (life - 0.9)) / 0.9);
   const fall = b * b * 9;
-  // The flash.
-  if (b < 0.35) drawGlow(g, '#ffffff', x, y, 160 * (1 - b / 0.35) + 40, 0.6 * (1 - b / 0.35));
+  // The flash, in the series' gold light: nothing gives off white light.
+  if (b < 0.35) drawLightGlow(g, x, y, 160 * (1 - b / 0.35) + 40, 0.6 * (1 - b / 0.35));
   // The ring.
   for (let k = 0; k < 40; k++) {
     const a = (k / 40) * TAU + hash(k * 1.3) * 0.1;
@@ -1391,7 +1411,7 @@ export function drawFirework(g: G, t: number, t0: number, x: number, base: numbe
     const d = sp * easeOut(clamp(b / 0.9));
     const px = x + Math.cos(a) * d;
     const py = y + Math.sin(a) * d + fall;
-    const c = k % 3 === 0 ? '#ff7ad9' : k % 3 === 1 ? color : '#6ee7ff';
+    const c = k % 3 === 0 ? GOLD_HI : k % 3 === 1 ? color : GOLD;
     g.fillStyle = withAlpha(c, 0.9 * fade * (0.6 + 0.4 * Math.sin(b * 30 + k)));
     g.beginPath();
     g.arc(px, py, 2, 0, TAU);
@@ -1401,14 +1421,14 @@ export function drawFirework(g: G, t: number, t0: number, x: number, base: numbe
   // The figure: sparks fly from the burst to their places in the letters, hold, then drift down.
   const pts = glyphPoints(text, size);
   const settle = easeOut(clamp(b / 0.55));
-  drawGlow(g, color, x, y, size * 1.4, 0.35 * fade * settle);
+  drawLightGlow(g, x, y, size * 1.4, 0.35 * fade * settle);
   for (const [i, p] of pts.entries()) {
     const jx = (hash(i * 1.9) - 0.5) * 30 * (1 - settle);
     const jy = (hash(i * 2.7) - 0.5) * 30 * (1 - settle);
     const px = x + p.x * settle + jx;
     const py = y + p.y * settle + jy + fall * 0.25;
     const tw = 0.75 + 0.25 * Math.sin(b * 18 + i * 2.1);
-    g.fillStyle = withAlpha(i % 7 === 0 ? '#fff6e0' : color, fade * tw);
+    g.fillStyle = withAlpha(i % 7 === 0 ? GOLD_HI : color, fade * tw);
     g.beginPath();
     g.arc(px, py, size / 40, 0, TAU);
     g.fill();
