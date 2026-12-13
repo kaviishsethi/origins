@@ -1,8 +1,8 @@
 // Solana Wrapped: two collector packs over one living backplate.
 //
 // `/wrapped` lands on the sealed Solana pack (dated moments of the last 12 months, the last
-// a Holo); a two-option switch above it opens the Wallet Pack picker (paste, a pre-warmed sample, or a
-// read-only connect). `/?wallet=` opens that wallet's sealed pack, which charges while the server
+// a Holo); a two-option switch above it opens the Wallet Pack picker (paste or
+// connect read-only). `/?wallet=` opens that wallet's sealed pack, which charges while the server
 // scans and unlocks once its adaptive deck is built. Three stages either way: the sealed foil booster
 // (drag across the perforation, click, Space/Enter or the Rip Pack button), the card-by-card reveal
 // (one primary CTA per screen; the Holo arrives face-down and flips into its share rail), and the binder
@@ -25,7 +25,7 @@ import {
   type RefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { ExtinctionLabData, RwaBiomeData, SampleWalletMeta, WorldData } from '../../../shared/types.ts';
+import type { ExtinctionLabData, RwaBiomeData, WorldData } from '../../../shared/types.ts';
 import { AnimatedCreature, sound } from '../anim/index.ts';
 import { AMBIENT_CHAPTER } from '../anim/soundEngine.ts';
 import { ART, ArtSprite, type CreatureKey } from '../art/registry.ts';
@@ -298,7 +298,7 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
     setStage('sealed');
   }, []);
 
-  // A picked wallet (paste, sample, connect, shared link or the ledger's Compare) opens its sealed pack.
+  // A picked wallet (paste, connect or shared link) opens its sealed pack.
   const previousAddress = useRef(address);
   useEffect(() => {
     const changed = previousAddress.current !== address;
@@ -598,10 +598,6 @@ export function SolanaWrapped({ world, address, onPick, topBar, walletRequest, o
           life={life}
           open={ledgerOpen}
           onClose={() => setLedgerOpen(false)}
-          onWalk={(next) => {
-            setLedgerOpen(false);
-            onPick(next);
-          }}
         />
       )}
     </>
@@ -628,28 +624,12 @@ function PackSwitch({ kind, year, onChoose }: { kind: WrappedPackKind; year: str
 function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [samples, setSamples] = useState<SampleWalletMeta[] | null>(null);
   const [connecting, setConnecting] = useState<WalletId | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const connectSeq = useRef(0);
   const walletOptions = useMemo(() => getWalletOptions().filter((o) => o.id !== 'injected'), []);
 
   useEffect(() => () => { connectSeq.current += 1; }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/samples', { headers: { accept: 'application/json' } })
-      .then((r) => (r.ok ? (r.json() as Promise<SampleWalletMeta[]>) : []))
-      .then((body) => {
-        if (!cancelled) setSamples(Array.isArray(body) ? body : []);
-      })
-      .catch(() => {
-        if (!cancelled) setSamples([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -667,7 +647,7 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
 
   const connect = async (id: WalletId, name: string, installed: boolean) => {
     if (!installed) {
-      setError(`${name} isn’t installed here. Paste an address or open a sample.`);
+      setError(`${name} isn’t installed here. Paste an address instead.`);
       return;
     }
     const seq = ++connectSeq.current;
@@ -717,35 +697,13 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
         </p>
       )}
       <div className="wr-picker-row">
-        <span className="wr-picker-label">Sample packs</span>
-        <div className="wr-chips">
-          {samples === null && <span className="wr-muted">Warming three real wallets…</span>}
-          {samples?.length === 0 && <span className="wr-muted">Samples are still warming up.</span>}
-          {samples?.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="wr-chip"
-              onClick={() => {
-                connectSeq.current += 1;
-                setConnecting(null);
-                onPick(s.address);
-              }}
-              title={s.blurb}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="wr-picker-row">
         <span className="wr-picker-label">Connect</span>
         <div className="wr-chips">
           {walletOptions.map((o) => (
             <button
               key={o.id}
               type="button"
-              className={`wr-chip is-quiet${o.provider ? ' is-detected' : ''}`}
+              className={`wr-chip${o.provider ? ' is-detected' : ''}`}
               onClick={() => void connect(o.id, o.name, Boolean(o.provider))}
               disabled={connecting !== null}
             >

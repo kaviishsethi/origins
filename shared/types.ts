@@ -394,18 +394,9 @@ export interface WalletProgressEvent {
   percent: number;
 }
 
-/** Metadata for one of the three sample wallets the judges can paste (docs/VISION.md §3). */
-export interface SampleWalletMeta {
-  id: string;
-  address: string;
-  label: string;
-  blurb: string;
-}
-
 /** A wallet's whole life, carrying everything stops 01–11 need. */
 export interface WalletLife {
   address: string;
-  label?: string;
   generatedAt: string;
   /** The wallet's first transaction (its hatch date), 'YYYY-MM-DD'. */
   hatchDate: string;

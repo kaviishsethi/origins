@@ -9,13 +9,11 @@ import { configFromEnv } from './coingecko.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
 import { getSolLivePrice, getWorldData } from './world.ts';
 import { formatWalletCsv, getWalletLife, InvalidWalletAddressError, isValidSolanaAddress, WalletNotFoundError } from './wallet.ts';
-import { SAMPLE_WALLETS } from './samples.ts';
 import { CHECKPOINT_RULES, formatDexEconomicsCsv, formatSurvivalCsv, getExtinctionLab } from './extinction.ts';
 import { getFieldDispatch } from './dispatch.ts';
 import { formatRwaCatalogCsv, querySolanaRwaCatalog } from './tokensXyz.ts';
 import { formatRwaCsv, getRwaCatalog, getRwaData } from './rwa.ts';
 import { getMemeHistory, getSolanaHistory } from './stories.ts';
-import type { SampleWalletMeta } from '../../shared/types.ts';
 
 export function createApp(cfg: CoinGeckoConfig): express.Express {
   const app = express();
@@ -158,17 +156,6 @@ export function createApp(cfg: CoinGeckoConfig): express.Express {
     }
   });
 
-  // The three sample wallets judges can paste (docs/VISION.md §3).
-  app.get('/api/samples', (_req, res) => {
-    const samples: SampleWalletMeta[] = SAMPLE_WALLETS.map((wallet) => ({
-      id: wallet.archetype,
-      address: wallet.address,
-      label: wallet.label,
-      blurb: wallet.tagline,
-    }));
-    res.json(samples);
-  });
-
   // Your wallet's life as CSV. Registered before the JSON route, which would otherwise take 'X.csv' as an address.
   app.get('/api/wallet/:address.csv', async (req, res) => {
     const address = req.params.address;
@@ -265,21 +252,14 @@ function errorStatus(err: unknown): number {
   return 502;
 }
 
-/** Wallet lives cache for 15 minutes; re-warm just inside that so a sample never loads cold. */
+/** Refresh shared data only. Wallets are loaded on demand. */
 const PREWARM_EVERY_MS = 14 * 60_000;
 
-/**
- * Warm the world and the three sample wallets, then the Extinction Lab, First Cities, the dispatch and the Solana
- * Stories history in the background, so the first visitor (a judge) gets cache hits instead of cold multi-second
- * scans. Failures only log: a cold path still works on demand.
- */
 async function prewarm(cfg: CoinGeckoConfig): Promise<void> {
   const started = Date.now();
   try {
-    const world = await getWorldData(cfg);
-    const results = await Promise.allSettled(SAMPLE_WALLETS.map((wallet) => getWalletLife(cfg, wallet.address, world)));
-    const failed = results.filter((result) => result.status === 'rejected').length;
-    console.log(`Pre-warmed the world and ${results.length - failed}/${results.length} sample wallets in ${Date.now() - started} ms`);
+    await getWorldData(cfg);
+    console.log(`Pre-warmed the world in ${Date.now() - started} ms`);
   } catch (err) {
     console.warn(`Pre-warm failed: ${(err as Error).message}`);
     return;

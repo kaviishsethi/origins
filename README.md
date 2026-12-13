@@ -41,7 +41,7 @@ Lands directly inside the 4K Cosmic Collector Vault over an interactive 365-day 
 
 - **Tactile Booster-Pack Unwrapping:** Cursor-tracked 3D foil tilt and prismatic sheen, rotating celestial orbital rings reacting to tear progress, live 60fps 4K 3-plane camera dolly-in while dragging the perforation, and concentric supernova shockwaves on rip.
 - **Solana 2026 Pack:** 9 catalyst-first dated moments from the rolling last 12 months (price, $1T+ DEX velocity, public SOL treasuries, tokenized equities, stablecoin rails, Alpenglow finality race, and a 3D flip-able Holo finale).
-- **Your Wallet Pack:** Paste any Solana address, connect read-only (Phantom, Solflare, Backpack — Origins never asks you to sign), or pick one of three pre-warmed sample wallets. Unbox an adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (enriched with Helius gateway & funding analytics): first swap dial, habitat mix, best trade price ladder, verified onchain fossil graveyard, spam shield, species reveal, searchable GeckoTerminal ledger drawer, CSV export, and **Collector Studio** (4 aspect ratios × 3 card styles × 5 Origins palettes, privacy switches, 1080×1350 Holo PNG, and 1-click MP4/WebM highlight film export).
+- **Your Wallet Pack:** Paste any Solana address or connect read-only (Phantom, Solflare, Backpack — Origins never asks you to sign). Unbox an adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (enriched with Helius gateway & funding analytics): first swap dial, habitat mix, best trade price ladder, verified onchain fossil graveyard, spam shield, species reveal, searchable GeckoTerminal ledger drawer, CSV export, and **Collector Studio** (4 aspect ratios × 3 card styles × 5 Origins palettes, privacy switches, 1080×1350 Holo PNG, and 1-click MP4/WebM highlight film export).
 
 ### Solana Stories (`/stories`)
 
@@ -119,7 +119,7 @@ npm start -w server                        # API + built site on 127.0.0.1:8792
 npm run dev -w web                         # Vite dev server (proxies /api to :8792)
 ```
 
-On startup the server pre-warms `/api/world`, the three sample wallets, `/api/extinction-lab`, and `/api/rwa` in the background.
+On startup the server pre-warms `/api/world`, `/api/extinction-lab`, and `/api/rwa` in the background. Wallets are only read on request.
 
 Offline checks (no API key required):
 

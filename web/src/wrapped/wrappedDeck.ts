@@ -1032,7 +1032,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   return {
     kind: 'wallet',
     packTitle: 'My Solana Wrapped',
-    packSubtitle: life.label ?? `Your last 12 months · ${window.label}`,
+    packSubtitle: `Your last 12 months · ${window.label}`,
     packEdition: `Solana Wrapped · ${year}`,
     packStamp: shortAddress(life.address),
     accent: 'gold',

@@ -38,7 +38,7 @@
 }
 
 .wr-app .origins-brand-src,
-body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
+body:has(.wr-app) :is(.ledger-colhead, .ledger-status) {
   font-size: 12px;
 }
 
@@ -436,8 +436,8 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   min-height: 38px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid rgba(110, 168, 254, 0.4);
-  background: rgba(110, 168, 254, 0.14);
+  border: 1px solid rgba(244, 241, 234, 0.2);
+  background: transparent;
   color: var(--wr-ivory);
   font: 600 14px/1 var(--font);
   cursor: pointer;
@@ -448,11 +448,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   background: rgba(110, 168, 254, 0.26);
   transform: translateY(-1px);
 }
-.wr-chip.is-quiet {
-  border-color: rgba(244, 241, 234, 0.2);
-  background: transparent;
-}
-.wr-chip.is-quiet.is-detected {
+.wr-chip.is-detected {
   border-color: rgba(79, 209, 165, 0.6);
 }
 .wr-chip:disabled {

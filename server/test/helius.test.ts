@@ -76,7 +76,7 @@ test('funded-by is kept only when the funder is a named entity', () => {
   assert.equal(parseFundedBy(null), null);
 });
 
-const W = 'W9MECakkcc1SKYV4wjffHQdpzAeafKQZV8oHoDyGRfC';
+const W = '11111111111111111111111111111112';
 const WSOL = 'So11111111111111111111111111111111111111112';
 const MEME = '59YH6xMemeMint1111111111111111111111111111';
 
