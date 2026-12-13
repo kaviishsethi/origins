@@ -617,18 +617,28 @@ test('Helius cards: a moving SOL stack and named counterparties get a card each;
   assert.ok(!plain.cards.some((c) => c.id === 'stack' || c.id === 'flows'));
 });
 
-test('a truncated year (bot scale) drops every shape card and states its count as a lower bound', () => {
+test('a truncated year quietly skips swap totals and rankings but keeps the independently priced bag', () => {
   const yr = ACTIVE.yearInReview as WalletYearInReview;
   const deck = buildWalletWrappedDeck({ ...ACTIVE, yearInReview: { ...yr, truncated: true } }, world);
   const ids = deck.cards.map((c) => c.id);
   for (const unsafe of ['intro', 'rhythm', 'day', 'homeDex', 'clock', 'spam', 'flows']) assert.ok(!ids.includes(unsafe), unsafe);
   assert.ok(!deck.cards.some((c) => c.kicker === 'TOP TOKENS'), 'no token rank from a partial year');
-  const nonstop = deck.cards.find((c) => c.id === 'nonstop');
-  assert.equal(nonstop?.heroValue, `${yr.tradesCount.toLocaleString('en-US')}+`);
+  assert.ok(deck.cards.some((c) => c.kicker === 'YOUR BAG TODAY'));
+  assert.doesNotMatch(deck.cards.flatMap(cardText).join(' '), /partial history|swaps we could verify|376\+/i);
   const finale = deck.cards[deck.cards.length - 1];
-  assert.ok(finale.stats.some((s) => s.label === '12m Swaps' && s.value.endsWith('+')));
+  assert.ok(!finale.stats.some((s) => s.label === '12m Swaps'));
   assert.ok(!finale.stats.some((s) => s.label === 'Top Token' || s.label === 'Home DEX'));
-  assert.ok(deck.shareText.includes('+ swaps') && !deck.shareText.includes('home DEX'));
+  assert.doesNotMatch(deck.shareText, /swaps|home DEX|partial|incomplete/i);
+});
+
+test('missing transfers leave complete swap totals intact and stay out of a transfer-only pack', () => {
+  for (const life of [ACTIVE, HOLDER]) {
+    const deck = buildWalletWrappedDeck({ ...life, yearInReview: { ...life.yearInReview!, transfersTruncated: true } }, world);
+    assert.doesNotMatch(deck.shareText, /moves|partial|incomplete/i);
+    assert.ok(!deck.cards.at(-1)?.stats.some(s => s.label === '12m Moves'));
+    if (life === ACTIVE) assert.match(deck.shareText, /376 swaps/);
+    else assert.ok(!deck.cards.some(c => c.id === 'rhythm'));
+  }
 });
 
 test('an incomplete scan never invents heavy activity, an exact birthday, or a winning holding', () => {
@@ -638,8 +648,9 @@ test('an incomplete scan never invents heavy activity, an exact birthday, or a w
     yearInReview: { ...HOLDER.yearInReview!, tradesCount: 0, truncated: true },
   };
   const deck = buildWalletWrappedDeck(life, world);
-  assert.ok(!deck.cards.some(card => card.id === 'nonstop' || card.id === 'top'));
-  assert.ok(!deck.shareText.includes('0+ swaps'));
+  assert.ok(!deck.cards.some(card => card.id === 'top'));
+  assert.doesNotMatch(deck.shareText, /\d+\+? swaps/);
+  assert.doesNotMatch(deck.cards.flatMap(cardText).join(' '), /partial history|indexed activity|at least/i);
   assert.match(deck.cards.find(card => card.id === 'age')?.kicker ?? '', /FIRST SEEN/);
   assert.ok(!deck.cards.at(-1)?.stats.some(s => s.label === 'Top Holding' || s.label === 'Hatched'));
 });

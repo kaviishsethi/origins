@@ -47,7 +47,7 @@ const LABELS: Readonly<Partial<Record<string, string>>> = {
   'stablecoin-rails': 'Stablecoins', 'tokenized-equities': 'SEC Stocks', 'public-treasuries': 'Treasuries',
   'slot-speed': '200ms Slots', podium: 'Ecosystem Winners', launchpads: 'Launchpads', 'wall-street': 'DTCC',
   alpenglow: 'Alpenglow', 'solana-one': 'Solana 1.0', finale: 'Finale', intro: 'First Swap', hatch: 'Hatch',
-  age: 'Hatch', nonstop: 'Activity', stack: 'SOL Stack', rhythm: 'Peak Month', top: 'Top Token',
+  age: 'Hatch', stack: 'SOL Stack', rhythm: 'Peak Month', top: 'Top Token',
   day: 'Peak Day', homeDex: 'Home DEX', flows: 'Flows', clock: 'Solana Clock', spam: 'Spam Shield',
   hallOfFame: 'Best Trade',
 };

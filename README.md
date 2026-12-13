@@ -135,7 +135,7 @@ Wallet Wrapped reads the last 365 UTC dates. Each indexed transaction signature 
 
 The scanner follows [CoinGecko balance pages](https://docs.coingecko.com/reference/wallet-token-balances), [P&L pages](https://docs.coingecko.com/reference/wallet-pnl), and separate [trade](https://docs.coingecko.com/reference/wallet-trades) and [transfer](https://docs.coingecko.com/reference/wallet-token-transfers) cursors. [Helius transaction history](https://www.helius.dev/docs/api-reference/rpc/http/gettransactionsforaddress) dates the first successful transaction. Without it, the deck shows the earliest indexed activity it found. Older activity is sampled for context. P&L is the lifetime ledger reported by CoinGecko.
 
-Public scans have finite page budgets. Missing pages can suppress rankings or turn totals into lower bounds. A transfer without a USD value is priced only for SOL at its daily close or canonical USDC and USDT at par. Unpriced assets and swaps can leave USD amounts incomplete. Use the deck as an activity summary.
+Public scans have finite page budgets. The API tracks coverage internally so the deck and CSV can skip totals and rankings that depend on missing pages. A transfer without a USD value is priced only for SOL at its daily close or canonical USDC and USDT at par. Unpriced assets and swaps can leave USD amounts incomplete. Use the deck as an activity summary.
 
 ## Deploy
 

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { DiskCache } from '../src/cache.ts';
-import { getWalletLife } from '../src/wallet.ts';
+import { formatWalletCsv, getWalletLife } from '../src/wallet.ts';
 import type { WorldData } from '../../shared/types.ts';
 
 const address = '11111111111111111111111111111112';
@@ -192,4 +192,8 @@ test('a failed continuation preserves known rows and labels partial totals witho
   assert.equal(life.yearInReview?.tradesCount, 1);
   assert.equal(life.yearInReview?.truncated, true);
   assert.equal(life.yearInReview?.solStack?.length, 1);
+  const csv = formatWalletCsv({ ...life, dataCoverage: { ...life.dataCoverage, pnlPartial: true } });
+  assert.doesNotMatch(csv, /^(coverage,|year,swaps,)|lower bound|partial/im);
+  assert.match(csv, /^year,moves,/m);
+  assert.match(csv, /^holding,/m);
 });

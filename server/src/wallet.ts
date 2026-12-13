@@ -1457,15 +1457,10 @@ export function formatWalletCsv(life: WalletLife): string {
   };
   add('profile', 'wallet', { address: life.address, date: life.generatedAt.slice(0, 10), note: `generated ${life.generatedAt}` });
   add('profile', life.dataCoverage.hatchEstimated ? 'first_seen' : 'hatch_date', { date: life.hatchDate, note: life.hatchEraName });
-  if (life.dataCoverage.holdingsPartial) add('coverage', 'holdings', { note: 'Partial holdings list' });
-  if (life.dataCoverage.pnlPartial) add('coverage', 'pnl', { note: 'Partial trade positions' });
   const year = life.yearInReview;
-  if (year) {
-    const count = (partial?: boolean) => partial ? 'lower bound' : 'indexed';
-    add('year', 'swaps', { date: year.windowTo, value: year.tradesCount, unit: 'count', note: count(year.truncated) });
-    add('year', 'moves', { date: year.windowTo, value: year.transfersCount, unit: 'count', note: count(year.transfersTruncated) });
-  }
-  add('profile', 'days_alive', { value: life.daysAlive, unit: 'days' });
+  if (year && !year.truncated) add('year', 'swaps', { date: year.windowTo, value: year.tradesCount, unit: 'count', note: 'indexed' });
+  if (year && !year.transfersTruncated) add('year', 'moves', { date: year.windowTo, value: year.transfersCount, unit: 'count', note: 'indexed' });
+  if (!life.dataCoverage.hatchEstimated) add('profile', 'days_alive', { value: life.daysAlive, unit: 'days' });
   add('profile', 'extinctions_survived', { value: life.extinctionsSurvived, unit: 'count' });
   add('profile', 'persona', { value: round2(life.persona.primary.score), unit: 'score', note: life.persona.primary.name });
   add('profile', 'primary_habitat', { note: life.primaryHabitatName });
@@ -1474,8 +1469,8 @@ export function formatWalletCsv(life: WalletLife): string {
   }
   add('hold_stats', 'median_hold_days', { value: life.holdStats.medianHoldDays, unit: 'days' });
   add('hold_stats', 'held_over_month_pct', { value: life.holdStats.heldOverMonthPct, unit: 'pct' });
-  add('hold_stats', 'total_trades', { value: life.holdStats.totalTrades, unit: 'count' });
-  add('hold_stats', 'busiest_month_trades', { value: life.holdStats.busiestMonthTrades, unit: 'count', note: life.holdStats.diamondLabel });
+  if (!life.dataCoverage.pnlPartial && !year?.truncated) add('hold_stats', 'total_trades', { value: life.holdStats.totalTrades, unit: 'count' });
+  if (!year?.truncated) add('hold_stats', 'busiest_month_trades', { value: life.holdStats.busiestMonthTrades, unit: 'count', note: life.holdStats.diamondLabel });
   if (life.bestTrade) {
     const b = life.bestTrade;
     add('trade', 'best', { symbol: b.symbol, address: b.address, date: b.date, value: b.pnlUsd, unit: 'usd', note: b.roiMode === 'pct' ? `roi ${b.roiPct}%` : 'roi n/a (transfer-fed)' });
@@ -1503,7 +1498,7 @@ export function formatWalletCsv(life: WalletLife): string {
     add('helius', 'funded_by', { date: f.date, value: f.amountSol, unit: 'sol', note: `${f.name}${f.category ? ` (${f.category})` : ''}` });
   }
   for (const p of life.yearInReview?.solStack ?? []) add('helius_sol_stack', 'native_sol', { date: p.date, value: p.sol, unit: 'sol', note: p.date === life.generatedAt.slice(0, 10) ? 'at scan time' : 'balance at 23:59:59 UTC' });
-  for (const c of life.yearInReview?.counterparties ?? []) {
+  for (const c of year?.transfersTruncated ? [] : year?.counterparties ?? []) {
     add('helius_counterparty', c.name, { value: c.volumeUsd, unit: 'usd', note: `${c.category}; ${c.transfers} transfers` });
   }
   return rows.map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n';
