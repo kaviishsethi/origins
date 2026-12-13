@@ -415,30 +415,31 @@ export function playWhoosh(): void {
 }
 
 /** Metallic foil booster tear: a band-passed noise sweep (900 → 3400 Hz) and a bright snap. */
-export function playPackRip(): void {
+export function playPackRip(sweepSeconds: number): void {
   if (muted || !ctx || !master) return;
   const ac = ctx;
   const out = master;
   const t = ac.currentTime + 0.005;
+  const snap = t + sweepSeconds;
   const bp = ac.createBiquadFilter();
   bp.type = 'bandpass';
   bp.Q.value = 2.4;
   bp.frequency.setValueAtTime(900, t);
-  bp.frequency.exponentialRampToValueAtTime(3400, t + 0.2);
+  bp.frequency.exponentialRampToValueAtTime(3400, snap);
   const g = ac.createGain();
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(0.42, t + 0.03);
-  g.gain.setValueAtTime(0.42, t + 0.16);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+  g.gain.setValueAtTime(0.42, snap - 0.03);
+  g.gain.exponentialRampToValueAtTime(0.0001, snap + 0.03);
   bp.connect(g).connect(out);
-  noiseBurst(ac, bp, t, 0.24);
+  noiseBurst(ac, bp, t, sweepSeconds + 0.05);
   // The snap as the foil gives way.
   const hp = ac.createBiquadFilter();
   hp.type = 'highpass';
   hp.frequency.value = 4200;
-  hp.connect(env(ac, out, t + 0.19, 0.5, 0.001, 0.035));
-  noiseBurst(ac, hp, t + 0.19, 0.05);
-  tone(ac, out, t + 0.19, 2637, 0.05, 0.12, 'triangle');
+  hp.connect(env(ac, out, snap, 0.5, 0.001, 0.035));
+  noiseBurst(ac, hp, snap, 0.05);
+  tone(ac, out, snap, 2637, 0.05, 0.12, 'triangle');
 }
 
 /** Card flick: a short filtered paper burst and a woody tap; a rare card adds a warm shimmer. */
