@@ -2,7 +2,7 @@
 // is a synthetic year shaped like the real 2026 one (a Jan 14 summit, the Feb 5 crash on the year's busiest
 // DEX day, a Jun 6 floor and the Aug 19 squeeze), stamped the way CoinGecko stamps it, so the close-date
 // alignment is tested against the same convention the live data uses. A short run of late-2022 points carries
-// The Elder's hatch day (Nov 30 2022 closed at $14.16; the point stamped Nov 30 is Nov 29's $13.36 close).
+// the holder’s hatch day (Nov 30 2022 closed at $14.16; the point stamped Nov 30 is Nov 29's $13.36 close).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -41,7 +41,7 @@ function priceOn(date: string): number {
   return ANCHORS[ANCHORS.length - 1][1];
 }
 
-/** Late-2022 CoinGecko points around The Elder's hatch: stamped D, each is D − 1's close. */
+/** Late-2022 CoinGecko points around the holder’s hatch: stamped D, each is D − 1's close. */
 const HATCH_2022: Array<[string, number]> = [
   ['2022-11-28', 12.4],
   ['2022-11-29', 12.9],
@@ -112,7 +112,7 @@ function months(fill: (i: number) => { trades: number; transfers: number }): Wal
 
 function makeLife(over: Partial<WalletLife>, yr: Partial<WalletYearInReview> | null): WalletLife {
   const base = {
-    address: '9AhKqLR67hwapvG8SA2JFXaCshXc9nALJjpKaHZrsbkw',
+    address: '11111111111111111111111111111111',
     generatedAt: '2026-12-02T22:00:00Z',
     hatchDate: '2022-11-30',
     hatchEraId: 'ice-age',
@@ -166,7 +166,7 @@ const token = (symbol: string, trades: number, volumeUsd: number) => ({ symbol, 
 
 /** A busy trader: swaps, a home DEX, a clock, spam and a matched best trade. */
 const ACTIVE = makeLife(
-  { address: 'W9MECakkcc1SKYV4wjffHQdpzAeafKQZV8oHoDyGRfC', hatchDate: '2024-10-21', daysAlive: 772, aliveToday: { totalValueUsd: 900, holdingsCount: 3, holdings: [holding('SOL', 600), holding('JUP', 200), holding('USDC', 100, true)] } },
+  { address: '11111111111111111111111111111112', hatchDate: '2024-10-21', daysAlive: 772, aliveToday: { totalValueUsd: 900, holdingsCount: 3, holdings: [holding('SOL', 600), holding('JUP', 200), holding('USDC', 100, true)] } },
   {
     tradesCount: 376,
     transfersCount: 1573,
@@ -544,7 +544,7 @@ const PERSONA_BASE: WalletPersonaInputs = {
   busiestMonthTrades: 20,
 };
 
-test('scorePersonas never names a Fire Starter below half meme trades, and the samples get distinct, true species', () => {
+test('scorePersonas never names a Fire Starter below half meme trades, and different activity patterns return distinct species', () => {
   for (const meme of [0, 0.1, 0.2, 0.3, 0.34, 0.42, 0.45, 0.49]) {
     for (const hatchling of [0, 0.15, 0.35]) {
       for (const hold of [0, 1, 17, 45]) {
@@ -556,18 +556,18 @@ test('scorePersonas never names a Fire Starter below half meme trades, and the s
       }
     }
   }
-  // The Elder: no swaps all year, 42% meme trades on record, still holding. A holder, with the memes as a trait.
+  // Quiet holder: no swaps all year, 42% meme trades on record, still holding. A holder, with the memes as a trait.
   const elder = scorePersonas({ ...PERSONA_BASE, hatchDate: '2022-11-30', memeTradeShare: 0.42, medianHoldDays: 0, busiestMonthTrades: 23 });
   assert.equal(elder.primary.id, 'shellback');
   assert.equal(elder.scores.find((s) => s.id === 'mayfly')?.score, 0);
   const liveElder = scorePersonas({ ...PERSONA_BASE, hatchDate: '2022-11-30', memeTradeShare: 0.423, medianHoldDays: 3.5 / 86400, busiestMonthTrades: 23 });
   assert.equal(liveElder.primary.id, 'shellback');
   assert.deepEqual(elder.traits.map((t) => t.label), ['42% meme trades']);
-  // The Meme Hunter: 60%+ meme trades is a Fire Starter.
+  // Heavy meme trader: 60%+ meme trades is a Fire Starter.
   const meme = scorePersonas({ ...PERSONA_BASE, memeTradeShare: 0.65, medianHoldDays: 7.6 });
   assert.equal(meme.primary.id, 'fire-starter');
   assert.deepEqual(meme.traits.map((t) => t.label), ['Meme trader']);
-  // The Explorer: 34% memes, 15% launch buys, 17-day holds. Not a Fire Starter; the memes still show as a trait.
+  // Mixed activity: 34% memes, 15% launch buys, 17-day holds. Not a Fire Starter; the memes still show as a trait.
   const explorer = scorePersonas({ ...PERSONA_BASE, memeTradeShare: 0.34, hatchlingBuyShare: 0.152, fossilCount: 8, medianHoldDays: 17.4 });
   assert.equal(explorer.primary.id, 'hatchling-hunter');
   assert.ok(explorer.traits.some((t) => t.label === '34% meme trades'));
@@ -629,4 +629,30 @@ test('a truncated year (bot scale) drops every shape card and states its count a
   assert.ok(finale.stats.some((s) => s.label === '12m Swaps' && s.value.endsWith('+')));
   assert.ok(!finale.stats.some((s) => s.label === 'Top Token' || s.label === 'Home DEX'));
   assert.ok(deck.shareText.includes('+ swaps') && !deck.shareText.includes('home DEX'));
+});
+
+test('an incomplete scan never invents heavy activity, an exact birthday, or a winning holding', () => {
+  const life = {
+    ...HOLDER,
+    dataCoverage: { ...HOLDER.dataCoverage, hatchEstimated: true, holdingsPartial: true },
+    yearInReview: { ...HOLDER.yearInReview!, tradesCount: 0, truncated: true },
+  };
+  const deck = buildWalletWrappedDeck(life, world);
+  assert.ok(!deck.cards.some(card => card.id === 'nonstop' || card.id === 'top'));
+  assert.ok(!deck.shareText.includes('0+ swaps'));
+  assert.match(deck.cards.find(card => card.id === 'age')?.kicker ?? '', /FIRST SEEN/);
+  assert.ok(!deck.cards.at(-1)?.stats.some(s => s.label === 'Top Holding' || s.label === 'Hatched'));
+});
+
+test('the bag combines native and wrapped SOL but keeps different mints with the same ticker separate', () => {
+  const holdings = [
+    { ...holding('SOL', 30), address: '11111111111111111111111111111111' },
+    { ...holding('WSOL', 10), address: 'So11111111111111111111111111111111111111112' },
+    { ...holding('TOK', 35), address: 'first' },
+    { ...holding('TOK', 25), address: 'second' },
+  ];
+  const deck = buildWalletWrappedDeck({ ...HOLDER, aliveToday: { totalValueUsd: 100, holdingsCount: 4, holdings } }, world);
+  const bag = deck.cards.find(card => card.id === 'top');
+  assert.equal(bag?.heroSub, '$SOL is 40% of it');
+  assert.equal(bag?.bars?.length, 3);
 });

@@ -39,9 +39,9 @@ An instant-loading 3-chapter 4K multi-plane 2.5D parallax showcase (`web/src/hom
 
 Lands directly inside the 4K Cosmic Collector Vault over an interactive 365-day SOL price ridge walked by Origins' Gecko (or your wallet's earned species). Shared `/?wallet=...` and `/?card=...` deep links route here automatically.
 
-- **Tactile Booster-Pack Unwrapping:** Cursor-tracked 3D foil tilt and prismatic sheen, rotating celestial orbital rings reacting to tear progress, live 60fps 4K 3-plane camera dolly-in while dragging the perforation, and concentric supernova shockwaves on rip.
+- Both packs open with an interactive Three.js foil tear. Fragments rebuild a holographic card before the first story appears. The reveal supports touch, keyboard, skip, reduced motion and optional sound.
 - **Solana 2026 Pack:** 9 catalyst-first dated moments from the rolling last 12 months (price, $1T+ DEX velocity, public SOL treasuries, tokenized equities, stablecoin rails, Alpenglow finality race, and a 3D flip-able Holo finale).
-- **Your Wallet Pack:** Paste any Solana address, connect read-only (Phantom, Solflare, Backpack — Origins never asks you to sign), or pick one of three pre-warmed sample wallets. Unbox an adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (enriched with Helius gateway & funding analytics): first swap dial, habitat mix, best trade price ladder, verified onchain fossil graveyard, spam shield, species reveal, searchable GeckoTerminal ledger drawer, CSV export, and **Collector Studio** (4 aspect ratios × 3 card styles × 5 Origins palettes, privacy switches, 1080×1350 Holo PNG, and 1-click MP4/WebM highlight film export).
+- **Your Wallet Pack:** Paste any Solana address or connect read-only (Phantom, Solflare, Backpack — Origins never asks you to sign). Unbox an adaptive deck built from live CoinGecko wallet trades, transfers, PnL, and balances (with Helius coverage for wallet age, swaps, holdings and funding): first swap dial, habitat mix, best trade price ladder, verified onchain fossil graveyard, spam shield, species reveal, searchable GeckoTerminal ledger drawer, CSV export, and **Collector Studio** (4 aspect ratios × 3 card styles × 5 Origins palettes, privacy switches, 1080×1350 Holo PNG, and 1-click MP4/WebM highlight film export).
 
 ### Solana Stories (`/stories`)
 
@@ -114,12 +114,12 @@ Node.js 22+ and npm.
 
 ```bash
 npm install
-cp server/.env.example server/.env.local   # set COINGECKO_API_KEY
+cp server/.env.example server/.env.local   # set COINGECKO_API_KEY and HELIUS_API_KEY
 npm start -w server                        # API + built site on 127.0.0.1:8792
 npm run dev -w web                         # Vite dev server (proxies /api to :8792)
 ```
 
-On startup the server pre-warms `/api/world`, the three sample wallets, `/api/extinction-lab`, and `/api/rwa` in the background.
+On startup the server pre-warms `/api/world`, `/api/extinction-lab`, and `/api/rwa` in the background. Wallets are only read on request.
 
 Offline checks (no API key required):
 
@@ -129,13 +129,21 @@ npm run typecheck -w server && npm run typecheck -w web
 npm run build -w web
 ```
 
+### Wallet coverage
+
+Wallet Wrapped reads the last 365 UTC dates. Each indexed transaction signature counts once, including routed swaps. CoinGecko supplies pool legs and pricing. Helius adds wallet-side swaps and fills gaps in priced holdings by mint. The two providers’ portfolio totals are never added together. Native SOL history is sampled weekly. It excludes staked and wrapped SOL.
+
+The scanner follows [CoinGecko balance pages](https://docs.coingecko.com/reference/wallet-token-balances), [P&L pages](https://docs.coingecko.com/reference/wallet-pnl), and separate [trade](https://docs.coingecko.com/reference/wallet-trades) and [transfer](https://docs.coingecko.com/reference/wallet-token-transfers) cursors. [Helius transaction history](https://www.helius.dev/docs/api-reference/rpc/http/gettransactionsforaddress) dates the first successful transaction. Without it, the deck shows the earliest indexed activity it found. Older activity is sampled for context. P&L is the lifetime ledger reported by CoinGecko.
+
+Public scans have finite page budgets. Missing pages can suppress rankings or turn totals into lower bounds. A transfer without a USD value is priced only for SOL at its daily close or canonical USDC and USDT at par. Unpriced assets and swaps can leave USD amounts incomplete. Use the deck as an activity summary.
+
 ## Deploy
 
-One process serves the built site (`web/dist`) and the API. `server/data/` stores disk caches and survival snapshots, so mount a persistent volume there and supply `COINGECKO_API_KEY` at runtime.
+One process serves the built site (`web/dist`) and the API. `server/data/` stores disk caches and survival snapshots, so mount a persistent volume there and supply `COINGECKO_API_KEY` and `HELIUS_API_KEY` as runtime secrets. Use a CoinGecko plan with wallet endpoints and check the Helius credit budget before public traffic. Each uncached wallet can require up to 53 historical balance queries plus history and metadata requests.
 
 ```bash
 docker build -t origins .
-docker run -p 8792:8792 -e COINGECKO_API_KEY=… -v origins-data:/app/server/data origins
+docker run -p 8792:8792 -e COINGECKO_API_KEY -e HELIUS_API_KEY -v origins-data:/app/server/data origins
 ```
 
 [`render.yaml`](render.yaml) is included for one-click Render deployment (health check on `/api/health`, 1 GB disk at `/app/server/data`).

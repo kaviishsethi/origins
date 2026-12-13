@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="858" height="1248" viewBox="0 0 286 416">
+  <defs>
+    <linearGradient id="rail">
+      <stop stop-color="#9b6234"/><stop offset=".1" stop-color="#fff2a9"/><stop offset=".3" stop-color="#e29c3e"/><stop offset=".55" stop-color="#ffe487"/><stop offset=".84" stop-color="#b67429"/><stop offset="1" stop-color="#fff3ae"/>
+    </linearGradient>
+    <linearGradient id="stamp" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".44" stop-color="#fffbe9"/><stop offset=".53" stop-color="#c9cbfa"/><stop offset=".9" stop-color="#ffe6a2"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <pattern id="seal" width="4" height="24" patternUnits="userSpaceOnUse">
+      <path stroke="#1a0d25" stroke-opacity=".46" stroke-width="1.4" d="M1 0V24"/>
+      <path stroke="white" stroke-opacity=".52" d="M2.5 0V24"/>
+    </pattern>
+    <radialGradient id="sky" cy=".51" r=".65">
+      <stop stop-color="#fffbd7"/><stop offset=".26" stop-color="#ffad53"/><stop offset=".4" stop-color="#c14482"/><stop offset=".57" stop-color="#58309b"/><stop offset=".8" stop-color="#191947"/><stop offset="1" stop-color="#0b0b28"/>
+    </radialGradient>
+    <radialGradient id="eclipse" cx=".4" cy=".3" r=".72">
+      <stop stop-color="#090a28"/><stop offset=".69" stop-color="#201758"/><stop offset=".88" stop-color="#733494"/><stop offset=".97" stop-color="#fb7e67"/><stop offset="1" stop-color="#ffffcd"/>
+    </radialGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#02061f" stop-opacity=".75"/><stop offset=".014" stop-color="#d4baff" stop-opacity=".48"/><stop offset=".04" stop-color="#262276" stop-opacity=".42"/><stop offset=".095" stop-color="#81a8fa" stop-opacity="0"/><stop offset=".89" stop-color="#4635aa" stop-opacity="0"/><stop offset=".96" stop-color="#553c98" stop-opacity=".32"/><stop offset=".99" stop-color="#ffe3ff" stop-opacity=".56"/><stop offset="1" stop-color="#26184f" stop-opacity=".8"/>
+    </linearGradient>
+    <linearGradient id="gem" x1=".72" x2=".3" y1="0" y2="1">
+      <stop stop-color="#adffcf"/><stop offset=".2" stop-color="#14f195"/><stop offset=".46" stop-color="#36e7f1"/><stop offset=".68" stop-color="#668bff"/><stop offset=".92" stop-color="#ad5cff"/><stop offset="1" stop-color="#fdaaff"/>
+    </linearGradient>
+    <linearGradient id="land" x2=".18" y2="1">
+      <stop stop-color="#714dbb"/><stop offset=".5" stop-color="#251354"/><stop offset="1" stop-color="#0b0c29"/>
+    </linearGradient>
+    <path id="s" d="M-42-52H68L43-27H-67ZM-67-12H43L68 13H-42ZM-42 28H68L43 53H-67Z" stroke-linejoin="round"/>
+    <path id="star" d="M0-11Q.8-1 8 0Q.8 1 0 11Q-.8 1-8 0Q-.8-1 0-11" fill="#fffbd5"/>
+    <pattern id="dust" width="93" height="76" patternUnits="userSpaceOnUse">
+      <g fill="#fffbed"><circle cx="26" cy="5" r=".9"/><circle cx="14" cy="44" r=".6"/><circle cx="38" cy="30" r=".7"/><circle cx="45" cy="39" r="1.3"/><circle cx="72" cy="64" r=".8"/><circle cx="90" cy="8" r=".6"/><circle cx="60" cy="15" r=".7"/><circle cx="80" cy="40" r=".6"/></g>
+    </pattern>
+    <g id="crimp">
+      <rect width="286" height="22" fill="url(#rail)"/>
+      <rect width="286" height="22" fill="url(#seal)"/>
+      <path d="M0 2H286M0 20H286" stroke="#fffbd5" stroke-opacity=".75"/>
+      <path d="M0 22H286" stroke="#3d2044" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect width="286" height="416" fill="#101333"/>
+  <path fill="url(#sky)" d="M0 56H286V394H0Z"/>
+  <path fill="url(#dust)" d="M0 56H286V294H0Z"/>
+  <g transform="translate(143 182)">
+    <g fill="none" stroke="#ffd999">
+      <circle r="117" stroke-width=".55" opacity=".5"/>
+      <circle r="111" stroke-width="3.5" stroke-dasharray="1 6" opacity=".7"/>
+      <circle r="103" stroke-width=".75"/>
+      <circle r="95" stroke-dasharray="42 8 2 8"/>
+      <ellipse rx="181" ry="47" transform="rotate(-27)"/>
+    </g>
+    <circle r="86" fill="url(#eclipse)" stroke="#ffeaae" stroke-width="2"/>
+    <path d="M-159 75C-104 65 72 42 173-119" stroke="#ffc778" fill="none" stroke-width="1.5"/>
+    <path d="M-152 84C-50 62 79 35 176-111" stroke="#fffbd5" fill="none" opacity=".65"/>
+    <g transform="rotate(-9)">
+      <use href="#s" y="6" fill="#271953" stroke="#100e38" stroke-width="6"/>
+      <use href="#s" y="4" fill="#51339c" stroke="#8a5ef5" stroke-width="2"/>
+      <use href="#s" fill="url(#gem)" stroke="#e1ffff" stroke-width="1.4"/>
+      <path d="M-41-51H66L-64-28ZM-65-11H42L65 12ZM-41 29H66L-64 52Z" fill="white" opacity=".27"/>
+      <use href="#star" transform="translate(64 -51) scale(1.65)"/>
+      <use href="#star" transform="translate(-60 52)"/>
+    </g>
+  </g>
+  <g fill="url(#rail)">
+    <circle cx="32" cy="147" r="5"/><circle cx="247" cy="188" r="3"/><circle cx="78" cy="85" r="2"/>
+    <use href="#star" x="43" y="107"/><use href="#star" x="230" y="90"/><use href="#star" x="269" y="153"/><use href="#star" x="26" y="224"/>
+  </g>
+  <g stroke-linejoin="round">
+    <path d="M0 200L31 230L44 225L80 258L99 250L127 266L163 239L181 245L219 213L239 233L286 192V393H0Z" fill="#dc6282" stroke="#ffce81" stroke-width="2"/>
+    <path d="M0 189L42 236L60 228L119 277L151 264L177 273L215 234L221 241L253 201L286 224V394H0Z" fill="url(#land)" stroke="#f6ac9b" stroke-width="1.6"/>
+    <path d="M0 189L13 227L42 236ZM60 228L83 265L54 250ZM215 234L201 264L221 241ZM253 201L237 243L274 219Z" fill="#a18aeb"/>
+    <path d="M0 240L46 260L71 255L130 292L170 287L220 268L286 225V394H0Z" fill="#10112f"/>
+    <path d="M0 240L50 270L112 290L46 260ZM208 281L286 225L286 247ZM0 371L81 345L0 384ZM286 306L213 347L286 328Z" fill="#4c3a8c"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-weight="900" text-anchor="middle">
+    <g transform="translate(143 308) rotate(-7) skewX(-12)" stroke-linejoin="round">
+      <g font-size="50" letter-spacing="-1.5" paint-order="stroke">
+        <text y="4" fill="#423988" stroke="#100e2a" stroke-width="7" textLength="228" lengthAdjust="spacingAndGlyphs">@NAME@</text>
+        <text fill="url(#stamp)" stroke="#fff3c6" stroke-width="1.7" textLength="228" lengthAdjust="spacingAndGlyphs">@NAME@</text>
+      </g>
+      <text y="32" font-size="24" letter-spacing="5" fill="url(#rail)" stroke="url(#rail)" stroke-width=".75">WRAPPED</text>
+    </g>
+    <g fill="#fff5ca" font-size="12" letter-spacing="1.15">
+      <text x="143" y="378">@EDITION@</text>
+      <text x="143" y="43" font-size="12.5" letter-spacing="2">@ACTION@</text>
+    </g>
+  </g>
+  <path d="M19 38H57L51 33M57 38L51 43M229 38H267L261 33M267 38L261 43" fill="none" stroke="url(#rail)" stroke-width="2"/>
+  <path d="M0 56H286" stroke="#fff4c6" stroke-width="1.4" stroke-dasharray="6 5" opacity=".78"/>
+  <path d="M0 48L12 56L0 64ZM286 48L274 56L286 64Z" fill="#ffdb82"/>
+  <path fill="url(#edge)" d="M0 0H286V416H0Z"/>
+  <use href="#crimp"/><use href="#crimp" transform="translate(0 416) scale(1 -1)"/>
+</svg>

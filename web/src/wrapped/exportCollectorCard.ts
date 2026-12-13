@@ -430,7 +430,7 @@ function ledger(stats: WrappedCard['stats'], x: number, y: number, width: number
 }
 
 function collectorFooter(card: WrappedCard): string {
-  return `Origins · ${COINGECKO_ATTRIBUTION_TEXT}${card.source.includes('DeFiLlama') ? ' · DeFiLlama' : ''}`;
+  return `Origins · ${COINGECKO_ATTRIBUTION_TEXT}${card.source.includes('DeFiLlama') ? ' · DeFiLlama' : card.source.includes('Helius') ? ' · Helius' : ''}`;
 }
 
 function layoutStrata(deck: WrappedDeck, world: WorldData, format: CollectorFormat) {
@@ -439,7 +439,7 @@ function layoutStrata(deck: WrappedDeck, world: WorldData, format: CollectorForm
   const terrain = miniTerrain(world, WRAPPED_YEAR_DAYS, null, { AX: 0, AY: h * .36, AW: w, AH: h * .64 });
   const milestones = new Map<string, { frac: number; dateLabel: string; names: Set<string> }>();
   for (const stop of terrain.priceLine ? buildJourneyStops(deck, world) : []) {
-    if (!stop.date || stop.cardId === 'finale' || stop.label.startsWith('Hatched ')) continue;
+    if (!stop.date || stop.cardId === 'finale' || /^(Hatched|First seen) /.test(stop.label)) continue;
     const [dateLabel, name] = stop.label.split(' · ');
     const milestone = milestones.get(stop.date) ?? { frac: stop.frac, dateLabel, names: new Set<string>() };
     milestone.names.add(name);

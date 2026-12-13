@@ -46,7 +46,7 @@ One walk through the world from a hatch to today. There are two: Solana's life a
 _Avoid_: story mode, journey, wrapped
 
 **Hatch**:
-Where a life starts: Genesis (16 Mar 2020) for Solana, the first transaction for a wallet.
+Where a life starts: Genesis (16 Mar 2020) for Solana, the earliest successful transaction for a wallet, including activity in its token accounts. When only a partial history is available, the earliest observed date is called **First seen**.
 
 **Chapter**:
 A story beat both lives share (Opener, Hatch, First life, Eras, Creatures, Summit, Asteroid, Fossils, Field notes,

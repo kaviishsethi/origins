@@ -394,18 +394,9 @@ export interface WalletProgressEvent {
   percent: number;
 }
 
-/** Metadata for one of the three sample wallets the judges can paste (docs/VISION.md §3). */
-export interface SampleWalletMeta {
-  id: string;
-  address: string;
-  label: string;
-  blurb: string;
-}
-
 /** A wallet's whole life, carrying everything stops 01–11 need. */
 export interface WalletLife {
   address: string;
-  label?: string;
   generatedAt: string;
   /** The wallet's first transaction (its hatch date), 'YYYY-MM-DD'. */
   hatchDate: string;
@@ -484,6 +475,13 @@ export interface WalletLife {
     transfersCount: number;
     windowsScanned: number;
     oldestActivityDate: string;
+    /** Only the oldest indexed activity is known, not the first successful transaction. */
+    hatchEstimated?: boolean;
+    /** Helius contributed wallet data in addition to CoinGecko. */
+    helius?: boolean;
+    /** The provider reported more holdings or trade positions than we could retrieve. */
+    holdingsPartial?: boolean;
+    pnlPartial?: boolean;
   };
   /** How the wallet's picks survived, against Solana's own launch survival rate. */
   survivalBenchmark?: WalletSurvivalBenchmark;
@@ -554,7 +552,7 @@ export interface WalletYearInReview {
   /** Native SOL held at the end of each week of the window, oldest first (Helius balance-at). Staked and wrapped SOL are not counted. */
   solStack?: WalletSolStackPoint[];
   /**
-   * True when a 30-day window held more swaps than the pipeline reads (a bot-scale wallet): swap counts are
+   * True when a swap feed was interrupted or reached its page limit. Swap counts are
    * lower bounds, and the month, day, hour, token and venue shapes are not the whole year's.
    */
   truncated?: boolean;

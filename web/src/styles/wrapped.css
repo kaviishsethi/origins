@@ -33,12 +33,20 @@
 .wr-app.is-spread {
   --journey-h: clamp(72px, 10dvh, 96px);
 }
-.wr-app.is-picking {
+.wr-px-vault .wr-app.is-picking {
   --journey-h: 0px;
+}
+.wr-app.is-picking .wr-stage {
+  align-items: flex-start;
+  overflow-y: auto;
+}
+.wr-app.is-picking .wr-sealed-wrap {
+  height: auto;
+  min-height: 100%;
 }
 
 .wr-app .origins-brand-src,
-body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
+body:has(.wr-app) :is(.ledger-colhead, .ledger-status) {
   font-size: 12px;
 }
 
@@ -436,8 +444,8 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   min-height: 38px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid rgba(110, 168, 254, 0.4);
-  background: rgba(110, 168, 254, 0.14);
+  border: 1px solid rgba(244, 241, 234, 0.2);
+  background: transparent;
   color: var(--wr-ivory);
   font: 600 14px/1 var(--font);
   cursor: pointer;
@@ -448,11 +456,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   background: rgba(110, 168, 254, 0.26);
   transform: translateY(-1px);
 }
-.wr-chip.is-quiet {
-  border-color: rgba(244, 241, 234, 0.2);
-  background: transparent;
-}
-.wr-chip.is-quiet.is-detected {
+.wr-chip.is-detected {
   border-color: rgba(79, 209, 165, 0.6);
 }
 .wr-chip:disabled {
@@ -464,25 +468,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   font: 500 13px/1 var(--font);
   color: var(--wr-mute);
 }
-
-/* Pack artwork type (SVG text inside the 286×416 viewBox, drawn near 1:1 so these are real px). */
-.wr-pack-kicker {
-  font: 700 14px var(--font);
-  letter-spacing: 0.2em;
-}
-.wr-pack-title {
-  font: 800 30px var(--font);
-  letter-spacing: -0.02em;
-}
-.wr-pack-sub {
-  font: 700 14px var(--font);
-  letter-spacing: 0.14em;
-}
-.wr-pack-stamp {
-  font: 600 14px var(--font);
-  letter-spacing: 0.14em;
-}
-
 
 /* --- Stage 1 · Sealed pack ----------------------------------------------------------------- */
 .wr-sealed {
@@ -529,246 +514,155 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-pack {
   --tear: 0;
   position: relative;
-  height: min(332px, calc(100dvh - var(--journey-h) - 252px));
+  display: block;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  height: min(416px, 108vw, max(128px, 100dvh - var(--journey-h) - 308px));
   aspect-ratio: 286 / 416;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   cursor: grab;
-  outline: none;
-  border-radius: 12px;
 }
-.wr-pack:focus-visible {
-  box-shadow: 0 0 0 2px var(--wr-ivory);
-}
-.wr-pack::after {
-  content: '';
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  bottom: -14px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(8, 6, 26, 0.55);
-  filter: blur(8px);
-  z-index: -1;
-}
-.wr-pack.is-dragging {
+.wr-pack:active {
   cursor: grabbing;
 }
-.wr-pack-inner {
-  position: absolute;
-  inset: 0;
+.wr-pack:focus-visible {
+  outline: 2px solid var(--wr-ivory);
+  outline-offset: 6px;
 }
-.wr-pack-layer {
-  position: absolute;
-  inset: 0;
-}
-.wr-pack-layer .wr-pack-svg {
+.wr-pack img {
   display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
-.wr-pack-body {
-  z-index: 1;
-  clip-path: inset(var(--seam) 0 0 0);
+.wr-pack-stage {
+  position: relative;
+  flex: none;
+  isolation: isolate;
 }
-.wr-pack-cap {
-  z-index: 3;
-  clip-path: inset(0 0 calc(100% - var(--seam)) 0);
-  transform-origin: 0% var(--seam);
-  transform: translate3d(calc(var(--tear) * 16px), calc(var(--tear) * -20px), 0) rotate(calc(var(--tear) * -10deg));
-  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.3s ease;
-}
-.wr-pack.is-dragging .wr-pack-cap {
-  transition: none;
-}
-/* Beat 1: the cap shears off and spins up and away. */
-.wr-pack.is-ripping .wr-pack-cap {
-  transform: translate3d(46px, -170px, 0) rotate(-28deg);
-  opacity: 0;
-  transition: transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease 0.1s;
-}
-
-/* The deck tucked in the pouch: a sliver peeks as the cap lifts, then (beat 2) it rises and fans. */
-.wr-pouch-cards {
+.wr-pack-stage canvas {
   position: absolute;
-  left: 15%;
-  right: 15%;
-  top: 9%;
-  height: 60%;
-  z-index: 0;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 100vw;
+  height: 112dvh;
+  pointer-events: none;
+  visibility: hidden;
 }
-.wr-pouch-cards i {
-  position: absolute;
-  inset: 0;
-  border-radius: 9px;
-  background: var(--wr-deep);
-  border: 1.5px solid var(--c);
-  box-shadow: inset 0 0 0 4px var(--wr-deep), inset 0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent), 0 -4px 14px rgba(8, 6, 26, 0.5);
-  transform-origin: 50% 100%;
-  transform: translate3d(0, calc(var(--i) * 1.5px), 0);
+.wr-pack-stage.is-live canvas {
+  visibility: visible;
 }
-.wr-pouch-cards i::after {
+.wr-pack-stage.is-live img {
+  visibility: hidden;
+}
+.wr-pack-stage:not(.is-live) .wr-pack::after {
   content: '';
   position: absolute;
-  left: 50%;
-  top: 30%;
-  width: 26%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%) rotate(45deg);
-  border: 1.5px solid var(--c);
-  opacity: 0.7;
-}
-.wr-pack.is-ripping .wr-pouch-cards i {
-  animation: wr-pouch-rise 0.46s cubic-bezier(0.2, 0.9, 0.25, 1) 0.22s forwards;
-}
-
-/* The light inside the pouch, erupting up out of the opened rim. */
-.wr-rip-flare {
-  position: absolute;
-  left: 4%;
-  right: 4%;
-  top: var(--seam);
-  height: 76%;
-  z-index: 2;
-  pointer-events: none;
-  transform-origin: 50% 100%;
-  transform: translate3d(0, -100%, 0) scaleY(0);
-  opacity: 0;
-  background: radial-gradient(50% 100% at 50% 100%, rgba(255, 250, 236, 0.95), rgba(244, 185, 66, 0.55) 34%, rgba(244, 185, 66, 0) 72%);
-}
-.wr-pack.is-ripping .wr-rip-flare {
-  animation: wr-flare 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
-}
-
-.wr-seam {
-  position: absolute;
-  left: 2%;
-  right: 2%;
-  top: var(--seam);
-  z-index: 4;
-  border-top: 2px dashed rgba(244, 185, 66, 0.75);
-  transition: opacity 0.25s ease 0.06s;
-}
-/* The energy slit: a glowing seam that widens with the tear, and the soft bloom leaking out of it. */
-.wr-tear-beam,
-.wr-tear-bloom {
-  position: absolute;
   left: 0;
-  right: 0;
-  transform-origin: 0 50%;
+  top: 13.46%;
+  height: 3px;
+  width: 100%;
+  background: #fff;
+  box-shadow: 0 0 12px 3px var(--wr-gold);
   transform: scaleX(var(--tear));
-  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.28s ease;
-  pointer-events: none;
+  transform-origin: left;
 }
-.wr-tear-beam {
-  top: -3.5px;
-  height: 5px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, rgba(244, 185, 66, 0.95), #f4f1ea 55%, #fffaf0);
+.wr-pack-stage.is-burst:not(.is-live) {
+  opacity: 0;
+  transition: opacity .22s ease-out;
 }
-.wr-tear-bloom {
-  top: -36px;
-  height: 70px;
-  opacity: min(1, calc(var(--tear) * 1.4));
-  background: radial-gradient(60% 46% at 50% 50%, rgba(255, 250, 236, 0.5), rgba(244, 185, 66, 0.2) 48%, transparent 74%);
+.wr-app.is-sealed:not(.is-picking) .wr-stage {
+  overflow: visible;
 }
-.wr-pack.is-dragging .wr-tear-beam,
-.wr-pack.is-dragging .wr-tear-bloom {
-  transition: none;
-}
-/* The tab rides the tear without animating `left`: its track slides by (tear − 1) of its own width. */
-.wr-tear-track {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 86%;
-  height: 0;
-  transform: translate3d(calc((var(--tear) - 1) * 100%), 0, 0);
-  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.wr-pack.is-dragging .wr-tear-track {
-  transition: none;
-}
-.wr-tear-tab {
-  position: absolute;
-  top: -11px;
-  left: 100%;
-  width: 24px;
-  height: 20px;
-  border-radius: 4px 999px 999px 4px;
-  border: 1px solid rgba(255, 244, 210, 0.7);
-  background: linear-gradient(125deg, #ffe39a 0%, #f4b942 58%, #d69624 100%);
-  box-shadow: 0 3px 10px rgba(8, 6, 26, 0.55);
-  animation: wr-nudge 1.8s ease-in-out infinite;
-}
-.wr-tear-tab::after {
+.wr-pack-stage::before {
   content: '';
   position: absolute;
-  inset: 5px 7px 5px 5px;
-  border-right: 1.5px solid rgba(21, 18, 42, 0.55);
-  border-left: 1.5px solid rgba(21, 18, 42, 0.55);
+  inset: 90% -8% -8%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #080419c9, transparent 69%);
+  filter: blur(5px);
+  z-index: -1;
 }
-.wr-pack.is-dragging .wr-tear-tab,
-.wr-pack.is-ripping .wr-tear-tab {
-  animation: none;
+/* Get labels out of the tear path even if the user holds a partial drag. */
+.wr-sealed-wrap :is(.wr-sealed-head, .wr-sealed-foot, .wr-switch) {
+  transition: opacity .16s ease-out;
 }
-.wr-pack.is-ripping .wr-seam {
+.wr-sealed-wrap:has(.wr-pack[data-pulling]) :is(.wr-sealed-head, .wr-sealed-foot, .wr-switch) {
   opacity: 0;
+  pointer-events: none;
+  transition-duration: .1s;
 }
-.wr-tear-hint {
-  position: absolute;
-  left: 50%;
-  top: calc(var(--seam) - 42px);
-  z-index: 6;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(16, 13, 36, 0.86);
-  border: 1px solid rgba(244, 185, 66, 0.4);
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font: 600 13px/1 var(--font);
-  color: var(--wr-gold);
-  white-space: nowrap;
-  opacity: calc(1 - var(--tear) * 1.4);
-}
-.wr-sparks {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: var(--seam);
-  height: 0;
-  z-index: 5;
+.wr-app.is-opening .wr-journey-band,
+.wr-app.is-opening :is(.wr-switch, .wr-sealed-head, .wr-sealed-foot),
+.wr-app.is-opening .wr-pack-stage::before {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s ease-out, visibility 0s .18s;
   pointer-events: none;
 }
-.wr-spark {
+.wr-app.is-opening .wr-stage {
+  z-index: 14;
+}
+/* Keep the edge light on the stage across the WebGL → story handoff. */
+@media (prefers-reduced-motion: no-preference) {
+  .wr-app::after,
+  .wr-app::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .25s ease-out;
+  }
+  .wr-app::after {
+    z-index: 9;
+    background: #080622b8;
+  }
+  .wr-app.is-opening::after {
+    opacity: 1;
+  }
+  .wr-app::before {
+    z-index: 15;
+    background:
+      radial-gradient(ellipse 5px 40% at center, #fffce8, transparent),
+      radial-gradient(ellipse 54px 42% at center, #b2f8ffe6, transparent),
+      radial-gradient(ellipse 46% 56% at center, #7b76efdb, transparent);
+  }
+  .wr-app.is-opening:has(.wr-pack-stage.is-live.is-burst)::before {
+    opacity: 1;
+    transition: opacity .14s ease-out 2.32s;
+  }
+}
+.wr-skip-rip {
   position: absolute;
-  left: var(--x);
+  z-index: 2;
   top: 0;
-  width: var(--s);
-  height: var(--s);
-  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
-  opacity: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: #100d24aa;
+  color: var(--wr-ivory);
+  font: 600 14px/1 var(--font);
+  border: 1px solid var(--wr-hair);
+  border-radius: 24px;
+  cursor: pointer;
 }
-.wr-spark.is-diamond {
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+@media (hover: hover) and (pointer: fine) {
+  .wr-skip-rip:hover { background: var(--wr-panel); }
 }
-.wr-spark.is-star {
-  width: calc(var(--s) * 1.5);
-  height: calc(var(--s) * 1.5);
-  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+.wr-skip-rip:active { background: #32305b; }
+.wr-skip-rip:focus-visible {
+  outline: 2px solid var(--wr-gold);
 }
-.wr-spark.is-rect {
-  height: calc(var(--s) * 0.42);
-  border-radius: 1px;
-}
-.wr-pack.is-ripping .wr-spark {
-  animation: wr-spark 0.66s cubic-bezier(0.12, 0.75, 0.3, 1) var(--delay) forwards;
-}
-
 /* Sealed foot: the one primary CTA, or the wallet pack's scan progress / error. */
 .wr-sealed-foot {
   flex: none;
@@ -818,7 +712,7 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 .wr-pack.is-charging {
   cursor: progress;
 }
-.wr-pack.is-charging .wr-pack-inner {
+.wr-pack.is-charging img {
   animation: wr-charge 2.2s ease-in-out infinite;
 }
 .wr-pack.is-charging::before {
@@ -3109,47 +3003,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
     opacity: 1;
   }
 }
-@keyframes wr-nudge {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(8px);
-  }
-}
-@keyframes wr-spark {
-  0% {
-    opacity: 1;
-    transform: rotate(var(--a)) translateX(0) rotate(0deg) scale(0.3);
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: rotate(var(--a)) translateX(var(--d)) rotate(var(--r)) scale(1);
-  }
-}
-@keyframes wr-flare {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, -100%, 0) scaleY(0);
-  }
-  20% {
-    opacity: 1;
-    transform: translate3d(0, -100%, 0) scaleY(0.9);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0, -100%, 0) scaleY(1.3);
-  }
-}
-@keyframes wr-pouch-rise {
-  to {
-    transform: translate3d(0, -40%, 0) rotate(calc((var(--i) - var(--mid)) * 4.2deg));
-  }
-}
 @keyframes wr-flip-in {
   0% {
     transform: translate3d(0, 3%, 0) rotateY(-165deg) scale(0.92);
@@ -3306,10 +3159,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
 @media (prefers-reduced-motion: reduce) {
   .wr-card-tilt,
   .wr-card.is-settling .wr-card-tilt,
-  .wr-pack-cap,
-  .wr-tear-beam,
-  .wr-tear-bloom,
-  .wr-tear-track,
   .wr-story-bar::after,
   .wr-rail,
   .wr-aurora,
@@ -3319,10 +3168,8 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   .wr-blob,
   .wr-grain,
   .wr-aurora-layer,
-  .wr-tear-tab,
-  .wr-pack.is-charging .wr-pack-inner,
+  .wr-pack.is-charging img,
   .wr-pack.is-charging::before,
-  .wr-pack.is-ripping .wr-pouch-cards i,
   .wr-card .wr-card-spin,
   .wr-card.is-kinetic *,
   .wr-card.wr-card-exit-next,
@@ -3333,8 +3180,6 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   .wr-next.is-holo-next {
     animation: none !important;
   }
-  .wr-sparks,
-  .wr-rip-flare,
   .wr-rings,
   .wr-card-aura,
   .wr-holo-burst,
@@ -3361,11 +3206,8 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   }
   .wr-sealed-head p {
     font-size: 14px;
-    max-width: 320px;
+    max-width: min(440px, 90vw);
     margin-inline: auto;
-  }
-  .wr-pack {
-    height: min(300px, calc(100dvh - var(--journey-h) - 246px));
   }
   .wr-picker {
     padding: 22px 18px 18px;
@@ -3376,6 +3218,11 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   .wr-address {
     flex-direction: column;
   }
+  .wr-address input {
+    flex: none;
+    width: 100%;
+    font-size: 16px;
+  }
   .wr-picker-row {
     flex-direction: column;
     align-items: flex-start;
@@ -3383,6 +3230,16 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status, .ledger-compare-k) {
   }
   .wr-picker-label {
     width: auto;
+  }
+  .wr-chips {
+    width: 100%;
+    gap: 5px;
+  }
+  .wr-chip {
+    flex: 1;
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 13px;
   }
   .wr-controls {
     gap: 10px;

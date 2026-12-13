@@ -76,7 +76,7 @@ test('funded-by is kept only when the funder is a named entity', () => {
   assert.equal(parseFundedBy(null), null);
 });
 
-const W = 'W9MECakkcc1SKYV4wjffHQdpzAeafKQZV8oHoDyGRfC';
+const W = '11111111111111111111111111111112';
 const WSOL = 'So11111111111111111111111111111111111111112';
 const MEME = '59YH6xMemeMint1111111111111111111111111111';
 
@@ -118,4 +118,16 @@ test('a Helius-only swap becomes a priced trade row with no pool (never votes fo
   assert.equal(row.attributes?.tx_hash, 's');
   const tokenForToken = heliusSwapAsTrade({ signature: 't', timestamp: 1780000000, fromMint: MEME, fromAmount: 1, toMint: 'Other', toAmount: 1 }, W, () => 150);
   assert.equal(tokenForToken.attributes?.volume_in_usd, '0');
+});
+
+test('gateways value unpriced native SOL and canonical USDC from raw amounts, never a copied ticker', () => {
+  const input: RawTransfer[] = [
+    { attributes: { direction: 'in', from_address: 'A', token_address: WSOL, amount_raw: '500000000', decimals: 9, block_timestamp: '2026-02-01T00:00:00Z' } },
+    { attributes: { direction: 'out', to_address: 'A', token_address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', amount_raw: '12000000', decimals: 6 } },
+    { attributes: { direction: 'in', from_address: 'A', token_address: 'fake', symbol: 'SOL', amount: '15000', block_timestamp: '2026-02-01T00:00:00Z' } },
+  ];
+  const ids = new Map([['A', { name: 'Gateway', type: 'exchange' }]]);
+  const [row] = aggregateCounterparties(input, SELF, ids, solClose);
+  assert.equal(row?.volumeUsd, 112);
+  assert.equal(row?.transfers, 2);
 });
