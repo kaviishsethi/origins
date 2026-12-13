@@ -12,6 +12,7 @@
 
 import type { DailyPoint, ExtinctionLabData, RwaBiomeData, WalletLife, WorldData } from '../../../shared/types.ts';
 import { PERSONAS } from '../../../shared/personas.ts';
+import { NATIVE_SOL_ADDRESS, SOL_ADDRESS } from '../../../shared/solanaAddress.ts';
 import { fmtCompactUsd, fmtUsd } from '../world/terrain.ts';
 import { dexEconomics, dexFeeRate, dexFees24h, dexVolume24h, fmtFeeRate, fmtUsdShort, rankByVolume } from '../lab/labData.ts';
 import { NEWS_2026, type NewsId, type NewsItem } from './news2026.ts';
@@ -586,7 +587,10 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   const tier = computeWalletHoloTier(life);
   const persona = PERSONAS.find((p) => p.id === life.persona.primary.id);
   const shareLine = persona?.shareLine ?? '';
-  const portfolio = life.aliveToday.totalValueUsd;
+  const { holdingsPartial, hatchEstimated, helius } = life.dataCoverage;
+  const walletSource = helius || life.fundedBy ? SRC_CG_HELIUS : SRC_CG;
+  const ageLabel = hatchEstimated ? 'First seen' : 'Hatched';
+  const portfolio = holdingsPartial ? 0 : life.aliveToday.totalValueUsd;
   const trades = yr?.tradesCount ?? 0;
   const transfers = yr?.transfersCount ?? 0;
   const yearDaily = wrappedYearDaily(world);
@@ -618,7 +622,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         valueText: fmtCompactUsd(intro.valueUsd),
       },
       stats: intro.dex ? [{ label: 'Swapped On', value: intro.dex }] : [],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -633,9 +637,9 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     const endPrice = world.daily[world.daily.length - 1]?.price;
     slides.set('age', {
       focusDate: life.hatchDate,
-      kicker: `HATCHED ${kickerDate(life.hatchDate)} ${life.hatchDate.slice(0, 4)}`,
-      title: hatch ? `Born when SOL was ${fmtUsd(hatch.price, 2)}.` : `Born in ${monthYear(life.hatchDate)}.`,
-      heroValue: plural(life.daysAlive, 'day'),
+      kicker: `${ageLabel.toUpperCase()} ${kickerDate(life.hatchDate)} ${life.hatchDate.slice(0, 4)}`,
+      title: hatchEstimated ? 'Your earliest indexed activity.' : hatch ? `Born when SOL was ${fmtUsd(hatch.price, 2)}.` : `Born in ${monthYear(life.hatchDate)}.`,
+      heroValue: hatchEstimated ? `At least ${plural(life.daysAlive, 'day')}` : plural(life.daysAlive, 'day'),
       heroSub: chapter,
       note: '',
       accent: 'amber',
@@ -644,13 +648,13 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       visualKind: 'chart',
       chart:
         span.length > 1
-          ? momentChart('line', pricePoints(span), hatch && pinI >= 0 ? [{ index: pinI, label: `Hatched · ${fmtUsd(hatch.price, 2)}`, accent: 'gold' }] : [], axisUsd, priceAxis(span))
+          ? momentChart('line', pricePoints(span), hatch && pinI >= 0 ? [{ index: pinI, label: `${ageLabel} · ${fmtUsd(hatch.price, 2)}`, accent: 'gold' }] : [], axisUsd, priceAxis(span))
           : undefined,
       stats: [
         ...(endPrice ? [{ label: 'SOL Today', value: fmtUsd(endPrice, 2) }] : []),
         ...(life.fundedBy ? [{ label: 'First SOL From', value: life.fundedBy.name }] : []),
       ],
-      source: life.fundedBy ? SRC_CG_HELIUS : SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -752,19 +756,22 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         ...(partialMoves ? [] : [{ label: 'Active Days', value: num(yr.activeDays) }]),
         ...(traded && yr.volumeUsd > 0 ? [{ label: '12m Volume', value: fmtCompactUsd(yr.volumeUsd) }] : []),
       ],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
   // Top Tokens (≥ 2 traded), else the Bag Today (≥ 2 holdings worth $1+).
-  // One row per ticker: native SOL and wSOL (or two mints of one stablecoin) are one position on a card.
-  const byTicker = new Map<string, (typeof life.aliveToday.holdings)[number]>();
+  // Pool native and wrapped SOL for this card only. Unrelated mints can share a ticker.
+  const byMint = new Map<string, (typeof life.aliveToday.holdings)[number]>();
   for (const h of life.aliveToday.holdings) {
-    const k = ticker(h.symbol);
-    const prev = byTicker.get(k);
-    byTicker.set(k, prev ? { ...(prev.balanceUsd >= h.balanceUsd ? prev : h), balanceUsd: prev.balanceUsd + h.balanceUsd } : h);
+    if (h.address === SOL_ADDRESS || h.address === NATIVE_SOL_ADDRESS) {
+      const balanceUsd = h.balanceUsd + (byMint.get(NATIVE_SOL_ADDRESS)?.balanceUsd ?? 0);
+      byMint.set(NATIVE_SOL_ADDRESS, { ...h, symbol: 'SOL', balanceUsd });
+    } else {
+      byMint.set(h.address, h);
+    }
   }
-  const held = [...byTicker.values()].filter((h) => h.balanceUsd >= 1).sort((a, b) => b.balanceUsd - a.balanceUsd);
+  const held = holdingsPartial ? [] : [...byMint.values()].filter((h) => h.balanceUsd >= 1).sort((a, b) => b.balanceUsd - a.balanceUsd);
   const anchor = held.find((h) => !h.isStablecoin) ?? held[0];
   if (yr && yr.topTokens.length >= 2 && !partial) {
     const top = yr.topTokens[0];
@@ -785,7 +792,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         { label: 'Tokens Tried', value: num(yr.uniqueTokensTraded) },
         { label: 'Top Sector', value: shortHabitat(yr.primaryHabitatName) },
       ],
-      source: SRC_CG,
+      source: walletSource,
     });
   } else if (held.length >= 2 && portfolio > 0) {
     slides.set('top', {
@@ -803,7 +810,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         { label: 'Tokens Held', value: num(held.length) },
         { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
       ],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -835,7 +842,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       ),
       stats: big.volumeUsd > 0 && dayPoint && big.trades !== trades ? [{ label: 'Day Volume', value: fmtCompactUsd(big.volumeUsd) }] : [],
       ...(callbackLine ? { callbackLine } : {}),
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -859,7 +866,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         { label: 'Everywhere else', valueText: `${100 - share}%`, pct: clampPct(100 - share), accent: 'sky' },
       ],
       stats: [],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -887,7 +894,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       rhythm: rhythmBars(hours.map((v, h) => ({ label: pad2(h), value: v, valueText: plural(v, 'move') }))),
       rhythmCaption: 'Moves per UTC hour',
       stats: [{ label: 'After Dark', value: `${nightPct}%` }],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -906,7 +913,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
       layout: 'shield',
       shieldVisual: { blockedCount: spam, sendersCount: senders },
       stats: senders ? [{ label: 'Senders', value: num(senders) }] : [],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -933,7 +940,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
         sinceYear: hof.sinceYear,
       },
       stats: [{ label: 'Return', value: roiText, tone: 'up' }],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -945,17 +952,17 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   }
   if (partial) {
     for (const s of PARTIAL_UNSAFE) slides.delete(s);
-    slides.set('nonstop', {
-      kicker: 'NONSTOP',
-      title: 'More swaps than we could count.',
+    if (trades > 0) slides.set('nonstop', {
+      kicker: 'PARTIAL HISTORY',
+      title: 'Swaps we could verify.',
       heroValue: `${num(trades)}+`,
-      heroSub: 'swaps in 12 months, and we stopped reading',
+      heroSub: 'indexed swaps in the last 12 months',
       note: '',
       accent: 'coral',
       palette: PALETTES.impact,
       layout: 'giant-number',
       stats: [],
-      source: SRC_CG,
+      source: walletSource,
     });
   }
 
@@ -972,19 +979,19 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     pick(
       topToken && { label: 'Top Token', value: ticker(topToken.symbol) },
       anchor && { label: 'Top Holding', value: ticker(anchor.symbol) },
-      { label: 'Hatch Chapter', value: life.hatchEraName },
+      { label: hatchEstimated ? 'First Chapter' : 'Hatch Chapter', value: life.hatchEraName },
     ),
-    pick(!partial && home && hasHome && { label: 'Home DEX', value: home.dex }, { label: 'Hatched', value: monthYear(life.hatchDate) }),
+    pick(!partial && home && hasHome && { label: 'Home DEX', value: home.dex }, { label: ageLabel, value: monthYear(life.hatchDate) }),
     pick(
       trades > 0 && { label: '12m Swaps', value: partial ? `${num(trades)}+` : num(trades) },
       hasRhythm && transfers > 0 && { label: '12m Moves', value: partialMoves ? `${num(transfers)}+` : num(transfers) },
-      activeMonths > 0 && { label: 'Active Months', value: num(activeMonths) },
+      !partial && !partialMoves && activeMonths > 0 && { label: 'Active Months', value: num(activeMonths) },
       life.erasSurvived.length > 0 && { label: 'Eras Lived', value: num(life.erasSurvived.length) },
       { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
     ),
     pick(
       hof && { label: 'Best Trade', value: ticker(hof.symbol), tone: 'up' },
-      hasBag && { label: 'Hatch Chapter', value: life.hatchEraName },
+      hasBag && { label: hatchEstimated ? 'First Chapter' : 'Hatch Chapter', value: life.hatchEraName },
       portfolio > 0 && { label: 'Portfolio', value: fmtCompactUsd(portfolio) },
       { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
     ),
@@ -1010,21 +1017,21 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     highlightSinceDate: life.hatchDate > window.from ? life.hatchDate : window.from,
     traits: traits.length ? traits : undefined,
     stats: finaleStats,
-    source: SRC_CG,
+    source: walletSource,
   });
 
   const shareText = [
     `My Solana Wrapped ${year} (last 12 months): ${life.persona.primary.name}, graded ${tier}.`,
     [
-      partial ? `${num(trades)}+ swaps` : trades > 0 ? plural(trades, 'swap') : transfers > 0 ? (partialMoves ? `${num(transfers)}+ moves` : plural(transfers, 'move')) : null,
-      activeMonths > 0 ? `active in ${plural(activeMonths, 'calendar month')}` : null,
+      partial && trades > 0 ? `${num(trades)}+ swaps` : trades > 0 ? plural(trades, 'swap') : transfers > 0 ? (partialMoves ? `${num(transfers)}+ moves` : plural(transfers, 'move')) : null,
+      !partial && !partialMoves && activeMonths > 0 ? `active in ${plural(activeMonths, 'calendar month')}` : null,
       topToken ? `top token ${ticker(topToken.symbol)}` : null,
       !partial && home && hasHome ? `home DEX ${home.dex}` : null,
     ]
       .filter(Boolean)
       .join(' · '),
     shareLine ? `"${shareLine}"` : '',
-    'Solana Wrapped by Origins · data: CoinGecko',
+    `Solana Wrapped by Origins · data from ${walletSource}`,
   ]
     .filter(Boolean)
     .join('\n');

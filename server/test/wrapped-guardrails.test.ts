@@ -630,3 +630,29 @@ test('a truncated year (bot scale) drops every shape card and states its count a
   assert.ok(!finale.stats.some((s) => s.label === 'Top Token' || s.label === 'Home DEX'));
   assert.ok(deck.shareText.includes('+ swaps') && !deck.shareText.includes('home DEX'));
 });
+
+test('an incomplete scan never invents heavy activity, an exact birthday, or a winning holding', () => {
+  const life = {
+    ...HOLDER,
+    dataCoverage: { ...HOLDER.dataCoverage, hatchEstimated: true, holdingsPartial: true },
+    yearInReview: { ...HOLDER.yearInReview!, tradesCount: 0, truncated: true },
+  };
+  const deck = buildWalletWrappedDeck(life, world);
+  assert.ok(!deck.cards.some(card => card.id === 'nonstop' || card.id === 'top'));
+  assert.ok(!deck.shareText.includes('0+ swaps'));
+  assert.match(deck.cards.find(card => card.id === 'age')?.kicker ?? '', /FIRST SEEN/);
+  assert.ok(!deck.cards.at(-1)?.stats.some(s => s.label === 'Top Holding' || s.label === 'Hatched'));
+});
+
+test('the bag combines native and wrapped SOL but keeps different mints with the same ticker separate', () => {
+  const holdings = [
+    { ...holding('SOL', 30), address: '11111111111111111111111111111111' },
+    { ...holding('WSOL', 10), address: 'So11111111111111111111111111111111111111112' },
+    { ...holding('TOK', 35), address: 'first' },
+    { ...holding('TOK', 25), address: 'second' },
+  ];
+  const deck = buildWalletWrappedDeck({ ...HOLDER, aliveToday: { totalValueUsd: 100, holdingsCount: 4, holdings } }, world);
+  const bag = deck.cards.find(card => card.id === 'top');
+  assert.equal(bag?.heroSub, '$SOL is 40% of it');
+  assert.equal(bag?.bars?.length, 3);
+});

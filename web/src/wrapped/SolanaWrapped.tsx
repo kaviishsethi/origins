@@ -635,7 +635,7 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
     e.preventDefault();
     const clean = value.trim();
     if (!isSolanaAddress(clean)) {
-      setError('Paste a Solana address: base58, 32–44 characters.');
+      setError('Paste a valid Solana wallet address.');
       inputRef.current?.focus();
       return;
     }
@@ -667,7 +667,7 @@ function WalletPicker({ onPick }: { onPick: (address: string) => void }) {
     <section className="wr-picker" aria-labelledby="wr-picker-title">
       <div className="wr-picker-head">
         <h1 id="wr-picker-title">Your Wallet Pack</h1>
-        <p>Your last 12 months on Solana, ripped as a collector pack.</p>
+        <p>Your last 12 months on Solana.</p>
       </div>
       <form className="wr-address" onSubmit={submit} noValidate>
         <label htmlFor="wr-address" className="wr-sr">
@@ -1948,7 +1948,7 @@ function CardVisual({ card, world, seed, reducedMotion, interactive, sweep, onRa
     return (
       <div className="wr-visual is-bars">
         {card.bars.map((b, i) => (
-          <div className="wr-bar" key={b.label} style={{ '--i': i } as CSSProperties}>
+          <div className="wr-bar" key={`${b.label}-${i}`} style={{ '--i': i } as CSSProperties}>
             <div className="wr-bar-row">
               <span>{b.label}</span>
               <span className="wr-tab">{b.valueText}</span>

@@ -86,7 +86,8 @@ export function buildJourneyStops(deck: WrappedDeck, world: WorldData): JourneyS
     const hatch = card.id === 'hatch' || card.id === 'age'
       || ('eyebrow' in card && typeof card.eyebrow === 'string' && /hatch/i.test(card.eyebrow));
     const dateFormat = monthOnly || beforeWindow ? monthYear : shortDate;
-    const label = beforeWindow && hatch ? `Hatched ${monthYear.format(dated)}`
+    const ageLabel = card.kicker?.startsWith('FIRST SEEN') ? 'First seen' : 'Hatched';
+    const label = beforeWindow && hatch ? `${ageLabel} ${monthYear.format(dated)}`
       : hasDate ? `${dateFormat.format(dated)} · ${name}` : name;
     const performance = PERFORMANCES[card.id] ?? {
       geckoPose: 'walk', effect: 'none', soundCue: card.rarity === 'rare' ? 'rare' : 'card',

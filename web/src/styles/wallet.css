@@ -604,8 +604,6 @@
   margin: 14px 0 0;
   font: 500 13px/1.45 var(--font);
   color: var(--mute);
-}
-.ledger-empty {
   padding: 12px 0;
   border-top: 1px solid rgba(242, 240, 250, 0.07);
 }

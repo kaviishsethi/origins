@@ -435,3 +435,9 @@ test('swap volume: hops count once, parallel splits add up, a hidden side falls 
   // Circular SOL → BONK → SOL: no net side, the largest leg stands in.
   assert.equal(swapVolumeUsd([routeLeg(SOL, BONK, 20), routeLeg(BONK, SOL, 19)]), 20);
 });
+
+test('missing display amounts use token decimals, with dust determined by the mint', () => {
+  assert.equal(isDustTransfer({ attributes: { direction: 'in', token_address: SOL, amount_raw: '470', decimals: 9 } }), true);
+  assert.equal(isDustTransfer({ attributes: { direction: 'in', token_address: USDC, amount_raw: '40000', decimals: 6 } }), true);
+  assert.equal(isDustTransfer({ attributes: { direction: 'in', token_address: BONK, symbol: 'SOL', amount: '0.0003' } }), false);
+});

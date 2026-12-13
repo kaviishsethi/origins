@@ -33,8 +33,16 @@
 .wr-app.is-spread {
   --journey-h: clamp(72px, 10dvh, 96px);
 }
-.wr-app.is-picking {
+.wr-px-vault .wr-app.is-picking {
   --journey-h: 0px;
+}
+.wr-app.is-picking .wr-stage {
+  align-items: flex-start;
+  overflow-y: auto;
+}
+.wr-app.is-picking .wr-sealed-wrap {
+  height: auto;
+  min-height: 100%;
 }
 
 .wr-app .origins-brand-src,
@@ -3210,6 +3218,11 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status) {
   .wr-address {
     flex-direction: column;
   }
+  .wr-address input {
+    flex: none;
+    width: 100%;
+    font-size: 16px;
+  }
   .wr-picker-row {
     flex-direction: column;
     align-items: flex-start;
@@ -3217,6 +3230,16 @@ body:has(.wr-app) :is(.ledger-colhead, .ledger-status) {
   }
   .wr-picker-label {
     width: auto;
+  }
+  .wr-chips {
+    width: 100%;
+    gap: 5px;
+  }
+  .wr-chip {
+    flex: 1;
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 13px;
   }
   .wr-controls {
     gap: 10px;

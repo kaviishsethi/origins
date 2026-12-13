@@ -5,6 +5,9 @@
 // only ever read the public key (docs/VISION.md §5 — read only). This is a thin, defensive shim over
 // the de-facto injected-provider shape every Solana wallet ships.
 
+import { isSolanaAddress } from '../../../shared/solanaAddress.ts';
+export { isSolanaAddress };
+
 export interface SolanaProvider {
   isPhantom?: boolean;
   isConnected?: boolean;
@@ -82,7 +85,7 @@ export async function connectWallet(id: WalletId): Promise<string> {
   }
   const connected = await provider.connect();
   const address = readKey(provider) || (connected?.publicKey && readKey({ publicKey: connected.publicKey }));
-  if (!address) throw new Error('Could not read your public key.');
+  if (!address || !isSolanaAddress(address)) throw new Error('Could not read your public key.');
   return address;
 }
 
@@ -93,13 +96,6 @@ export async function disconnectWallet(id: WalletId): Promise<void> {
   } catch {
     /* ignore */
   }
-}
-
-const ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-/** A plausible base58 Solana address (32–44 characters). The server re-checks it. */
-export function isSolanaAddress(value: string): boolean {
-  return ADDRESS_RE.test(value);
 }
 
 /** The wallet address a shared link named: `?wallet=<address>`, only when it is a valid address. */

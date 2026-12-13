@@ -38,7 +38,7 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
 
 ### Experience 1 · `/wrapped` — 2026 Wrapped (Cultural & Viral Hook)
 - Lands straight inside the 4K Cosmic Collector Vault on the foil booster pack (`Solana 2026` or `Your Wallet`) over the interactive 2026 SOL price ridge walked by Origins' Gecko (or your wallet's earned species). Shared `/?wallet=` and `/?card=` links route here automatically.
-- **Card Unwrapping:** Cursor-tracked 3D foil tilt + prismatic gloss, rotating celestial orbital rings driven by tear progress, live 60fps 3-plane 4K camera dolly-in while tearing the perforation, and triple expanding supernova shockwaves on rip.
+- Both packs open with an interactive Three.js foil tear. Fragments rebuild a holographic card before the first story appears. The reveal supports touch, keyboard, skip, reduced motion and optional sound.
 - Paste any Solana address or connect read-only with Phantom, Solflare, or Backpack.
 - Adaptive deck built from live CoinGecko market & wallet trades, transfers, PnL, and balances (plus DeFiLlama, Tokens.xyz, and Helius), with open-air scrubbable charts, a live Alpenglow finality-cycle race, and a 3D flip-able Collector Slab finale.
 - **Collector Studio & Highlight Film:** 4 formats (`9:16`, `4:5`, `1:1`, `16:9`) × 3 styles (`Holo`, `Strata`, `Specimen`) × 5 Origins palettes, privacy switches (`Hide $ amounts`, `Hide address`), live caption preview, PNG export, and **1-click MP4/WebM highlight film export** — plus the searchable GeckoTerminal ledger and funnel CTA straight into Solana Stories.

@@ -1,0 +1,19 @@
+# Send only the build inputs. Keep local wallet caches, credentials and recordings on the host.
+**
+!package.json
+!package-lock.json
+!server/
+!server/package.json
+!server/src/
+!server/src/**
+!shared/
+!shared/**
+!web/
+!web/package.json
+!web/index.html
+!web/vite.config.ts
+!web/tsconfig.json
+!web/src/
+!web/src/**
+!web/public/
+!web/public/**

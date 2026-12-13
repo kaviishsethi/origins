@@ -1,17 +1,18 @@
 // Your wallet's life, computed from live CoinGecko onchain data (docs/VISION.md §3, stops 01–11).
 //
-// The expensive part is the hatch: the trades and transfers endpoints only answer 30-day windows, so the
-// wallet is scanned at one 30-day checkpoint per quarter back to the onchain API's practical floor, the
-// half-year before the first active checkpoint is swept in full, then the earliest active window is
-// narrowed to a single day. Bounded, parallel and cached: a cold wallet finishes in seconds.
-//
-// The key never leaves the server (docs/adr/0001); this module only sees the CoinGecko config.
+// The rolling year uses every indexed trade and transfer page up to explicit safety bounds.
+// Helius dates the first successful transaction. Older CoinGecko windows supply story context.
 
-import { cgGetOptional } from './coingecko.ts';
-import { aggregateCounterparties, fetchFundedBy, fetchIdentities, fetchSolStack, fetchWalletSwaps, heliusKey, optional, topCounterpartyAddresses, weeklyDates } from './helius.ts';
-import type { WalletSideSwap } from './helius.ts';
+import { CoinGeckoError, cgGetOptional } from './coingecko.ts';
+import {
+  aggregateCounterparties, fetchFirstActivity, fetchFundedBy, fetchIdentities, fetchSolStack,
+  fetchWalletBalances, fetchWalletSwaps, heliusKey, optional, topCounterpartyAddresses, weeklyDates,
+  type WalletSideSwap,
+} from './helius.ts';
 import type { CoinGeckoConfig } from './coingecko.ts';
+import { isSolLike, STABLE_MINTS, transferAmount, transferUsd, type RawTransfer } from './walletAssets.ts';
 import { DiskCache } from './cache.ts';
+import { isSolanaAddress as isValidSolanaAddress, NATIVE_SOL_ADDRESS, SOL_ADDRESS } from '../../shared/solanaAddress.ts';
 import { isFossilToken } from '../../shared/eras.ts';
 import { scorePersonas } from '../../shared/personas.ts';
 import type { WalletPersonaInputs } from '../../shared/personas.ts';
@@ -20,7 +21,6 @@ import { csvField, peekExtinctionLab } from './extinction.ts';
 import type { TokenLookup, TokenMeta } from './world.ts';
 import type {
   DailyPoint,
-  KeyMoment,
   TokenCategory,
   WalletFossil,
   WalletHabitatSlice,
@@ -44,17 +44,9 @@ const IMMUTABLE_WINDOW_TTL_MS = 24 * 60 * 60_000;
 const RECENT_WINDOW_TTL_MS = 5 * 60_000;
 
 const DAY_MS = 86_400_000;
-const SOL_ADDRESS = 'So11111111111111111111111111111111111111112';
-const NATIVE_SOL_ADDRESS = '11111111111111111111111111111111';
-
 // The onchain API's practical index floor (an API limit, not story history): scanning starts here
 // rather than claiming 2020.
 const SCAN_FLOOR = '2021-01-01';
-
-/** How far before the first active checkpoint every 30-day window is probed (the two quarter gaps before it). */
-const GAP_SWEEP_DAYS = 180;
-/** Parallel slices per narrowing round when finding the hatch day. */
-const BISECT_SLICES = 6;
 
 /** Wrapped covers the rolling year: today and the 364 days before it. */
 const YEAR_DAYS = 365;
@@ -105,10 +97,8 @@ export class WalletNotFoundError extends Error {
   }
 }
 
-/** Base58, 32–44 characters: a Solana public key. Nothing is signed; this is read-only (VISION §5). */
-export function isValidSolanaAddress(address: string): boolean {
-  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address);
-}
+export { isValidSolanaAddress };
+export type { RawTransfer } from './walletAssets.ts';
 
 // --- Raw CoinGecko shapes ---
 
@@ -137,23 +127,6 @@ export interface RawTrade {
   };
 }
 
-export interface RawTransfer {
-  id?: string;
-  attributes?: {
-    block_timestamp?: string;
-    direction?: string;
-    token_address?: string;
-    amount?: string;
-    name?: string;
-    symbol?: string;
-    from_address?: string;
-    to_address?: string;
-    tx_hash?: string;
-    value_usd?: string;
-    price_usd?: string;
-  };
-}
-
 interface RawBalanceToken {
   address?: string;
   token_type?: string;
@@ -164,16 +137,6 @@ interface RawBalanceToken {
   price_usd?: string;
   value_usd?: string;
   total_reserve_in_usd?: string;
-}
-
-interface RawBalances {
-  data?: {
-    attributes?: {
-      total_value_usd?: string;
-      total_holdings?: number;
-      balances?: RawBalanceToken[];
-    };
-  };
 }
 
 export interface RawPnlToken {
@@ -192,15 +155,58 @@ export interface RawPnlToken {
   total_sell_usd?: string;
 }
 
-interface RawPnl {
-  data?: {
-    attributes?: {
-      total_realized_pnl_usd?: string;
-      total_unrealized_pnl_usd?: string;
-      total_tokens?: number;
-      token_stats?: RawPnlToken[];
-    };
-  };
+// CoinGecko's totals cover the network, not the current page. Page boundaries can
+// shift during a scan, so a repeated mint must not increase either count or value.
+async function readMintPages<T extends { address?: string }>(
+  size: number,
+  fetch: (page: number, per_page: number) => Promise<{ rows: T[]; total?: number; valueUsd?: string } | null>,
+) {
+  const byMint = new Map<string, T>();
+  let expected: number | undefined;
+  let valueUsd: number | undefined;
+  let complete = false;
+  for (let page = 1; page <= 20; page++) {
+    // A first-page failure is an outage. A failed continuation leaves a usable partial list.
+    const result = await fetch(page, size).catch(error => {
+      if (page === 1) throw error;
+      return null;
+    });
+    if (!result) {
+      complete = page === 1;
+      break;
+    }
+    if (page === 1) valueUsd = measured(result.valueUsd);
+    if (typeof result.total === 'number') expected = Math.max(expected ?? 0, result.total);
+    const before = byMint.size;
+    for (const row of result.rows) {
+      if (row.address && !byMint.has(row.address)) byMint.set(row.address, row);
+    }
+    complete = expected === undefined ? result.rows.length < size : byMint.size >= expected;
+    if (complete || byMint.size === before) break;
+  }
+  return { rows: [...byMint.values()], valueUsd, complete };
+}
+
+function walletPortfolio(cfg: CoinGeckoConfig, address: string) {
+  const path = `/onchain/wallets/${address}`;
+  return Promise.all([
+    readMintPages<RawBalanceToken>(100, async (page, per_page) => {
+      const body = await cgGetOptional<{ data: { attributes: {
+        balances: RawBalanceToken[]; total_holdings?: number; total_value_usd?: string;
+      } } }>(cfg, path + '/balances', { networks: 'solana', page, per_page }, RECENT_WINDOW_TTL_MS);
+      if (!body) return null;
+      const a = body.data.attributes;
+      return { rows: a.balances, total: a.total_holdings, valueUsd: a.total_value_usd };
+    }),
+    readMintPages<RawPnlToken>(300, async (page, per_page) => {
+      const body = await cgGetOptional<{ data: { attributes: { token_stats: RawPnlToken[]; total_tokens?: number } } }>(
+        cfg, path + '/pnl', { networks: 'solana', page, per_page }, RECENT_WINDOW_TTL_MS,
+      );
+      if (!body) return null;
+      const a = body.data.attributes;
+      return { rows: a.token_stats, total: a.total_tokens };
+    }),
+  ]);
 }
 
 interface RawPoolInfo {
@@ -222,9 +228,14 @@ interface RawTokenInfo {
 
 // --- Small helpers ---
 
-function num(value: unknown): number {
+function measured(value: unknown): number | undefined {
+  if (value == null || value === '') return undefined;
   const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function num(value: unknown): number {
+  return measured(value) ?? 0;
 }
 
 const isoDay = (ts: number): string => new Date(ts).toISOString().slice(0, 10);
@@ -262,11 +273,6 @@ function isPureStable(symbol: string | undefined): boolean {
   return s === 'usdc' || s === 'usdt' || s === 'pyusd' || s === 'usds';
 }
 
-function isSolLike(symbol: string | undefined, address: string | undefined): boolean {
-  const s = (symbol ?? '').toLowerCase();
-  return s === 'sol' || s === 'wsol' || address === SOL_ADDRESS || address === NATIVE_SOL_ADDRESS;
-}
-
 /**
  * SOL or a SOL wrapper (jitoSOL, mSOL, bSOL…). Staking in and out of a wrapper books as buys and sells
  * of SOL itself, so wrappers never tell a trade story or lie in a graveyard.
@@ -278,27 +284,15 @@ function isSolOrWrapper(symbol: string | undefined, address: string | undefined)
 // --- Window scanning ---
 
 interface ActivityWindow {
-  from: string;
-  to: string;
   trades: RawTrade[];
   transfers: RawTransfer[];
-  /** Neither list was truncated (no next page), so the window's earliest timestamp is exact. */
-  complete: boolean;
-  /** The trade list was read to its last page (false when trades were never fetched for an active window). */
   tradesComplete: boolean;
   transfersComplete: boolean;
 }
 
 type EmitFn = (event: WalletProgressEvent) => void;
 
-/** Pages (100 rows each) read per window for the story; probes that only ask "any activity?" read one. */
-const MAX_PAGES_PER_WINDOW = 5;
-/**
- * Pages per 30-day window of the Wrapped year: 2,000 rows a month read 5 of the 10 audited wallets in full
- * (2026-12-04; the other 5 swap 3,000 to 36,000+ times a year). A window still truncated after that marks
- * the year `truncated`, and Wrapped
- * stops drawing the numbers a partial year would get wrong. Pages arrive newest first.
- */
+/** Bound busy wallets at 6,000 rows per feed per window. Expose any remaining cursor. */
 const YEAR_PAGES_PER_WINDOW = 20;
 
 /**
@@ -323,15 +317,25 @@ async function fetchPaged<T>(
   maxPages: number,
 ): Promise<RawList<T> | null> {
   const until = upstreamTo(to);
-  const first = await cgGetOptional<RawList<T>>(cfg, path, { from, to: until }, ttlMs);
-  if (!first) return null;
-  const data = [...(first.data ?? [])];
-  let cursor = first.meta?.next_cursor ?? null;
-  for (let page = 1; cursor && page < maxPages; page++) {
-    const next = await cgGetOptional<RawList<T>>(cfg, path, { from, to: until, cursor }, ttlMs);
-    if (!next) break;
-    data.push(...(next.data ?? []));
-    cursor = next.meta?.next_cursor ?? null;
+  const data: T[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    try {
+      const next: RawList<T> | null = await cgGetOptional<RawList<T>>(
+        cfg, path, { from, to: until, per_page: 300, cursor: cursor ?? undefined }, ttlMs,
+      );
+      if (!next) break;
+      if (!Array.isArray(next.data)) throw new Error('Invalid CoinGecko wallet page');
+      data.push(...next.data);
+      cursor = next.meta?.next_cursor ?? null;
+    } catch (error) {
+      if (!cursor) throw error;
+      // Leave the outstanding cursor in place so the totals remain lower bounds.
+      break;
+    }
+    if (!cursor || seen.has(cursor)) break;
+    seen.add(cursor);
   }
   return { data, meta: { next_cursor: cursor } };
 }
@@ -358,8 +362,6 @@ function fetchTrades(
   return fetchPaged<RawTrade>(cfg, `/onchain/networks/solana/wallets/${address}/trades`, from, to, ttlMs, maxPages);
 }
 
-const hasRows = (rows: unknown[] | undefined): boolean => (rows?.length ?? 0) > 0;
-
 function windowDates(window: ActivityWindow): string[] {
   const dates: string[] = [];
   for (const trade of window.trades) {
@@ -378,7 +380,7 @@ const hasActivity = (window: ActivityWindow): boolean => window.trades.length + 
 const TOKEN_INFO_TTL_MS = 10 * 60_000;
 /** /tokens/multi answers up to 30 addresses per call. */
 const TOKEN_MULTI_CHUNK = 30;
-const TOKEN_STATUS_CAP = 300;
+const TOKEN_STATUS_CAP = 900;
 
 /** A token's live onchain state, for "is it really dead?" and microcap classification. */
 interface TokenStatus {
@@ -386,9 +388,9 @@ interface TokenStatus {
   symbol: string;
   name: string;
   coingeckoCoinId: string | null;
-  priceUsd: number;
-  reserveUsd: number;
-  volume24hUsd: number;
+  priceUsd?: number;
+  reserveUsd?: number;
+  volume24hUsd?: number;
   launchpad: boolean;
 }
 
@@ -421,9 +423,9 @@ async function fetchTokenStatus(cfg: CoinGeckoConfig, addresses: string[]): Prom
         symbol: a.symbol ?? '',
         name: a.name ?? a.symbol ?? '',
         coingeckoCoinId: a.coingecko_coin_id ?? null,
-        priceUsd: num(a.price_usd),
-        reserveUsd: num(a.total_reserve_in_usd),
-        volume24hUsd: num(a.volume_usd?.h24),
+        priceUsd: measured(a.price_usd),
+        reserveUsd: measured(a.total_reserve_in_usd),
+        volume24hUsd: measured(a.volume_usd?.h24),
         launchpad: Boolean(a.launchpad_details),
       });
     }
@@ -462,7 +464,7 @@ function enrichLookup(lookup: TokenLookup, status: Map<string, TokenStatus>): vo
       symbol: token.symbol,
       name: token.name,
       category: token.launchpad ? 'meme' : 'other',
-      priceUsd: token.priceUsd,
+      priceUsd: token.priceUsd ?? 0,
       marketCapRank: null,
       isFossil: statusIsDead(token),
     });
@@ -491,252 +493,131 @@ async function buildWalletLife(
 ): Promise<WalletLife> {
   const today = todayIso();
 
-  // Every trade moves tokens, so a window's transfers alone say whether it is active: probes (checkpoints,
-  // sweep, bisect) fetch transfers only, and trades are fetched just for the windows the story reads.
-  // One promise per identical request, so a bisect reuses a checkpoint's payload.
-  const transferMemo = new Map<string, Promise<RawList<RawTransfer> | null>>();
-  const tradeMemo = new Map<string, Promise<RawList<RawTrade> | null>>();
-  const ttlFor = (to: string): number => (to >= today ? RECENT_WINDOW_TTL_MS : IMMUTABLE_WINDOW_TTL_MS);
-  const memoized = <T>(memo: Map<string, Promise<T>>, key: string, fetch: () => Promise<T>): Promise<T> => {
-    const existing = memo.get(key);
-    if (existing) return existing;
-    const promise = fetch();
-    memo.set(key, promise);
-    return promise;
-  };
-  // `pages` > 1 follows next_cursor so a busy month is read in full (the recent and rolling-year windows);
-  // the hatch probes only ask whether a window is active, so they read one page.
-  const scanWindow = async (from: string, to: string, withTrades = false, pages = 1): Promise<ActivityWindow> => {
-    const key = `${from}:${to}:${pages}`;
-    const [transfers, trades] = await Promise.all([
-      memoized(transferMemo, key, () => fetchTransfers(cfg, address, from, to, ttlFor(to), pages)),
-      withTrades ? memoized(tradeMemo, key, () => fetchTrades(cfg, address, from, to, ttlFor(to), pages)) : Promise.resolve(null),
+  const yearFrom = addDays(today, -(YEAR_DAYS - 1));
+  const helius = heliusKey();
+
+  const impacts = world.keyMoments.filter((moment) => moment.kind === 'impact');
+  let windowsScanned = 0;
+
+  async function scan(from: string, to: string, pages: number): Promise<ActivityWindow> {
+    windowsScanned++;
+    const ttl = to >= today ? RECENT_WINDOW_TTL_MS : IMMUTABLE_WINDOW_TTL_MS;
+    // Trade coverage is independent of transfers, even for months that appear quiet.
+    const [trades, transfers] = await Promise.all([
+      fetchTrades(cfg, address, from, to, ttl, pages),
+      fetchTransfers(cfg, address, from, to, ttl, pages),
     ]);
     return {
-      from,
-      to,
-      trades: trades?.data ?? [],
-      transfers: transfers?.data ?? [],
-      complete: !transfers?.meta?.next_cursor && !trades?.meta?.next_cursor,
-      tradesComplete: withTrades ? !trades?.meta?.next_cursor : !hasRows(transfers?.data),
-      transfersComplete: !transfers?.meta?.next_cursor,
+      trades: trades?.data ?? [], transfers: transfers?.data ?? [],
+      tradesComplete: !trades?.meta?.next_cursor, transfersComplete: !transfers?.meta?.next_cursor,
     };
-  };
+  }
 
-  // --- 15% / 35%: what the wallet holds today and its trade ledger (requests start below) ---
-  emit({ stage: 'balances', message: 'Reading what you hold today…', percent: 15 });
-  emit({ stage: 'pnl', message: 'Counting every win and every scar…', percent: 35 });
-
-  // --- 50% → 80%: the hatch, found by bounded parallel windows. Starts now, alongside the ledger. ---
-  let abandoned = false;
-  const hatchScan = (async () => {
-    let lastPercent = 35;
-    const progress = (message: string, percent: number): void => {
-      const p = Math.min(80, Math.max(lastPercent, Math.round(percent)));
-      if (p <= lastPercent) return;
-      lastPercent = p;
-      emit({ stage: 'hatching', message, percent: p });
-    };
-    progress('Scanning Solana eras…', 50);
-
-    const recentFrom = addDays(today, -29);
-    const recentPromise = scanWindow(recentFrom, today, true, MAX_PAGES_PER_WINDOW);
-
-    // The rolling year for Wrapped: every 30-day window of the last 365 days. Transfers first; trades
-    // only for an active window (every trade moves tokens), as the checkpoints do. A busy wallet's 30-day
-    // window can time out upstream (408, not retried); it is then read as two halves that share a day.
-    const scanYearWindow = async (from: string, to: string): Promise<ActivityWindow> => {
-      const window = await scanWindow(from, to);
-      return hasActivity(window) ? scanWindow(from, to, true, YEAR_PAGES_PER_WINDOW) : window;
-    };
-    const yearPromise = Promise.all(
-      yearWindows(today).map(async ([from, to]): Promise<ActivityWindow[]> => {
-        try {
-          return [await scanYearWindow(from, to)];
-        } catch (err) {
-          const mid = addDays(from, Math.floor(diffDays(from, to) / 2));
-          if (mid <= from || mid >= to) throw err;
-          return Promise.all([scanYearWindow(from, mid), scanYearWindow(mid, to)]);
-        }
-      }),
-    ).then((windows) => windows.flat());
-    yearPromise.catch(() => {}); // awaited below
-
-    // The asteroid impacts come from the detected chapters, never a fixed date.
-    const impacts: KeyMoment[] = world.keyMoments.filter((moment) => moment.kind === 'impact');
-    const impactWindows = await Promise.all(
-      impacts.map((impact) => scanWindow(addDays(impact.date, -29), impact.date, true)),
-    );
-
-    const checkpoints = quarterlyCheckpoints(today);
-    let checkpointsDone = 0;
-    const checkpointPromises = checkpoints.map(async ([from, to]) => {
-      if (abandoned) throw new WalletNotFoundError(address);
-      let window = await scanWindow(from, to);
-      // An active checkpoint's trades feed the story; fetch them now, overlapping the other probes.
-      if (hasActivity(window)) window = await scanWindow(from, to, true);
-      checkpointsDone++;
-      progress(
-        `Scanning Solana eras… (${checkpointsDone}/${checkpoints.length})`,
-        50 + (checkpointsDone / checkpoints.length) * 18,
-      );
-      return { from, to, window, active: hasActivity(window) };
-    });
-    for (const promise of checkpointPromises) promise.catch(() => {}); // all are awaited below
-
-    /**
-     * Narrow a window known to contain activity to its first active day. A complete window already holds
-     * its earliest timestamp; otherwise split it into parallel slices and keep the earliest active one
-     * (30 days → 5 → 1 in two rounds, instead of five sequential halvings).
-     */
-    const findFirstDay = async (from: string, to: string): Promise<{ date: string; window: ActivityWindow }> => {
-      let lo = from;
-      let hi = to;
-      for (;;) {
-        const whole = await scanWindow(lo, hi);
-        // `to` is exclusive upstream, so lo..lo+1 is a single day: nothing left to narrow, even when that one
-        // busy day overflowed its first page (which used to re-split the same two-day range forever).
-        if (hasActivity(whole) && (whole.complete || diffDays(lo, hi) <= 1)) {
-          const window = await scanWindow(lo, hi, true);
-          return { date: windowDates(window).sort()[0] ?? lo, window };
-        }
-        const span = diffDays(lo, hi) + 1;
-        const step = Math.max(1, Math.ceil(span / BISECT_SLICES));
-        const slices: Array<{ from: string; to: string }> = [];
-        for (let start = lo; start <= hi; start = addDays(start, step)) {
-          // Overlap the next slice by a day, so an exclusive `to` on the API side can never skip a day.
-          const end = addDays(start, step);
-          slices.push({ from: start, to: end < hi ? end : hi });
-        }
-        const probed = await Promise.all(
-          slices.map(async (slice) => ({ ...slice, active: hasActivity(await scanWindow(slice.from, slice.to)) })),
-        );
-        const earliest = probed.find((slice) => slice.active);
-        if (!earliest || (earliest.from === lo && earliest.to === hi)) {
-          return { date: windowDates(whole).sort()[0] ?? lo, window: await scanWindow(lo, hi, true) };
-        }
-        lo = earliest.from;
-        hi = earliest.to;
-        progress(`Narrowing your hatch… (${lo})`, 72 + (1 - diffDays(lo, hi) / Math.max(1, diffDays(from, to))) * 8);
-      }
-    };
-
-    // The earliest active checkpoint is known once the checkpoints before it resolve; the busy recent
-    // windows (the slowest upstream) keep loading for the story while the hatch is narrowed.
-    let active: Awaited<(typeof checkpointPromises)[number]> | undefined;
-    for (const promise of checkpointPromises) {
-      const result = await promise;
-      if (result.active) {
-        active = result;
-        break;
-      }
-    }
-    let hatchDate: string | null = null;
-    let hatchWindow: ActivityWindow | null = null;
-
-    if (active) {
-
-      // The checkpoints before it were quiet, but the days between them may not be: sweep every 30-day
-      // chunk of the half-year before the first active checkpoint in parallel and keep the earliest active one.
-      const sweepFrom = addDays(active.from, -GAP_SWEEP_DAYS);
-      const gapStart = sweepFrom > SCAN_FLOOR ? sweepFrom : SCAN_FLOOR;
-      const chunks: Array<{ from: string; to: string }> = [];
-      let cursor = addDays(active.from, -1);
-      while (diffDays(gapStart, cursor) >= 0) {
-        const chunkFrom = diffDays(gapStart, cursor) > 29 ? addDays(cursor, -29) : gapStart;
-        chunks.push({ from: chunkFrom, to: cursor });
-        cursor = addDays(chunkFrom, -1);
-      }
-      const probed = await Promise.all(
-        chunks.map(async (chunk) => ({ ...chunk, active: hasActivity(await scanWindow(chunk.from, chunk.to)) })),
-      );
-      const earliestChunk = probed
-        .filter((chunk) => chunk.active)
-        .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))[0];
-
-      const hunt = earliestChunk ?? { from: active.from, to: active.to };
-      progress('Narrowing your hatch…', 72);
-      const found = await findFirstDay(hunt.from, hunt.to);
-      hatchDate = found.date;
-      hatchWindow = found.window;
-    } else {
-      // No quarterly checkpoint caught it: the earliest active impact or rolling-year window is the hatch
-      // (the year windows include the recent one).
-      const earliest = [...impactWindows, ...(await yearPromise)]
-        .filter(hasActivity)
-        .map((window) => ({ window, date: windowDates(window).sort()[0] }))
-        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0];
-      if (earliest) {
-        hatchDate = earliest.date;
-        hatchWindow = earliest.window;
-      }
-    }
-
-    await recentPromise;
-    if (!hatchDate || !hatchWindow) throw new WalletNotFoundError(address);
-    const [checkpointResults, yearScan] = await Promise.all([Promise.all(checkpointPromises), yearPromise]);
-    return { hatchDate, hatchWindow, recentPromise, impacts, impactWindows, checkpointResults, yearScan };
-  })();
-  hatchScan.catch(() => {}); // awaited below; never an unhandled rejection if the wallet fails fast
-
-  // Helius facts (optional): the weekly SOL stack and the funder need only the address, so they start now.
-  const helius = heliusKey();
-  const yearFrom = addDays(today, -(YEAR_DAYS - 1));
-  const solStackPromise = helius ? optional('balance-at', fetchSolStack(helius, address, weeklyDates(yearFrom, today), today)) : Promise.resolve(null);
-  const fundedByPromise = helius ? optional('funded-by', fetchFundedBy(helius, address)) : Promise.resolve(null);
-  const heliusSwapsPromise = helius ? optional('swaps', fetchWalletSwaps(helius, address, yearWindows(today), today)) : Promise.resolve(null);
-
-  const balancesPromise = cgGetOptional<RawBalances>(
-    cfg,
-    `/onchain/wallets/${address}/balances`,
-    { networks: 'solana' },
-    RECENT_WINDOW_TTL_MS,
-  );
-
-  const [balancesBody, pnlBody, lookup] = await Promise.all([
-    balancesPromise,
-    cgGetOptional<RawPnl>(
-      cfg,
-      `/onchain/wallets/${address}/pnl`,
-      { networks: 'solana', page: 1, per_page: 300 },
-      RECENT_WINDOW_TTL_MS,
-    ),
+  emit({ stage: 'balances', message: 'Reading your holdings and trade history…', percent: 15 });
+  const [[holdings, pnl], lookup, first, heliusBalances] = await Promise.all([
+    walletPortfolio(cfg, address),
     getTokenLookup(cfg),
+    helius ? optional('first activity', fetchFirstActivity(helius, address)) : null,
+    helius ? optional('balances', fetchWalletBalances(helius, address)) : null,
   ]);
+  // Start the independent Helius reads as soon as the first transaction confirms this
+  // wallet exists. An unused address never incurs the weekly history cost.
+  const windows = yearWindows(today).filter(([, end]) => !first || end >= first);
+  const timeline = (start: string) => {
+    const dates = weeklyDates(yearFrom, today).filter(day => day >= start);
+    return helius && dates.length ? optional('balance-at', fetchSolStack(helius, address, dates, today)) : null;
+  };
+  const knownStack = first ? timeline(first) : null;
+  const balances = holdings.rows;
+  // CoinGecko's aggregate can already include a mint on an unread page. For a
+  // partial list, sum the actual reconciled rows instead of adding quotes to it.
+  let totalValueUsd = holdings.complete ? holdings.valueUsd : undefined;
+  const pnlTokens = pnl.rows;
+  // A second quote is not a second asset. Only fill absent or unpriced positions,
+  // and never let a random airdrop establish its value by copying a known ticker.
+  const indexed = new Map(balances.map(b => [b.address, b]));
+  const traded = new Set(pnlTokens.map(t => t.address));
+  let supplemented = false;
+  for (const [mint, row] of heliusBalances ?? []) {
+    const balance = indexed.get(mint);
+    if (balance && measured(balance.value_usd) !== undefined) continue;
+    const known = lookup.resolve({ address: mint });
+    const sol = isSolLike(undefined, mint);
+    if (!balance && !sol && !STABLE_MINTS.has(mint) && !known && !traded.has(mint)) continue;
+    const price = measured(row.pricePerToken) ?? (sol ? world.daily.at(-1)?.price : known?.priceUsd);
+    const usd = measured(row.usdValue) ?? row.balance * (price ?? 0);
+    if (!(usd > 0) || !Number.isFinite(usd)) continue;
+    const entry = balance ?? { address: mint, symbol: row.symbol || known?.symbol, name: row.name || known?.name };
+    entry.value_usd = String(usd);
+    entry.price_usd = String(price ?? usd / row.balance);
+    entry.balance = String(row.balance);
+    if (!balance) balances.push(entry);
+    if (totalValueUsd !== undefined) totalValueUsd += usd;
+    supplemented = true;
+  }
+  totalValueUsd ??= balances.reduce((sum, b) => sum + num(b.value_usd), 0);
 
-  const balances = balancesBody?.data?.attributes?.balances ?? [];
-  const totalValueUsd = num(balancesBody?.data?.attributes?.total_value_usd);
-  const pnlTokens = pnlBody?.data?.attributes?.token_stats ?? [];
+  emit({ stage: 'pnl', message: 'Checking your swaps and transfers…', percent: 35 });
 
-  // A key with no holdings and no ledger is almost certainly unused: check the recent window once,
-  // then fail fast instead of paying for six years of checkpoints.
-  if (balances.length === 0 && pnlTokens.length === 0) {
-    const recent = await scanWindow(addDays(today, -29), today);
-    if (!hasActivity(recent)) {
-      abandoned = true;
-      throw new WalletNotFoundError(address);
+  // Overlapping months in the rolling year already supply the recent, impact and quarterly rows.
+  // With no RPC date, cover every earlier month for first activity instead of sampling a quarter.
+  const older = new Map<string, string>();
+  if (first) {
+    for (const [from, to] of quarterlyCheckpoints(today)) {
+      if (from < yearFrom && to >= first) older.set(from, to);
+    }
+    if (first < yearFrom && first >= SCAN_FLOOR) older.set(first, addDays(first, 29));
+    for (const impact of impacts) {
+      if (impact.date >= first && impact.date < yearFrom) older.set(addDays(impact.date, -29), impact.date);
+    }
+  } else {
+    for (let from = SCAN_FLOOR; from < yearFrom; from = addDays(from, 29)) {
+      older.set(from, addDays(from, 29));
     }
   }
+
+  let finished = 0;
+  const yearPromise = Promise.all(windows.map(async ([from, to]) => {
+    let result: ActivityWindow[];
+    try {
+      result = [await scan(from, to, YEAR_PAGES_PER_WINDOW)];
+    } catch (err) {
+      const mid = addDays(from, Math.floor(diffDays(from, to) / 2));
+      if (!(err instanceof CoinGeckoError && err.status === 408) || mid <= from || mid >= to) throw err;
+      result = await Promise.all([scan(from, mid, YEAR_PAGES_PER_WINDOW), scan(mid, to, YEAR_PAGES_PER_WINDOW)]);
+    }
+    finished++;
+    emit({ stage: 'hatching', message: 'Reading your year…', percent: 35 + Math.round(40 * finished / windows.length) });
+    return result;
+  }));
+  const [months, history, heliusSwaps] = await Promise.all([
+    yearPromise,
+    Promise.all([...older].map(async ([from, to]) => {
+      if (first) return scan(from, to, 1);
+      // Only transfers are needed to locate an older active range. Read the trades there too.
+      const moves = await fetchTransfers(cfg, address, from, to, IMMUTABLE_WINDOW_TTL_MS);
+      if (moves?.data?.length) return scan(from, to, 1);
+      windowsScanned++;
+      return null;
+    })),
+    helius ? optional('swaps', fetchWalletSwaps(helius, address, windows, today)) : null,
+  ]);
+  const yearScan = months.flat();
+  const allWindows = [...yearScan, ...history.filter((w): w is ActivityWindow => !!w)].filter(hasActivity);
+  const activityDates = new Set<string>();
+  for (const window of allWindows) for (const date of windowDates(window)) activityDates.add(date);
+  for (const swap of heliusSwaps?.swaps ?? []) activityDates.add(isoDay(swap.timestamp * 1000));
+  if (first) activityDates.add(first);
+  const hatchDate = [...activityDates].sort()[0];
+  if (!hatchDate) throw new WalletNotFoundError(address);
+
+  const solStackPromise = first ? knownStack : timeline(hatchDate);
+  const fundedByPromise = helius ? optional('funded-by', fetchFundedBy(helius, address)) : null;
 
   for (const balance of balances) {
-    const meta = lookup.resolve({
-      coingeckoCoinId: balance.coingecko_coin_id,
-      symbol: balance.symbol,
-      name: balance.name,
-    });
+    const meta = lookup.resolve({ address: balance.address, coingeckoCoinId: balance.coingecko_coin_id });
     if (meta && balance.address) lookup.addAddress(balance.address, meta);
   }
-
-  // Microcaps are not in the top-100 market lists, so the wallet's own tokens are resolved from the
-  // onchain token index: a launchpad token is a memecoin, everything else keeps its known category.
-  // The same live status later decides which bags are truly dead.
-  // Runs alongside the hatch scan; awaited before scoring.
-  const tokenStatusPromise = fetchTokenStatus(
-    cfg,
-    [...balances, ...pnlTokens]
-      .filter((token) => !isStablecoinSymbol(token.symbol) && !isSolLike(token.symbol, token.address))
-      .map((token) => token.address ?? ''),
-  );
 
   const symbolByAddress = new Map<string, string>();
   for (const balance of balances) {
@@ -746,51 +627,49 @@ async function buildWalletLife(
     if (token.address && token.symbol) symbolByAddress.set(token.address, token.symbol);
   }
 
-  const { hatchDate, hatchWindow, recentPromise, impacts, impactWindows, checkpointResults, yearScan } = await hatchScan;
-
-  // The story's windows: recent, the impacts, the hatch, every active checkpoint with its trades, and the
-  // rolling year that Wrapped reads.
-  const activeCheckpoints = checkpointResults.filter((r) => r.active).map((r) => r.window);
-  const allWindows: ActivityWindow[] = [
-    await recentPromise,
-    ...impactWindows,
-    ...activeCheckpoints,
-    hatchWindow,
-    ...yearScan.filter(hasActivity),
-  ];
-  const windowsScanned = new Set([...transferMemo.keys(), ...tradeMemo.keys()].map((key) => key.split(':').slice(0, 2).join(':'))).size;
-  const activityDates = new Set<string>();
-  for (const window of allWindows) for (const date of windowDates(window)) activityDates.add(date);
-
   // Deduplicate trades and transfers by id across overlapping windows.
   const tradesById = new Map<string, RawTrade>();
   const transfersById = new Map<string, RawTransfer>();
   for (const window of allWindows) {
     for (const trade of window.trades) {
-      const id = trade.id ?? `${trade.attributes?.block_timestamp}:${trade.attributes?.from_token_address}:${trade.attributes?.to_token_address}`;
+      const id = trade.id ?? `${trade.attributes?.tx_hash}:${trade.attributes?.block_timestamp}:${trade.attributes?.from_token_address}:${trade.attributes?.to_token_address}`;
       tradesById.set(id, trade);
     }
     for (const transfer of window.transfers) {
-      const id = transfer.id ?? `${transfer.attributes?.block_timestamp}:${transfer.attributes?.token_address}:${transfer.attributes?.direction}`;
+      const id = transfer.id ?? `${transfer.attributes?.tx_hash}:${transfer.attributes?.block_timestamp}:${transfer.attributes?.token_address}:${transfer.attributes?.direction}`;
       transfersById.set(id, transfer);
     }
   }
   const trades = [...tradesById.values()];
   const transfers = [...transfersById.values()];
 
-  // --- 90%: score every field ---
+  // Keep the indexed pool legs when both providers saw a transaction. Merge before
+  // scoring so the story, coverage and rolling-year counts read the same transactions.
+  const knownTx = new Set(trades.map((t) => t.attributes?.tx_hash).filter(Boolean));
+  for (const swap of heliusSwaps?.swaps ?? []) {
+    if (knownTx.has(swap.signature)) continue;
+    trades.push(heliusSwapAsTrade(swap, address, date => solCloseOn(world.daily, date)));
+    supplemented = true;
+  }
+
   emit({ stage: 'scoring', message: 'Naming your species…', percent: 90 });
-  const tokenStatus = await tokenStatusPromise;
+  // Prioritize assets the wallet traded over unsolicited balances when the lookup budget is full.
+  const hatchlingSharePromise = measureHatchlingShare(cfg, trades);
+  const tokenStatus = await fetchTokenStatus(cfg, [
+    ...trades.flatMap(t => [t.attributes?.from_token_address, t.attributes?.to_token_address]),
+    ...pnlTokens.map(t => t.address),
+    ...balances.map(t => t.address),
+  ].filter((mint): mint is string => !!mint && !isSolLike(undefined, mint) && !STABLE_MINTS.has(mint)));
   enrichLookup(lookup, tokenStatus);
 
   const daysAlive = Math.max(0, diffDays(hatchDate, today));
   const hatchEra =
-    world.eras.find((era) => era.startDate <= hatchDate! && hatchDate! <= era.endDate) ??
-    world.eras.find((era) => era.startDate <= hatchDate!) ??
+    world.eras.find((era) => era.startDate <= hatchDate && hatchDate <= era.endDate) ??
+    world.eras.find((era) => era.startDate <= hatchDate) ??
     world.eras[0];
 
   const erasSurvived = world.eras
-    .filter((era) => era.endDate >= hatchDate!)
+    .filter((era) => era.endDate >= hatchDate)
     .map((era) => ({
       eraId: era.id,
       earthEra: era.earthEra,
@@ -800,13 +679,13 @@ async function buildWalletLife(
     }));
 
   // The wallet's first creature: the earliest non-stable token in the hatch window, else its PnL ledger.
-  const firstCreature = findFirstCreature(hatchWindow, pnlTokens, lookup, symbolByAddress, hatchDate);
+  const firstCreature = findFirstCreature({ trades, transfers }, lookup, symbolByAddress);
 
   // Habitats: the mix of creatures the wallet traded.
   const habitats = buildHabitats(pnlTokens, trades, lookup, symbolByAddress);
 
   // Best and worst trades: matched-price returns over non-stable, non-dust positions.
-  const bestWorst = buildBestWorst(pnlTokens, balances, lookup, tokenStatus);
+  const bestWorst = pnl.complete ? buildBestWorst(pnlTokens, balances, lookup, tokenStatus) : { best: null, worst: null };
   const tradeDateFor = (tokenAddress: string | undefined): string | undefined => {
     if (!tokenAddress) return undefined;
     const dates = trades
@@ -848,13 +727,13 @@ async function buildWalletLife(
     const status = tokenStatus.get(address_);
     const dead = status
       ? statusIsDead(status, meta?.athChangePct)
-      : isFossilToken({ liquidityUsd: num(balance.total_reserve_in_usd), priceUsd: num(balance.price_usd) });
+      : isFossilToken({ liquidityUsd: measured(balance.total_reserve_in_usd), priceUsd: measured(balance.price_usd) });
     if (!dead) continue;
     buried.set(address_, {
       symbol,
       name: balance.name ?? symbol,
       address: address_,
-      boughtDate: tradeDateFor(address_) ?? hatchDate!,
+      boughtDate: tradeDateFor(address_) ?? hatchDate,
       athChangePct: meta?.athChangePct,
       boughtUsd: num(balance.value_usd),
     });
@@ -877,7 +756,7 @@ async function buildWalletLife(
       symbol,
       name: token.name ?? symbol,
       address: tokenAddress,
-      boughtDate: tradeDateFor(tokenAddress) ?? hatchDate!,
+      boughtDate: tradeDateFor(tokenAddress) ?? hatchDate,
       athChangePct: meta?.athChangePct,
       boughtUsd: bought,
     });
@@ -907,15 +786,9 @@ async function buildWalletLife(
     const a = transfer.attributes;
     if (a?.token_address && a.symbol) transferSymbols.set(a.token_address, { symbol: a.symbol, name: a.name ?? a.symbol });
   }
-  // Swaps CoinGecko does not index (gasless, some routed), from Helius: only signatures CoinGecko lacks.
-  const heliusSwaps = await heliusSwapsPromise;
-  const knownTx = new Set(trades.map((t) => t.attributes?.tx_hash).filter(Boolean));
-  const extraTrades = (heliusSwaps?.swaps ?? [])
-    .filter((swap) => !knownTx.has(swap.signature))
-    .map((swap) => heliusSwapAsTrade(swap, address, (date) => solCloseOn(world.daily, date)));
   const yearInReview = buildWalletYearInReview({
     today,
-    trades: [...trades, ...extraTrades],
+    trades,
     transfers,
     resolveToken: (tokenAddress, symbolHint) => {
       const symbol = symbolHint ?? symbolByAddress.get(tokenAddress) ?? transferSymbols.get(tokenAddress)?.symbol;
@@ -930,7 +803,7 @@ async function buildWalletLife(
         isFossil: status ? statusIsDead(status, meta?.athChangePct) : meta?.isFossil === true,
       };
     },
-    pnlTokens,
+    pnlTokens: pnl.complete ? pnlTokens : undefined,
     hatchDate,
     daily: world.daily,
     truncated: yearScan.some((window) => !window.tradesComplete) || heliusSwaps?.complete === false,
@@ -977,10 +850,10 @@ async function buildWalletLife(
   // after the impact, or still holds tokens today.
   const extinctionsSurvived = impacts.filter(
     (impact) =>
-      hatchDate! <= (impact.startDate ?? impact.date) &&
+      hatchDate <= (impact.startDate ?? impact.date) &&
       (stillHoldsToday || [...activityDates].some((date) => date > impact.date)),
   ).length;
-  const hatchlingBuyShare = await measureHatchlingShare(cfg, trades);
+  const hatchlingBuyShare = await hatchlingSharePromise;
 
   const personaInputs: WalletPersonaInputs = {
     hatchDate,
@@ -1016,7 +889,7 @@ async function buildWalletLife(
         priceUsd: price,
         isFossil: status
           ? statusIsDead(status, meta?.athChangePct)
-          : isFossilToken({ liquidityUsd: num(balance.total_reserve_in_usd), priceUsd: price }),
+          : isFossilToken({ liquidityUsd: measured(balance.total_reserve_in_usd), priceUsd: measured(balance.price_usd) }),
         isStablecoin: isStablecoinSymbol(balance.symbol) || isPureStable(balance.symbol),
       };
     });
@@ -1081,10 +954,14 @@ async function buildWalletLife(
       holdings: aliveHoldings,
     },
     dataCoverage: {
-      tradesCount: trades.length,
+      tradesCount: groupSwaps(trades).length,
       transfersCount: transfers.length,
       windowsScanned,
       oldestActivityDate: hatchDate,
+      ...(first !== hatchDate ? { hatchEstimated: true } : {}),
+      ...(first || supplemented || fundedBy || solStack?.length || counterparties.length ? { helius: true } : {}),
+      ...(!holdings.complete ? { holdingsPartial: true } : {}),
+      ...(!pnl.complete ? { pnlPartial: true } : {}),
     },
     ...(survivalBenchmark ? { survivalBenchmark } : {}),
     yearInReview,
@@ -1127,10 +1004,10 @@ const DUST_USD = 0.05;
 export function isDustTransfer(transfer: RawTransfer): boolean {
   const a = transfer.attributes;
   if (a?.direction !== 'in') return false;
-  const amount = Number(a.amount);
+  const amount = transferAmount(transfer);
   if (isSolLike(a.symbol, a.token_address) && Number.isFinite(amount) && amount > 0 && amount < DUST_SOL) return true;
-  const valueUsd = Number(a.value_usd);
-  return a.value_usd !== undefined && Number.isFinite(valueUsd) && valueUsd > 0 && valueUsd < DUST_USD;
+  const valueUsd = transferUsd(transfer);
+  return valueUsd > 0 && valueUsd < DUST_USD;
 }
 
 /** CoinGecko pool_dex ids → the venue names people know. Unknown ids are title-cased. */
@@ -1190,7 +1067,7 @@ export function swapVolumeUsd(legs: RawTrade[]): number {
   return Math.max(valueIn, valueOut) || Math.max(0, ...legs.map(tradeVolumeUsd));
 }
 
-const STABLE_MINTS = new Set(['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCecxQwNYb']);
+
 
 /**
  * A Helius-only swap in CoinGecko's trade-row shape, so every year stat reads it. Valued from its SOL side at
@@ -1277,7 +1154,8 @@ export function computeMatchedBestTrade(pnlTokens: RawPnlToken[], hatchDate: str
   let best: WalletMatchedBestTrade | null = null;
   for (const token of pnlTokens) {
     const symbol = token.symbol ?? '';
-    if (!symbol || isPureStable(symbol) || isStablecoinSymbol(symbol) || isSolLike(symbol, token.address)) continue;
+    // Keep ambiguous SOL tickers out of a P&L superlative even if the mint is unknown.
+    if (!symbol || isPureStable(symbol) || isStablecoinSymbol(symbol) || isSolLike(symbol, token.address) || isSolLike(symbol, undefined)) continue;
     const staking = isStakingWrapper(symbol, token.address);
     const buyAmt = num(token.total_buy_token_amount);
     const sellAmt = num(token.total_sell_token_amount);
@@ -1362,7 +1240,7 @@ export function buildWalletYearInReview(opts: {
     return metaCache.get(tokenAddress)!;
   };
   const isQuote = (tokenAddress: string, m: YearTokenMeta | null): boolean =>
-    isSolOrWrapper(m?.symbol, tokenAddress) || isStablecoinSymbol(m?.symbol) || isPureStable(m?.symbol);
+    isSolOrWrapper(m?.symbol, tokenAddress) || STABLE_MINTS.has(tokenAddress) || isStablecoinSymbol(m?.symbol) || isPureStable(m?.symbol);
   const labelFor = (tokenAddress: string): { symbol: string; name: string } => {
     const m = meta(tokenAddress);
     return sanitizeTokenLabel({
@@ -1578,7 +1456,15 @@ export function formatWalletCsv(life: WalletLife): string {
     rows.push([section, item, o.symbol ?? '', o.address ?? '', o.date ?? '', o.value ?? '', o.unit ?? '', o.note ?? '']);
   };
   add('profile', 'wallet', { address: life.address, date: life.generatedAt.slice(0, 10), note: `generated ${life.generatedAt}` });
-  add('profile', 'hatch_date', { date: life.hatchDate, note: life.hatchEraName });
+  add('profile', life.dataCoverage.hatchEstimated ? 'first_seen' : 'hatch_date', { date: life.hatchDate, note: life.hatchEraName });
+  if (life.dataCoverage.holdingsPartial) add('coverage', 'holdings', { note: 'Partial holdings list' });
+  if (life.dataCoverage.pnlPartial) add('coverage', 'pnl', { note: 'Partial trade positions' });
+  const year = life.yearInReview;
+  if (year) {
+    const count = (partial?: boolean) => partial ? 'lower bound' : 'indexed';
+    add('year', 'swaps', { date: year.windowTo, value: year.tradesCount, unit: 'count', note: count(year.truncated) });
+    add('year', 'moves', { date: year.windowTo, value: year.transfersCount, unit: 'count', note: count(year.transfersTruncated) });
+  }
   add('profile', 'days_alive', { value: life.daysAlive, unit: 'days' });
   add('profile', 'extinctions_survived', { value: life.extinctionsSurvived, unit: 'count' });
   add('profile', 'persona', { value: round2(life.persona.primary.score), unit: 'score', note: life.persona.primary.name });
@@ -1616,7 +1502,7 @@ export function formatWalletCsv(life: WalletLife): string {
     const f = life.fundedBy;
     add('helius', 'funded_by', { date: f.date, value: f.amountSol, unit: 'sol', note: `${f.name}${f.category ? ` (${f.category})` : ''}` });
   }
-  for (const p of life.yearInReview?.solStack ?? []) add('helius_sol_stack', 'native_sol', { date: p.date, value: p.sol, unit: 'sol', note: 'balance at 23:59:59 UTC' });
+  for (const p of life.yearInReview?.solStack ?? []) add('helius_sol_stack', 'native_sol', { date: p.date, value: p.sol, unit: 'sol', note: p.date === life.generatedAt.slice(0, 10) ? 'at scan time' : 'balance at 23:59:59 UTC' });
   for (const c of life.yearInReview?.counterparties ?? []) {
     add('helius_counterparty', c.name, { value: c.volumeUsd, unit: 'usd', note: `${c.category}; ${c.transfers} transfers` });
   }
@@ -1626,11 +1512,9 @@ export function formatWalletCsv(life: WalletLife): string {
 // --- Scoring helpers ---
 
 function findFirstCreature(
-  hatchWindow: ActivityWindow,
-  pnlTokens: RawPnlToken[],
+  hatchWindow: Pick<ActivityWindow, 'trades' | 'transfers'>,
   lookup: TokenLookup,
   symbolByAddress: Map<string, string>,
-  hatchDate: string,
 ): WalletLife['firstCreature'] {
   interface Candidate {
     ts: number;
@@ -1692,21 +1576,8 @@ function findFirstCreature(
     };
   }
 
-  // No token moved in the hatch window (a wallet can hatch on a bare SOL transfer): the ledger is
-  // the honest fallback, dated at the hatch and priced at its average buy.
-  const fallback = pnlTokens.find(
-    (token) =>
-      !isStablecoinSymbol(token.symbol) && !isSolLike(token.symbol, token.address) && token.address,
-  );
-  if (!fallback) return null;
-  const meta = tokenMetaFor(fallback, lookup);
-  return {
-    symbol: fallback.symbol ?? '',
-    name: fallback.name ?? fallback.symbol ?? '',
-    date: hatchDate,
-    priceUsd: num(fallback.average_buy_price_usd) || meta?.priceUsd || 0,
-    category: meta?.category ?? 'other',
-  };
+  // P&L entries have no timestamps and cannot date a first purchase.
+  return null;
 }
 
 function tokenMetaFor(token: RawPnlToken, lookup: TokenLookup): TokenMeta | undefined {
@@ -1946,7 +1817,7 @@ function buildBestWorst(
       const isDead = status
         ? statusIsDead(status, meta?.athChangePct)
         : balance
-          ? isFossilToken({ liquidityUsd: num(balance.total_reserve_in_usd), priceUsd: num(balance.price_usd) })
+          ? isFossilToken({ liquidityUsd: measured(balance.total_reserve_in_usd), priceUsd: measured(balance.price_usd) })
           : meta?.isFossil ?? false;
       const story = tradeStory({
         realizedPnlUsd: num(token.realized_pnl_usd),
@@ -2078,10 +1949,12 @@ async function measureHatchlingShare(cfg: CoinGeckoConfig, trades: RawTrade[]): 
   const buys = trades.filter((trade) => trade.attributes?.kind === 'buy' && trade.attributes.pool_address);
   if (buys.length === 0) return 0;
 
-  const poolAddresses = [...new Set(buys.map((trade) => trade.attributes!.pool_address!))];
+  // Bound ancillary pool lookups even for bot-scale wallets.
+  const poolAddresses = [...new Set(buys.map((trade) => trade.attributes!.pool_address!))].slice(0, 300);
   const createdAt = new Map<string, number>();
-  for (let i = 0; i < poolAddresses.length; i += 25) {
-    const chunk = poolAddresses.slice(i, i + 25);
+  const chunks: string[][] = [];
+  for (let i = 0; i < poolAddresses.length; i += 25) chunks.push(poolAddresses.slice(i, i + 25));
+  await Promise.all(chunks.map(async chunk => {
     try {
       const body = await cgGetOptional<RawList<RawPoolInfo>>(
         cfg,
@@ -2097,7 +1970,7 @@ async function measureHatchlingShare(cfg: CoinGeckoConfig, trades: RawTrade[]): 
     } catch {
       // A missing pool lookup only costs accuracy in one persona input; never fail the whole life.
     }
-  }
+  }));
 
   let measured = 0;
   let withinDay = 0;
@@ -2114,7 +1987,7 @@ async function measureHatchlingShare(cfg: CoinGeckoConfig, trades: RawTrade[]): 
 
 // --- Public entry point ---
 
-const WALLET_CACHE_VERSION = 19;
+const WALLET_CACHE_VERSION = 20;
 
 /**
  * The wallet's whole life (stops 01–11), cached 15 minutes per address. Progress is emitted while the
@@ -2128,7 +2001,7 @@ export async function getWalletLife(
 ): Promise<WalletLife> {
   if (!isValidSolanaAddress(address)) throw new InvalidWalletAddressError(address);
 
-  const key = `origins:wallet:v${WALLET_CACHE_VERSION}:${address}:${todayIso()}`;
+  const key = `origins:wallet:v${WALLET_CACHE_VERSION}:${address}:${todayIso()}:${heliusKey() ? 'helius' : 'cg'}`;
   const hit = cache.get<WalletLife>(key);
   if (hit?.fresh) {
     onProgress?.({ stage: 'done', message: 'Your life is ready.', percent: 100 });

@@ -1,5 +1,6 @@
 // Helius: the wallet facts CoinGecko's onchain endpoints do not carry.
 //
+//   - getTransactionsForAddress: first successful transaction, including associated token accounts.
 //   - balance-at: native SOL held at the end of each week of the Wrapped year (the SOL stack).
 //   - batch-identity: names for the addresses the wallet moved value with (exchanges, protocols).
 //   - funded-by: who sent the wallet its first SOL.
@@ -17,7 +18,8 @@
 
 import { fileURLToPath } from 'node:url';
 import { DiskCache } from './cache.ts';
-import type { RawTransfer } from './wallet.ts';
+import { SOL_ADDRESS as WSOL_MINT, NATIVE_SOL_ADDRESS } from '../../shared/solanaAddress.ts';
+import { STABLE_MINTS, transferUsd, type RawTransfer } from './walletAssets.ts';
 import type { WalletCounterparty, WalletFundingSource, WalletSolStackPoint } from '../../shared/types.ts';
 
 const BASE_URL = 'https://api.helius.xyz/v1/wallet';
@@ -42,7 +44,7 @@ class HeliusError extends Error {
   }
 }
 
-/** One limiter for every Helius call in the process, so parallel wallets (the pre-warm) share the rate limit. */
+/** One limiter for every Helius call in the process, so parallel wallet reads share the rate limit. */
 let active = 0;
 const waiting: Array<() => void> = [];
 async function limited<T>(fn: () => Promise<T>): Promise<T> {
@@ -72,7 +74,7 @@ async function heliusFetch<T>(key: string, path: string, init?: { body: unknown 
     const delay = RETRY_DELAYS_MS[attempt];
     if (delay !== undefined && (res.status === 429 || res.status >= 500)) {
       const retryAfter = Number(res.headers.get('retry-after'));
-      await new Promise((resolve) => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : delay));
+      await new Promise((resolve) => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(10_000, retryAfter * 1000) : delay));
       continue;
     }
     throw new HeliusError(res.status, path.split('?')[0]);
@@ -80,6 +82,55 @@ async function heliusFetch<T>(key: string, path: string, init?: { body: unknown 
 }
 
 const addDays = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** Fetch one successful signature, oldest first. A missing timestamp is not a birth date. */
+export function fetchFirstActivity(key: string, address: string): Promise<string | null> {
+  return cache.getOrFetch(`helius:first:v1:${address}`, RECENT_TTL_MS, async () => {
+    const body = {
+      jsonrpc: '2.0', id: 'origins', method: 'getTransactionsForAddress',
+      params: [address, {
+        transactionDetails: 'signatures', sortOrder: 'asc', limit: 1,
+        filters: { status: 'succeeded', tokenAccounts: 'balanceChanged' },
+      }],
+    };
+    const reply = await heliusFetch<{ result?: { data?: Array<{ blockTime?: number; err?: unknown }> } }>(
+      key, '/', { body }, 'https://mainnet.helius-rpc.com',
+    );
+    if (!Array.isArray(reply.result?.data)) throw new Error('No transaction history response');
+    const first = reply.result.data[0];
+    const time = first?.blockTime;
+    if (!time || first.err || time < 1_584_316_800 || time > Date.now() / 1000) return null;
+    return new Date(time * 1000).toISOString().slice(0, 10);
+  });
+}
+
+interface HeliusBalance {
+  mint: string;
+  symbol?: string;
+  name?: string;
+  balance: number;
+  usdValue?: number;
+  pricePerToken?: number;
+}
+
+/** The native balance can repeat on every page. Request it once and key SPL positions by mint. */
+export async function fetchWalletBalances(key: string, address: string) {
+  const balances = new Map<string, HeliusBalance>();
+  for (let page = 1; page <= 20; page++) {
+    const path = `/${address}/balances?page=${page}&limit=100&showNative=${page === 1}`;
+    const data = await cache.getOrFetch(`helius:balances:v1:${path}`, RECENT_TTL_MS, () =>
+      heliusFetch<{ balances: HeliusBalance[]; pagination: { hasMore: boolean } }>(key, path),
+    );
+    const before = balances.size;
+    for (const row of data.balances) {
+      if (!row.mint || !(row.balance > 0) || !Number.isFinite(row.balance)) continue;
+      const mint = row.mint === NATIVE_SOL_MINT ? NATIVE_SOL_ADDRESS : row.mint;
+      balances.set(mint, row);
+    }
+    if (!data.pagination.hasMore || before === balances.size) break;
+  }
+  return balances;
+}
 
 // --- SOL stack ---
 
@@ -105,8 +156,11 @@ export async function fetchSolStack(key: string, address: string, dates: string[
     const body = await cache.getOrFetch<RawBalanceAt>(`helius:balance-at:v1:${address}:${date}:${date >= today ? today : 'final'}`, ttl, () =>
       heliusFetch<RawBalanceAt>(key, path),
     );
-    const sol = Number(body.balance ?? 0);
-    return { date, sol: Number.isFinite(sol) && sol > 0 ? sol : 0 };
+    const sol = Number(body.balance);
+    if (body.balance == null || body.balance === '' || !Number.isFinite(sol) || sol < 0) {
+      throw new Error('Invalid historical SOL balance');
+    }
+    return { date, sol };
   }));
 }
 
@@ -166,18 +220,6 @@ export function counterpartyOf(transfer: RawTransfer, self: string): string | nu
   return other && other !== self ? other : null;
 }
 
-/** USD for a transfer: CoinGecko's value_usd, else native/wrapped SOL priced at that day's close. */
-export function transferUsd(transfer: RawTransfer, solClose: (date: string) => number | undefined): number {
-  const a = transfer.attributes;
-  const value = Number(a?.value_usd);
-  if (a?.value_usd !== undefined && Number.isFinite(value)) return Math.max(0, value);
-  const isSol = a?.symbol?.toUpperCase() === 'SOL' || a?.symbol?.toUpperCase() === 'WSOL';
-  const amount = Number(a?.amount);
-  const date = a?.block_timestamp?.slice(0, 10);
-  const close = isSol && date ? solClose(date) : undefined;
-  return close && Number.isFinite(amount) ? Math.max(0, amount * close) : 0;
-}
-
 /** Up to 100 counterparties by USD moved: the ones worth naming. */
 export function topCounterpartyAddresses(transfers: RawTransfer[], self: string, solClose: (date: string) => number | undefined, limit = 100): string[] {
   const usd = new Map<string, number>();
@@ -209,6 +251,7 @@ export function aggregateCounterparties(
     if (!brand) continue;
     const row = brands.get(brand.name) ?? { name: brand.name, category: brand.category, volumeUsd: 0, inUsd: 0, outUsd: 0, transfers: 0 };
     const usd = transferUsd(transfer, solClose);
+    if (usd <= 0) continue;
     row.volumeUsd += usd;
     if (transfer.attributes?.direction === 'in') row.inUsd += usd;
     else row.outUsd += usd;
@@ -238,11 +281,6 @@ export async function fetchIdentities(key: string, addresses: string[]): Promise
 // relayer pays (Jupiter Ultra, OKX), and some aggregator routes (OKX, DFlow). Helius's parsed history types
 // both as SWAP, so the year is read from it per 30-day window and only the signatures CoinGecko lacks are kept.
 
-const WSOL_MINT = 'So11111111111111111111111111111111111111112';
-const STABLE_MINTS = new Set([
-  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
-  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCecxQwNYb', // USDT
-]);
 const SWAP_PAGES_PER_WINDOW = 10;
 
 export interface WalletSideSwap {
@@ -315,18 +353,28 @@ export async function fetchWalletSwaps(
       const ttl = to >= today ? RECENT_TTL_MS : FINISHED_TTL_MS;
       const swaps: WalletSideSwap[] = [];
       let before: string | undefined;
+      const seen = new Set<string>();
       for (let page = 0; page < SWAP_PAGES_PER_WINDOW; page++) {
-        const path = `/addresses/${address}/transactions?type=SWAP&limit=100&gte-time=${gte}&lte-time=${lte}${before ? `&before=${before}` : ''}`;
-        const body = await cache.getOrFetch<RawEnhancedTx[]>(`helius:swaps:v1:${path}`, ttl, () => heliusFetch<RawEnhancedTx[]>(key, path, undefined, V0_URL));
-        const rows = Array.isArray(body) ? body : [];
-        for (const tx of rows) {
-          const swap = walletSideSwap(tx, address);
-          if (swap) swaps.push(swap);
-        }
-        // The SWAP filter returns short pages mid-range, so only an empty page (or one past `from`) ends a window.
-        const last = rows[rows.length - 1];
-        if (!last?.signature || (last.timestamp ?? 0) < gte) return { swaps, complete: true };
-        before = last.signature;
+        const path = `/addresses/${address}/transactions?type=SWAP&token-accounts=balanceChanged&limit=100&gte-time=${gte}&lte-time=${lte}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
+        // Retain only wallet-side facts and pagination, not megabytes of program instructions.
+        const part = await optional('swap page', cache.getOrFetch(`helius:swaps:v2:${path}`, ttl, async () => {
+          const rows = await heliusFetch<RawEnhancedTx[]>(key, path, undefined, V0_URL);
+          if (!Array.isArray(rows)) throw new Error('Invalid swap response');
+          const last = rows.at(-1);
+          if (last && (!last.signature || !last.timestamp)) throw new Error('Invalid swap cursor');
+          const items = rows.flatMap(tx => {
+            const swap = walletSideSwap(tx, address);
+            return swap && swap.timestamp >= gte && swap.timestamp <= lte ? [swap] : [];
+          });
+          return { items, next: last && last.timestamp! >= gte ? last.signature : undefined };
+        }));
+        if (!part) break;
+        swaps.push(...part.items);
+        // Filtered pages can be short even in the middle of the range.
+        if (!part.next) return { swaps, complete: true };
+        if (seen.has(part.next)) break;
+        before = part.next;
+        seen.add(before);
       }
       return { swaps, complete: false };
     }),
