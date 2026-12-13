@@ -539,16 +539,16 @@ const shortAddress = (address: string): string => `${address.slice(0, 4)}…${ad
 const shortHabitat = (name: string): string => name.replace(/ (Savanna|Plains|Reef|Peaks)$/, '');
 
 /** Non-finale wallet slides, in the order they are kept when more than seven qualify. */
-type WalletSlide = 'intro' | 'age' | 'nonstop' | 'stack' | 'top' | 'day' | 'homeDex' | 'flows' | 'spam' | 'hallOfFame' | 'rhythm' | 'clock';
+type WalletSlide = 'intro' | 'age' | 'stack' | 'top' | 'day' | 'homeDex' | 'flows' | 'spam' | 'hallOfFame' | 'rhythm' | 'clock';
 // The year's habits (rhythm, clock) outrank the venue split, and Spam Shield (already gated on spam drowning
 // out real activity) comes last.
-const WALLET_PRIORITY: WalletSlide[] = ['intro', 'age', 'nonstop', 'stack', 'top', 'day', 'rhythm', 'flows', 'clock', 'hallOfFame', 'homeDex', 'spam'];
+const WALLET_PRIORITY: WalletSlide[] = ['intro', 'age', 'stack', 'top', 'day', 'rhythm', 'flows', 'clock', 'hallOfFame', 'homeDex', 'spam'];
 /** The order kept slides are dealt in: a story from first swap to the year's habits. */
-const WALLET_ORDER: WalletSlide[] = ['intro', 'age', 'nonstop', 'stack', 'rhythm', 'top', 'day', 'homeDex', 'flows', 'clock', 'spam', 'hallOfFame'];
+const WALLET_ORDER: WalletSlide[] = ['intro', 'age', 'stack', 'rhythm', 'top', 'day', 'homeDex', 'flows', 'clock', 'spam', 'hallOfFame'];
 const MAX_WALLET_SLIDES = 9;
-/** Slides that need the whole year's rows: first swap, months, day, hours, venue share, transfer totals (the token rank falls back to the bag). */
 /** Slides built on transfer totals or on the hour mix of swaps and transfers. */
 const PARTIAL_MOVES_UNSAFE: WalletSlide[] = ['clock', 'spam', 'flows'];
+/** Slides that need the whole year's swaps. The token rank falls back to the bag. */
 const PARTIAL_UNSAFE: WalletSlide[] = ['intro', 'rhythm', 'day', 'homeDex', 'clock', 'spam', 'flows'];
 
 /** SOL amounts that stay readable from dust to whales: '0.214', '12.4', '1,204'. */
@@ -582,7 +582,9 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     ? { from: yr.windowFrom, to: yr.windowTo, label: `${monthYear(yr.windowFrom)} – ${monthYear(yr.windowTo)}` }
     : rollingWindow(life.generatedAt.slice(0, 10));
   const buckets = yr?.monthlyActivity ?? [];
-  const activeMonths = buckets.filter((m) => m.trades + m.transfers > 0).length;
+  const partial = yr?.truncated === true;
+  const partialMoves = yr?.transfersTruncated === true;
+  const activeMonths = buckets.filter((m) => m.trades > 0 || (!partialMoves && m.transfers > 0)).length;
   const year = window.to.slice(0, 4);
   const tier = computeWalletHoloTier(life);
   const persona = PERSONAS.find((p) => p.id === life.persona.primary.id);
@@ -595,9 +597,6 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   const transfers = yr?.transfersCount ?? 0;
   const yearDaily = wrappedYearDaily(world);
   const slides = new Map<WalletSlide, CardBody>();
-  const partial = yr?.truncated === true;
-  /** Transfers overflowed (swaps may still be whole): transfer totals and anything mixing them are lower bounds. */
-  const partialMoves = yr?.transfersTruncated === true;
 
   // Intro Token: the year's first non-dust swap, on a 24-hour dial.
   const intro = yr?.introSwap;
@@ -638,8 +637,10 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     slides.set('age', {
       focusDate: life.hatchDate,
       kicker: `${ageLabel.toUpperCase()} ${kickerDate(life.hatchDate)} ${life.hatchDate.slice(0, 4)}`,
-      title: hatchEstimated ? 'Your earliest indexed activity.' : hatch ? `Born when SOL was ${fmtUsd(hatch.price, 2)}.` : `Born in ${monthYear(life.hatchDate)}.`,
-      heroValue: hatchEstimated ? `At least ${plural(life.daysAlive, 'day')}` : plural(life.daysAlive, 'day'),
+      title: hatchEstimated
+        ? hatch ? `SOL was ${fmtUsd(hatch.price, 2)} that day.` : `Your wallet in ${monthYear(life.hatchDate)}.`
+        : hatch ? `Born when SOL was ${fmtUsd(hatch.price, 2)}.` : `Born in ${monthYear(life.hatchDate)}.`,
+      heroValue: hatchEstimated ? `${plural(life.daysAlive, 'day')} ago` : plural(life.daysAlive, 'day'),
       heroSub: chapter,
       note: '',
       accent: 'amber',
@@ -726,14 +727,14 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   }
 
   // 12-Month Rhythm: at least 3 swaps or 5 moves.
-  if (yr && (trades >= 3 || transfers >= 5) && yr.monthlyActivity.length) {
+  if (yr && (trades >= 3 || (!partialMoves && transfers >= 5)) && yr.monthlyActivity.length) {
     const traded = trades > 0;
     slides.set('rhythm', {
       focusDate: yr.busiestMonth?.month,
       kicker: '12-MONTH RHYTHM',
       title: yr.busiestMonth ? `${yr.busiestMonth.label} was your loudest month.` : 'Your year, month by month.',
       heroValue: plural(activeMonths, 'month'),
-      heroSub: activeMonths === buckets.length ? 'Active in every calendar month' : 'With onchain activity',
+      heroSub: partialMoves ? 'With swaps' : activeMonths === buckets.length ? 'Active in every calendar month' : 'With onchain activity',
       note: '',
       accent: 'sky',
       palette: PALETTES.velocity,
@@ -944,26 +945,12 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     });
   }
 
-  // A truncated year (more rows than the pipeline reads) only knows a lower bound on its counts, and its
-  // oldest rows per window are missing: drop every slide built on the year's shape or totals, and say so once.
+  // Keep coverage internal. Only show cards backed by the available feeds.
   if (partialMoves) {
     for (const s of PARTIAL_MOVES_UNSAFE) slides.delete(s);
-    if (trades === 0) slides.delete('rhythm');
   }
   if (partial) {
     for (const s of PARTIAL_UNSAFE) slides.delete(s);
-    if (trades > 0) slides.set('nonstop', {
-      kicker: 'PARTIAL HISTORY',
-      title: 'Swaps we could verify.',
-      heroValue: `${num(trades)}+`,
-      heroSub: 'indexed swaps in the last 12 months',
-      note: '',
-      accent: 'coral',
-      palette: PALETTES.impact,
-      layout: 'giant-number',
-      stats: [],
-      source: walletSource,
-    });
   }
 
   const kept = WALLET_PRIORITY.filter((s) => slides.has(s)).slice(0, MAX_WALLET_SLIDES);
@@ -983,8 +970,8 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
     ),
     pick(!partial && home && hasHome && { label: 'Home DEX', value: home.dex }, { label: ageLabel, value: monthYear(life.hatchDate) }),
     pick(
-      trades > 0 && { label: '12m Swaps', value: partial ? `${num(trades)}+` : num(trades) },
-      hasRhythm && transfers > 0 && { label: '12m Moves', value: partialMoves ? `${num(transfers)}+` : num(transfers) },
+      !partial && trades > 0 && { label: '12m Swaps', value: num(trades) },
+      !partialMoves && hasRhythm && transfers > 0 && { label: '12m Moves', value: num(transfers) },
       !partial && !partialMoves && activeMonths > 0 && { label: 'Active Months', value: num(activeMonths) },
       life.erasSurvived.length > 0 && { label: 'Eras Lived', value: num(life.erasSurvived.length) },
       { label: 'Home Habitat', value: shortHabitat(life.primaryHabitatName) },
@@ -1023,7 +1010,7 @@ export function buildWalletWrappedDeck(life: WalletLife, world: WorldData): Wrap
   const shareText = [
     `My Solana Wrapped ${year} (last 12 months): ${life.persona.primary.name}, graded ${tier}.`,
     [
-      partial && trades > 0 ? `${num(trades)}+ swaps` : trades > 0 ? plural(trades, 'swap') : transfers > 0 ? (partialMoves ? `${num(transfers)}+ moves` : plural(transfers, 'move')) : null,
+      !partial && trades > 0 ? plural(trades, 'swap') : !partialMoves && transfers > 0 ? plural(transfers, 'move') : null,
       !partial && !partialMoves && activeMonths > 0 ? `active in ${plural(activeMonths, 'calendar month')}` : null,
       topToken ? `top token ${ticker(topToken.symbol)}` : null,
       !partial && home && hasHome ? `home DEX ${home.dex}` : null,

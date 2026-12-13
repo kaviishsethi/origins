@@ -141,12 +141,6 @@ export function WalletLedgerDrawer({ life, open, onClose }: WalletLedgerDrawerPr
   const shown = ledger.filter(
     (r) => (filter === 'all' || r.status === filter) && (!q || r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.mint?.toLowerCase() === q),
   );
-  const partial = [
-    life.dataCoverage.holdingsPartial && 'holdings',
-    life.dataCoverage.pnlPartial && 'trade positions',
-    life.yearInReview?.truncated && 'swaps',
-    life.yearInReview?.transfersTruncated && 'transfers',
-  ].filter(Boolean);
   const bench = life.survivalBenchmark;
   const benchLine =
     bench && bench.tokensBoughtCount > 0 && fin(bench.walletSurvivalPct) && fin(bench.solanaDay30AvgPct)
@@ -217,7 +211,6 @@ export function WalletLedgerDrawer({ life, open, onClose }: WalletLedgerDrawerPr
             {benchLine && <> · {benchLine}</>}
             {fossils > fossilRows && <> · largest {fossilRows} fossils listed</>}
           </p>
-          {partial.length > 0 && <p className="ledger-summary">Incomplete history for {partial.join(', ')}.</p>}
           <div className="ledger-controls">
             <input
               type="search"
