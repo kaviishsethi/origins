@@ -195,163 +195,134 @@
   font-size: clamp(1.85rem, min(3.3vw, 5dvh), 3rem);
 }
 
-/* Unified editorial screening program: zero card boxes, zero colored top bars, zero glowing borders. */
+/* The Season Program: seven posters drawn by the films themselves, then the door to Wrapped. */
 .st-program {
   width: 100%;
+  padding: clamp(14px, 1.8dvh, 18px);
   border-radius: 16px;
   background: rgba(14, 11, 34, 0.9);
   border: 1px solid rgba(244, 241, 234, 0.14);
-  overflow: hidden;
 }
 
-.st-list-nav {
-  width: 100%;
-}
-
-.st-list {
+.st-grid {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(12px, 1.8dvh, 18px) clamp(12px, 1.4vw, 18px);
 }
 
-.st-item {
-  border-bottom: 1px solid rgba(244, 241, 234, 0.1);
-}
-
-.st-item:nth-child(odd) {
-  border-right: 1px solid rgba(244, 241, 234, 0.1);
-}
-
-.st-item:last-child {
-  grid-column: 1 / -1;
-  border-right: 0;
-  border-bottom: 0;
-}
-
-.st-row {
+.st-tile {
   appearance: none;
   width: 100%;
-  height: 100%;
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 14px;
-  padding: clamp(12px, 1.7dvh, 17px) clamp(16px, 2vw, 24px);
+  gap: 4px;
+  padding: 0;
   border: 0;
-  border-radius: 0;
-  background: transparent;
+  background: none;
   color: var(--st-ivory);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.16s ease;
 }
 
-.st-row:hover {
-  background: rgba(244, 241, 234, 0.055);
+.st-tile-poster {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--st-ink);
+  box-shadow: 0 0 0 1px rgba(244, 241, 234, 0.12);
+  transition: box-shadow 0.16s ease;
 }
 
-.st-row[aria-current] {
-  background: rgba(244, 185, 66, 0.075);
+.st-tile-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.st-row-era {
-  font-size: 12.5px;
+.st-tile:hover .st-tile-poster img {
+  transform: scale(1.04);
+}
+
+.st-tile:hover .st-tile-poster {
+  box-shadow: 0 0 0 1px rgba(244, 241, 234, 0.36);
+}
+
+.st-tile[aria-current] .st-tile-poster {
+  box-shadow: 0 0 0 2px var(--st-gold);
+}
+
+.st-tile-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 6, 22, 0.78);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--st-ivory);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-tile[aria-current] .st-tile-badge {
+  background: var(--st-gold);
+  color: #1b1405;
+}
+
+.st-tile-meta {
+  font-size: 12px;
   font-weight: 700;
   color: #dfd3b8;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-.st-row[aria-current] .st-row-era {
+.st-tile[aria-current] .st-tile-meta {
   color: var(--st-gold);
 }
 
-.st-row-body {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.st-row-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.st-row-title {
-  font-size: clamp(15px, min(1.25vw, 2.15dvh), 16.5px);
+.st-tile-title {
+  font-size: clamp(14.5px, min(1.2vw, 2.1dvh), 16px);
   font-weight: 800;
   line-height: 1.22;
   letter-spacing: -0.015em;
-  color: var(--st-ivory);
 }
 
-.st-row-tag {
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  color: #cbc5b8;
-  white-space: nowrap;
+.st-tile-cta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+  padding: clamp(12px, 1.6vw, 20px);
+  border-radius: 10px;
+  background: rgba(244, 185, 66, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(244, 185, 66, 0.22);
 }
 
-.st-row-tag.is-current {
-  color: var(--st-gold);
-  font-weight: 700;
+.st-tile-cta strong {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
-.st-row-arrow {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: rgba(244, 241, 234, 0.42);
-  transition: color 0.16s ease, transform 0.16s ease;
-}
-
-.st-row:hover .st-row-arrow,
-.st-row:focus-visible .st-row-arrow {
-  color: var(--st-ivory);
-  transform: translateX(3px);
-}
-
-.st-row-teaser {
-  font-size: clamp(12.5px, min(0.95vw, 1.65dvh), 13.5px);
-  line-height: 1.44;
+.st-tile-cta span {
+  font-size: 13px;
+  line-height: 1.4;
   color: #d7d2c7;
   text-wrap: pretty;
 }
 
-.st-program-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: clamp(12px, 1.6dvh, 16px) clamp(16px, 2vw, 24px);
-  border-top: 1px solid rgba(244, 241, 234, 0.12);
-  background: rgba(20, 16, 46, 0.94);
-}
-
-.st-program-foot-copy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 12px;
-  min-width: 0;
-}
-
-.st-program-foot-copy strong {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--st-ivory);
-  letter-spacing: -0.01em;
-}
-
-.st-program-foot-copy span {
-  font-size: 13.5px;
-  color: #d7d2c7;
+.st-tile-cta .px-btn {
+  margin-top: 6px;
 }
 
 .st-shell :is(button, a):focus-visible {
@@ -374,23 +345,11 @@
   .st-archive-inner {
     gap: 12px;
   }
-  .st-row {
-    padding: 10px 16px;
-  }
-  .st-program-foot {
-    padding: 10px 16px;
-  }
 }
 
 @media (max-width: 860px) {
-  .st-list {
-    grid-template-columns: 1fr;
-  }
-  .st-item:nth-child(odd) {
-    border-right: 0;
-  }
-  .st-item:last-child {
-    grid-column: auto;
+  .st-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -425,17 +384,10 @@
     padding: 68px 16px 24px;
     overflow-y: auto;
   }
-  .st-row {
-    grid-template-columns: 58px minmax(0, 1fr);
-    gap: 10px;
-    padding: 12px 14px;
+  .st-program {
+    padding: 12px;
   }
-  .st-program-foot {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .st-program-foot .px-btn {
+  .st-tile-cta .px-btn {
     width: 100%;
   }
   .st-stage:has(.gf-bar) {
@@ -473,8 +425,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .st-row,
-  .st-row-arrow,
+  .st-tile-poster,
+  .st-tile-poster img,
   .st-card-btn {
     transition: none;
   }

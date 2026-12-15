@@ -16,6 +16,8 @@ export interface Episode {
   /** One line under the title. */
   teaser: string;
   sources: string;
+  /** The film's running time, m:ss, as its export plays. */
+  runtime: string;
   status: EpisodeStatus;
   /** The placeholder stage's accent. */
   accent: string;
@@ -30,6 +32,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'The Fastest Road',
     teaser: 'It started as an idea at four in the morning. Four years later, Solana was worth $77 billion.',
     sources: 'CoinGecko · Solana Foundation · The Block · Decrypt',
+    runtime: '2:10',
     status: 'live',
     accent: '#ff9a6b',
   },
@@ -41,6 +44,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'The Builders Stayed',
     teaser: 'When FTX collapsed, Solana’s traders rushed for the exit. Many of its builders stayed anyway.',
     sources: 'CoinGecko · DeFiLlama · Solana Status · The Block · Decrypt · TechCrunch',
+    runtime: '1:36',
     status: 'live',
     accent: '#6ea8fe',
   },
@@ -52,6 +56,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'Rush Hour',
     teaser: 'Solana came back from FTX as the fastest, cheapest road in crypto. Then came rush hour.',
     sources: 'CoinGecko · DeFiLlama · The Block · CoinDesk · The Defiant',
+    runtime: '1:08',
     status: 'live',
     accent: '#4fd1a5',
   },
@@ -63,6 +68,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'The Top',
     teaser: 'Solana’s biggest crowd yet came all at once. The on-ramps buckled, but the road itself never stopped.',
     sources: 'CoinGecko · DeFiLlama · Cointelegraph · The Block · Decrypt · CryptoSlate',
+    runtime: '1:01',
     status: 'live',
     accent: '#b48ef0',
   },
@@ -74,6 +80,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'Wall Street Moves In',
     teaser: 'Solana was built to outcompete Wall Street, and in 2025 Wall Street moved in anyway.',
     sources: 'CoinGecko · DeFiLlama · The Block · Decrypt · Anza · J.P. Morgan',
+    runtime: '1:02',
     status: 'live',
     accent: '#4fd1c5',
   },
@@ -85,6 +92,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'Busiest Ever',
     teaser: 'In 2026 Solana’s road carried more than it ever had, and at its busiest, it held.',
     sources: 'CoinGecko · Blockworks · Solana Compass · The Block · Decrypt · Cointelegraph',
+    runtime: '1:12',
     status: 'live',
     accent: '#8fb8ff',
   },
@@ -96,6 +104,7 @@ export const EPISODES: readonly Episode[] = [
     title: 'Still Open',
     teaser: 'After a thousand days without a stop, the little “beta” sign finally came down.',
     sources: 'CoinGecko · DeFiLlama · Solana Status · The Block · Decrypt',
+    runtime: '0:57',
     status: 'live',
     accent: '#ffc145',
   },

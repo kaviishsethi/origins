@@ -137,61 +137,49 @@ export function ShortsStudio({
                     Seven stretches of the road
                   </h2>
                   <p className="px-lead">
-                    Every film renders from live CoinGecko and DeFiLlama feeds, tracing Solana from Anatoly&apos;s 2017 spark to today&apos;s open road.
+                    Seven narrated films, each drawn from live CoinGecko and DeFiLlama data, trace Solana from Anatoly&apos;s 2017 spark to today&apos;s open road.
                   </p>
                 </div>
 
-                <div className="st-program">
-                  <nav className="st-list-nav" aria-label="Solana Stories episodes">
-                    <ol className="st-list">
-                      {EPISODES.map((ep) => {
-                        const isLive = ep.status === 'live' && ep.slug in FILMS;
-                        const isCurrent = ep.slug === episode.slug;
-                        return (
-                          <li key={ep.slug} className="st-item">
-                            <button
-                              type="button"
-                              className="st-row"
-                              data-live={isLive || undefined}
-                              aria-current={isCurrent ? 'true' : undefined}
-                              onClick={() => {
-                                onSelect(ep.slug);
-                                scrollToP(0);
-                              }}
-                            >
-                              <span className="st-row-era">{ep.years.replace(/[—–]/g, '-')}</span>
-                              <span className="st-row-body">
-                                <span className="st-row-head">
-                                  <span className="st-row-title">{ep.title}</span>
-                                  {isCurrent ? (
-                                    <span className="st-row-tag is-current">Playing</span>
-                                  ) : !isLive ? (
-                                    <span className="st-row-tag">In production</span>
-                                  ) : (
-                                    <svg className="st-row-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                                      <path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5" />
-                                    </svg>
-                                  )}
-                                </span>
-                                <span className="st-row-teaser">{ep.teaser}</span>
+                <nav className="st-program" aria-label="Solana Stories episodes">
+                  <ol className="st-grid">
+                    {EPISODES.map((ep) => {
+                      const isLive = ep.status === 'live' && ep.slug in FILMS;
+                      const isCurrent = ep.slug === episode.slug;
+                      return (
+                        <li key={ep.slug}>
+                          <button
+                            type="button"
+                            className="st-tile"
+                            aria-current={isCurrent ? 'true' : undefined}
+                            onClick={() => {
+                              onSelect(ep.slug);
+                              scrollToP(0);
+                            }}
+                          >
+                            <span className="st-tile-poster">
+                              <img src={`/stories/${ep.slug}/poster.webp`} alt="" width={1280} height={720} loading="lazy" decoding="async" />
+                              <span className="st-tile-badge">
+                                {isCurrent ? 'Now playing' : isLive ? ep.runtime : 'In production'}
                               </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  </nav>
-
-                  <div className="st-program-foot">
-                    <div className="st-program-foot-copy">
+                            </span>
+                            <span className="st-tile-meta">
+                              Ep {String(ep.number).padStart(2, '0')} · {ep.years}
+                            </span>
+                            <span className="st-tile-title">{ep.title}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                    <li className="st-tile-cta">
                       <strong>2026 Wrapped</strong>
                       <span>Rip the 9-card Solana pack or scan any wallet read-only.</span>
-                    </div>
-                    <button type="button" className="px-btn px-btn-gold" onClick={onWrapped}>
-                      Open 2026 Wrapped
-                    </button>
-                  </div>
-                </div>
+                      <button type="button" className="px-btn px-btn-gold" onClick={onWrapped}>
+                        Open 2026 Wrapped
+                      </button>
+                    </li>
+                  </ol>
+                </nav>
               </div>
             </section>
           </>
