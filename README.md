@@ -26,7 +26,7 @@ Built for the Analytics, Data & Media track of
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/live-shorts.png" alt="Origins Solana Stories: Screening Observatory staging Episode 01 The Fastest Road on the live 60fps canvas player"></td>
-    <td width="50%"><img src="docs/screenshots/stories-archive.png" alt="Origins Solana Stories Season Program: all seven episodes in a clean editorial index"></td>
+    <td width="50%"><img src="docs/screenshots/stories-archive.png" alt="Origins Solana Stories Season Program: all seven episodes as a poster grid with runtimes"></td>
   </tr>
   <tr>
     <td align="center"><b>Solana Stories (<code>/stories</code>)</b> · live 60fps narrated film player</td>
@@ -50,7 +50,7 @@ Lands directly inside the 4K Cosmic Collector Vault over an interactive 365-day 
 
 ### Solana Stories (`/stories`)
 
-Opens directly in the 4K Screening Observatory on one shared 60fps procedural HTML5 `<canvas>` + WebAudio narrated film engine (`web/src/short/engine/`) with 1-click **1080p video export** and an **`Inspect data`** slide-over (exact endpoints, claim checks, live JSON, and CSV downloads), scrolling through a horizontal beam wipe into the 7-episode Season Program. Episodes are also posted on X at [@originsdata](https://x.com/originsdata).
+Opens directly in the 4K Screening Observatory on one shared 60fps procedural HTML5 `<canvas>` + WebAudio narrated film engine (`web/src/short/engine/`) with 1-click **1080p video export** and an **`Inspect data`** slide-over (exact endpoints, claim checks, live JSON, and CSV downloads), scrolling through a vertical light-beam wipe into the 7-episode Season Program, a poster grid with each episode's runtime. Episodes are also posted on X at [@originsdata](https://x.com/originsdata).
 
 1. **Ep 01 · 2017–22 — *The Fastest Road*** *(Live)* — It started as an idea at four in the morning. Four years later, Solana was worth $77 billion.
 2. **Ep 02 · 2023 — *The Builders Stayed*** *(Live)* — When FTX collapsed, Solana's traders rushed for the exit. Many of its builders stayed anyway.
@@ -66,7 +66,7 @@ Two rules hold everywhere: **real data only** (zero invented numbers) and **code
 
 - **Claim-checked films:** Each Solana Stories episode verifies every spoken claim against its live `/api/stories/solana` snapshot in `story.ts` before rendering — if live data contradicts a line, the episode refuses to air stale claims instead of silently printing wrong numbers.
 - **Cohort sampling & rules:** Launchpad survival cohorts (the benchmark behind Wrapped's survival stats) are sampled by creation time (never by volume) with 95% Wilson intervals (`$10k+` liquidity and `$1k+` 24 h volume alive-today rule); wallet decks strip inbound dust spam, reconcile routed multi-hop swaps once, and verify matched-quantity PnL.
-- **Automated test suite:** `npm test -w server` runs **170+ offline deterministic unit tests** covering era detection, fossil rules, Wilson bounds, RWA registry merging, wallet trade/PnL accounting, and Wrapped deck uniqueness invariants.
+- **Automated test suite:** `npm test -w server` runs **180+ offline deterministic unit tests** covering era detection, fossil rules, Wilson bounds, RWA registry merging, wallet trade/PnL accounting, and Wrapped deck uniqueness invariants.
 
 ## Open data, embeds, and exports
 
@@ -100,7 +100,7 @@ Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`]
 ## How Solana is used
 
 - **Solana onchain analytics** via CoinGecko's Solana onchain endpoints (`network=solana`): launchpad cohorts across Solana venues, pool OHLCV, Solana RWA token pools and holders, and wallet trades, transfers, PnL, and balances.
-- **Solana mainnet RPC** via Helius `getTransactionsForAddress` ([`server/src/helius.ts`](server/src/helius.ts)): a wallet's first successful transaction and wallet-side swaps, including its associated token accounts.
+- **Solana mainnet RPC** via Helius `getTransactionsForAddress` ([`server/src/helius.ts`](server/src/helius.ts)): a wallet's first successful transaction, including its associated token accounts. Helius enhanced transactions add wallet-side swaps.
 - **Read-only Solana wallet connect** via injected Phantom, Solflare, and Backpack providers, or paste any base58 Solana address (never asks to sign).
 
 ## Architecture
@@ -127,7 +127,7 @@ npm start -w server                        # API + built site on 127.0.0.1:8792
 npm run dev -w web                         # Vite dev server (proxies /api to :8792)
 ```
 
-On startup the server pre-warms `/api/world`, `/api/extinction-lab`, and `/api/rwa` in the background. Wallets are only read on request.
+On startup, and every 14 minutes after, the server pre-warms `/api/world`, `/api/extinction-lab`, `/api/rwa`, and the Solana Stories feeds in the background. Wallets are only read on request.
 
 Offline checks (no API key required):
 
@@ -154,7 +154,7 @@ docker build -t origins .
 docker run -p 8792:8792 -e COINGECKO_API_KEY -e HELIUS_API_KEY -v origins-data:/app/server/data origins
 ```
 
-[`render.yaml`](render.yaml) is included for one-click Render deployment (health check on `/api/health`, 1 GB disk at `/app/server/data`).
+The live app runs on Railway. [`render.yaml`](render.yaml) is included for one-click Render deployment (health check on `/api/health`, 1 GB disk at `/app/server/data`).
 
 ---
 

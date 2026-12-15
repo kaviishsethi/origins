@@ -1,6 +1,6 @@
 # Origins: vision and path
 
-Updated December 8, 2026. The working home for ideas, decisions, and the roadmap is
+Updated December 15, 2026. The working home for ideas, decisions, and the roadmap is
 [Origins HQ](https://app.notion.com/p/429edb4e40de8187a028ed49231ec76b) in Notion (Decisions, Ideas, and Roadmap
 databases). This file is the repo’s copy of what was decided so anyone working here knows the goal without opening
 Notion. When the two differ, Notion’s Decisions database wins: update this file to match.
@@ -44,7 +44,7 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
 - **Collector Studio & Highlight Film:** 4 formats (`9:16`, `4:5`, `1:1`, `16:9`) × 3 styles (`Holo`, `Strata`, `Specimen`) × 5 Origins palettes, privacy switches (`Hide $ amounts`, `Hide address`), live caption preview, PNG export, and **1-click MP4/WebM highlight film export** — plus the searchable GeckoTerminal ledger and funnel CTA straight into Solana Stories.
 
 ### Experience 2 · `/stories` — Solana Stories (Ongoing Media & Retention Engine)
-- Lands directly in the 4K Screening Observatory on one reusable 60fps HTML5 `<canvas>` + narrated WebAudio film engine (`web/src/short/engine/`) with 1-click **1080p `.webm`/MP4 video export** and an **`Inspect data`** slide-over (endpoints, claim verification, raw JSON, CSV), scrolling cleanly into a hairline-divided editorial Season Program (`#episodes`).
+- Lands directly in the 4K Screening Observatory on one reusable 60fps HTML5 `<canvas>` + narrated WebAudio film engine (`web/src/short/engine/`) with 1-click **1080p `.webm`/MP4 video export** and an **`Inspect data`** slide-over (endpoints, claim verification, raw JSON, CSV), scrolling cleanly into the Season Program (`#episodes`), a poster grid with each episode's runtime.
 - **Seven-Episode Season (2017 to Today):**
   1. **Ep 01 · 2017–22 — *The Fastest Road*** *(Live)* — Solana's 4 a.m. clock idea to $77B.
   2. **Ep 02 · 2023 — *The Builders Stayed*** *(Live)* — Post-FTX survival and builder retention.
@@ -66,7 +66,7 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 · Data pipeline & Wrapped | Server API proxy, disk caches, 170+ offline tests, 2026 Solana & Wallet Wrapped foil pack | Done |
+| 1 · Data pipeline & Wrapped | Server API proxy, disk caches, 180+ offline tests, 2026 Solana & Wallet Wrapped foil pack | Done |
 | 2 · Unified shell & immersive Wrapped | Remove 3D game/hub/Dispatch clutter; ship Collector Studio (4×3×5 + privacy), MP4/WebM highlight film, and reusable `<FilmPlayer />` | Done |
 | 3 · Solana Stories 7-episode season | Build narrated 60fps episodes Ep 01–07 on live `/api/stories/solana` & `/api/stories/history` pipelines + audio/export engine | Done (Ep 01–07 live) |
 | 4 · 4K 2.5D parallax & clean navigation | Dedicated Home (`/`), direct-entry `/wrapped` & `/stories`, always-visible `Home · Wrapped · Stories` TopBar, 20 flat-vector 4K layers (`2.6 MB`), upgraded booster-pack unwrapping, WCAG contrast QA & UI unslop pass | Done |
@@ -78,3 +78,4 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
 - **Dec 2–3, 2026:** Explored a 3-island Universe Hub, a Three.js 3D Living Museum (`/life`), a Blockworks-style Data Biome (`/lab`), and the foil-pack 2026 Wrapped (`/wrapped`).
 - **Dec 4, 2026:** Unified into one focused product (**2026 Wrapped** + **Solana Stories** on one shared procedural film engine). Scrapped the 3D game (`three`), floating-island hub, stone doors, full-page dashboard chrome, and Dispatch drawer (all preserved in git history at `c0ea83a`). Shipped Collector Studio (4 formats × 3 styles × 5 palettes, wallet privacy toggles, PNG + MP4/WebM highlight film export).
 - **Dec 5–8, 2026:** Evolved Solana Stories into a cohesive 7-episode chronological narrated season (*The Fastest Road* through *Still Open*, Ep 01–06 live with claim-checked scripts, synthesized WebAudio scores, and voice tracks). Reimagined the web shell with a shared 4K multi-plane 2.5D flat-vector parallax stage (20 custom WebP layers matching Origins' art bible), upgraded the Wrapped booster-pack unwrapping sequence, and separated the site into three direct routes (`/` Home, `/wrapped` 2026 Wrapped, `/stories` Solana Stories) under one always-visible `Home · Wrapped · Stories` navigation bar.
+- **Dec 9–15, 2026:** Shipped Ep 07 *Still Open* and rebuilt Eps 03–06 so no episode re-stages another's beats. Opened both Wrapped packs with an interactive Three.js foil reveal, removed curated sample wallets, and reconciled Helius and CoinGecko wallet history, with coverage checks that skip unsupported totals. Turned the Season Program into a poster grid with runtimes and deployed on [Railway](https://origins-production-8c9b9cb3.up.railway.app/).

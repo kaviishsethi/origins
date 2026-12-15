@@ -93,11 +93,11 @@ Darkest colour anywhere is ink `#15122a`. No pure black, no pure grey.
 
 | Pose | File | Where it's used |
 | --- | --- | --- |
-| Walk | `walk.svg` | Every stop by default; rotated to follow the ground's slope (±22° at most) |
-| Hatch | `hatch.svg` | Stop 01; also the egg landing on Solana's ground |
-| Cheer | `cheer.svg` | Summit and best trade (stop 05). The flag is its own prop, planted beside the gecko |
-| Startled | `startled.svg` | Asteroid and worst trade (stop 06) |
-| Mark | `mark.svg` | Brand row, favicon, share card corner |
+| Walk | `walk.svg` | The gecko on the ridge under the Wrapped pack; rotated to follow the ground's slope (±22° at most) |
+| Hatch | `hatch.svg` | The hatch set piece on the ridge |
+| Cheer | `cheer.svg` | The summit set piece and every hop; the Solana Pack's card creature. The flag is its own prop, planted beside the gecko |
+| Startled | `startled.svg` | The crash set piece (the meteor) |
+| Mark | `mark.svg` | Top bar, favicon, collector card corner |
 
 New poses reuse the master's parts (copy the paths from `walk.svg` and transform them) so the gecko never drifts off model.
 
