@@ -20,8 +20,8 @@ Built for the Analytics, Data & Media track of
 
 Snapshot from [`/api/extinction-lab`](https://origins-production-8c9b9cb3.up.railway.app/api/extinction-lab) on December 15, 2026. The live endpoint recomputes these numbers.
 
-- **No Pump.fun launch in the sample survived a month.** Of 60 Pump.fun pools launched 31–45 days earlier, sampled by creation time from CoinGecko's megafilter, 0 were still trading $1,000+ a day at day 30. PumpSwap kept 5% and Raydium 6.7%. Many Pump.fun bonding curves fail before GeckoTerminal ever indexes them, so the true failure rate is higher.
 - **Pump.fun and PumpSwap took 75% of the 30-day fees on 31% of the volume** across the five venues Origins tracks: Pump.fun, PumpSwap, Raydium, Meteora and Orca ($78M of fees, from DeFiLlama).
+- **Few new pools last a month.** Of pools launched 31–45 days earlier, sampled by creation time from CoinGecko's megafilter, PumpSwap kept 5% and Raydium 6.7% still trading $1,000+ a day at day 30. Pump.fun bonding curves show 0%, but a curve stops trading once its token graduates to PumpSwap, so that figure measures the curve, not the token. Megafilter can drop dead pools as they age, so these rates may run high.
 
 <table>
   <tr>
