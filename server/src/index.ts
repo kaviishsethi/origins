@@ -296,7 +296,7 @@ async function prewarm(cfg: CoinGeckoConfig): Promise<void> {
 
 const cfg = configFromEnv();
 const port = Number(process.env.PORT ?? 8792);
-// Loopback by default so local dev is never exposed; HOST=0.0.0.0 for a public host (Fly.io, Render, Railway).
+// Loopback by default so local dev is never exposed; HOST=0.0.0.0 for a public host (e.g. Railway).
 const host = process.env.HOST ?? '127.0.0.1';
 createApp(cfg).listen(port, host, () => {
   console.log(

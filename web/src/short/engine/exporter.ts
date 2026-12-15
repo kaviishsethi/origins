@@ -75,7 +75,7 @@ export function startRecording(canvas: HTMLCanvasElement, audio: MediaStream | n
   };
 }
 
-/** `origins-great-filter`, `mp4` → `origins-great-filter-2026-12-04.mp4`. */
+/** `origins-rush-hour`, `mp4` → `origins-rush-hour-2026-12-04.mp4`. */
 export function datedFilename(stem: string, ext: FilmFormatInfo['ext']): string {
   const d = new Date();
   const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

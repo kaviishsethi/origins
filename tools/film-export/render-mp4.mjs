@@ -8,7 +8,7 @@
 // the Xcode command line tools (for swiftc), and puppeteer-core. Don't edit the film while it renders: a hot reload
 // would land mid-film. Usage:
 //   node tools/film-export/render-mp4.mjs <story url> <out.mp4> [fps=60] [bitsPerSecond=16000000] [from=0] [to=end]
-//   e.g. node tools/film-export/render-mp4.mjs http://127.0.0.1:8793/stories/the-christmas-dog ep1.mp4
+//   e.g. node tools/film-export/render-mp4.mjs http://127.0.0.1:8793/stories/the-fastest-road ep1.mp4
 // (from/to render a slice for testing; a full render also holds the last frame for 0.5 s, as the player's export does.)
 // Check a result with: tools/film-export/mp4enc probe <file.mp4>   and   mp4enc frame <file.mp4> <seconds> <out.png>
 import { spawn, execFileSync } from 'node:child_process';

@@ -154,7 +154,7 @@ docker build -t origins .
 docker run -p 8792:8792 -e COINGECKO_API_KEY -e HELIUS_API_KEY -v origins-data:/app/server/data origins
 ```
 
-The live app runs on Railway. [`render.yaml`](render.yaml) is included for one-click Render deployment (health check on `/api/health`, 1 GB disk at `/app/server/data`).
+The live app runs on Railway.
 
 ---
 
