@@ -68,9 +68,9 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
 | --- | --- | --- |
 | 1 · Data pipeline & Wrapped | Server API proxy, disk caches, 170+ offline tests, 2026 Solana & Wallet Wrapped foil pack | Done |
 | 2 · Unified shell & immersive Wrapped | Remove 3D game/hub/Dispatch clutter; ship Collector Studio (4×3×5 + privacy), MP4/WebM highlight film, and reusable `<FilmPlayer />` | Done |
-| 3 · Solana Stories 7-episode season | Build narrated 60fps episodes Ep 01–06 on live `/api/stories/solana` & `/api/stories/history` pipelines + audio/export engine | Done (Ep 01–06 live; Ep 07 finale in production) |
+| 3 · Solana Stories 7-episode season | Build narrated 60fps episodes Ep 01–07 on live `/api/stories/solana` & `/api/stories/history` pipelines + audio/export engine | Done (Ep 01–07 live) |
 | 4 · 4K 2.5D parallax & clean navigation | Dedicated Home (`/`), direct-entry `/wrapped` & `/stories`, always-visible `Home · Wrapped · Stories` TopBar, 20 flat-vector 4K layers (`2.6 MB`), upgraded booster-pack unwrapping, WCAG contrast QA & UI unslop pass | Done |
-| 5 · Submission | Complete Ep 07 finale, public Render deploy, final attribution audit, 3-minute demo video, submit by Dec 15 | Next |
+| 5 · Submission | Complete Ep 07 finale, public deploy, final attribution audit, 3-minute demo video, submit by Dec 15 | Done: Ep 07 live, deployed on [Railway](https://origins-production-8c9b9cb3.up.railway.app/), demo video submitted |
 
 ## 5. History of decisions
 
