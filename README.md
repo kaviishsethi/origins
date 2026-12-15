@@ -4,7 +4,7 @@
 
 Origins turns live Solana market and onchain data into interactive, exportable media inside a flat saturated vector cinema world: start at **Home (`/`)**, rip a **2026 Solana or Wallet Wrapped (`/wrapped`)** collector pack, watch and export **Solana Stories (`/stories`)**, 1080p `.webm`/MP4 narrated shorts tracing Solana from 2017 to 2026, and inspect or download the underlying data as CSV, JSON, or live `<iframe>` embeds.
 
-**Live app: [origins-production-8c9b9cb3.up.railway.app](https://origins-production-8c9b9cb3.up.railway.app/)** (no keys or install needed)
+**Live app: [origins-production-8c9b9cb3.up.railway.app](https://origins-production-8c9b9cb3.up.railway.app/)** (no keys or install needed) · **X: [@originsdata](https://x.com/originsdata)**
 
 Built for the Analytics, Data & Media track of
 [Long Tail: A CoinGecko API Hackathon on Solana](https://superteam.fun/earn/listing/long-tail-analytics-data-and-media-with-coingecko-data).  
@@ -50,7 +50,7 @@ Lands directly inside the 4K Cosmic Collector Vault over an interactive 365-day 
 
 ### Solana Stories (`/stories`)
 
-Opens directly in the 4K Screening Observatory on one shared 60fps procedural HTML5 `<canvas>` + WebAudio narrated film engine (`web/src/short/engine/`) with 1-click **1080p video export** and an **`Inspect data`** slide-over (exact endpoints, claim checks, live JSON, and CSV downloads), scrolling through a horizontal beam wipe into the 7-episode Season Program:
+Opens directly in the 4K Screening Observatory on one shared 60fps procedural HTML5 `<canvas>` + WebAudio narrated film engine (`web/src/short/engine/`) with 1-click **1080p video export** and an **`Inspect data`** slide-over (exact endpoints, claim checks, live JSON, and CSV downloads), scrolling through a horizontal beam wipe into the 7-episode Season Program. Episodes are also posted on X at [@originsdata](https://x.com/originsdata).
 
 1. **Ep 01 · 2017–22 — *The Fastest Road*** *(Live)* — It started as an idea at four in the morning. Four years later, Solana was worth $77 billion.
 2. **Ep 02 · 2023 — *The Builders Stayed*** *(Live)* — When FTX collapsed, Solana's traders rushed for the exit. Many of its builders stayed anyway.
