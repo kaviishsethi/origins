@@ -4,11 +4,24 @@
 
 Origins turns live Solana market and onchain data into interactive, exportable media inside a flat saturated vector cinema world: start at **Home (`/`)**, rip a **2026 Solana or Wallet Wrapped (`/wrapped`)** collector pack, watch and export **Solana Stories (`/stories`)**, 1080p `.webm`/MP4 narrated shorts tracing Solana from 2017 to 2026, and inspect or download the underlying data as CSV, JSON, or live `<iframe>` embeds.
 
+**Live app: [origins-production-8c9b9cb3.up.railway.app](https://origins-production-8c9b9cb3.up.railway.app/)** (no keys or install needed)
+
 Built for the Analytics, Data & Media track of
 [Long Tail: A CoinGecko API Hackathon on Solana](https://superteam.fun/earn/listing/long-tail-analytics-data-and-media-with-coingecko-data).  
 **Data provided by CoinGecko · [coingecko.com/en/api](https://www.coingecko.com/en/api)**
 
-**Read first:** [docs/VISION.md](docs/VISION.md) is the source of truth for the product goal and roadmap. [GLOSSARY.md](GLOSSARY.md) holds the shared vocabulary.
+## Try it in two minutes
+
+1. Open [**/wrapped**](https://origins-production-8c9b9cb3.up.railway.app/wrapped), rip the **Solana 2026** pack, then paste any Solana address (or connect Phantom, Solflare or Backpack read-only) to unbox that wallet's own deck.
+2. Open [**/stories**](https://origins-production-8c9b9cb3.up.railway.app/stories), play an episode, and press **Inspect data** to see the exact endpoints, claim checks and raw JSON behind every line.
+3. Drop the live [launchpad survival embed](https://origins-production-8c9b9cb3.up.railway.app/embed/extinction-lab) into any page, or download [`survival.csv`](https://origins-production-8c9b9cb3.up.railway.app/api/survival.csv).
+
+## What the live data shows
+
+Snapshot from [`/api/extinction-lab`](https://origins-production-8c9b9cb3.up.railway.app/api/extinction-lab) on December 15, 2026. The live endpoint recomputes these numbers.
+
+- **No Pump.fun launch in the sample survived a month.** Of 60 Pump.fun pools launched 31–45 days earlier, sampled by creation time from CoinGecko's megafilter, 0 were still trading $1,000+ a day at day 30. PumpSwap kept 5% and Raydium 6.7%. Many Pump.fun bonding curves fail before GeckoTerminal ever indexes them, so the true failure rate is higher.
+- **Pump.fun and PumpSwap took 75% of the 30-day fees on 31% of the volume** across the five venues Origins tracks: Pump.fun, PumpSwap, Raydium, Meteora and Orca ($78M of fees, from DeFiLlama).
 
 <table>
   <tr>
@@ -67,13 +80,13 @@ Two rules hold everywhere: **real data only** (zero invented numbers) and **code
 
 | Endpoint / Route | What you get |
 | --- | --- |
-| `GET /api/world` / `/api/world.json` | Solana daily history, rule-detected market eras, ecosystem creatures, fossils |
-| `GET /api/stories/solana` / `/api/stories/history` | Daily SOL market cap, DEX volume, and memecoin reign timelines driving Solana Stories |
-| `GET /api/extinction-lab` / `/api/survival.csv` | Launchpad survival cohorts (Day 1 / 7 / 30 / Today), 95% Wilson margins, alive & fossil pools |
-| `GET /api/dex-economics.csv` | Protocol-wide Solana DEX volume, fees, and effective fee rates |
-| `GET /api/rwa` / `/api/rwa.csv` / `/api/rwa/catalog` | Tokenized assets vs. TradFi scale, 168 h NYSE off-hours trading, Solana RWA catalog & gold history |
+| [`GET /api/world`](https://origins-production-8c9b9cb3.up.railway.app/api/world) / [`/api/world.json`](https://origins-production-8c9b9cb3.up.railway.app/api/world.json) | Solana daily history, rule-detected market eras, ecosystem creatures, fossils |
+| [`GET /api/stories/solana`](https://origins-production-8c9b9cb3.up.railway.app/api/stories/solana) / `/api/stories/history` | Daily SOL market cap, DEX volume, and memecoin reign timelines driving Solana Stories |
+| [`GET /api/extinction-lab`](https://origins-production-8c9b9cb3.up.railway.app/api/extinction-lab) / [`/api/survival.csv`](https://origins-production-8c9b9cb3.up.railway.app/api/survival.csv) | Launchpad survival cohorts (Day 1 / 7 / 30 / Today), 95% Wilson margins, alive & fossil pools |
+| [`GET /api/dex-economics.csv`](https://origins-production-8c9b9cb3.up.railway.app/api/dex-economics.csv) | Protocol-wide Solana DEX volume, fees, and effective fee rates |
+| [`GET /api/rwa`](https://origins-production-8c9b9cb3.up.railway.app/api/rwa) / [`/api/rwa.csv`](https://origins-production-8c9b9cb3.up.railway.app/api/rwa.csv) / [`/api/rwa/catalog`](https://origins-production-8c9b9cb3.up.railway.app/api/rwa/catalog) | Tokenized assets vs. TradFi scale, 168 h NYSE off-hours trading, Solana RWA catalog & gold history |
 | `GET /api/wallet/:address` (`/stream`, `.csv`) | A wallet's live history, PnL, verified fossils, persona, and survival benchmark |
-| `/embed/extinction-lab`, `/embed/rwa`, `/embed/era/:id` | Self-updating frameless `<iframe>` cards for writers and newsletters |
+| [`/embed/extinction-lab`](https://origins-production-8c9b9cb3.up.railway.app/embed/extinction-lab), [`/embed/rwa`](https://origins-production-8c9b9cb3.up.railway.app/embed/rwa), `/embed/era/:id` | Self-updating frameless `<iframe>` cards for writers and newsletters |
 | In-app exports | 1080p `.webm`/MP4 narrated shorts & Wrapped highlight films, 1080×1350 Holo PNG collector cards |
 
 ## How CoinGecko API is used
@@ -95,6 +108,7 @@ Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`]
 ## How Solana is used
 
 - **Solana onchain analytics** via CoinGecko's Solana onchain endpoints (`network=solana`): unbiased launchpad cohorts across Solana venues, pool OHLCV, Solana RWA token pools and holders, and wallet trades, transfers, PnL, and balances.
+- **Solana mainnet RPC** via Helius `getTransactionsForAddress` ([`server/src/helius.ts`](server/src/helius.ts)): a wallet's first successful transaction and wallet-side swaps, including its associated token accounts.
 - **Read-only Solana wallet connect** via injected Phantom, Solflare, and Backpack providers, or paste any base58 Solana address (never asks to sign).
 
 ## Architecture
@@ -108,9 +122,11 @@ Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`]
 | **Shared rules** | Era detection, fossil rules, NYSE calendar, wallet persona scoring | `shared/` |
 | **Art** | Master flat-vector SVGs for the gecko, cast, flora, and props ([docs/CHARACTER.md](docs/CHARACTER.md)) | `web/src/art/` |
 
+Contributors: [docs/VISION.md](docs/VISION.md) is the source of truth for the product goal and roadmap, and [GLOSSARY.md](GLOSSARY.md) holds the shared vocabulary.
+
 ## Run it locally
 
-Node.js 22+ and npm.
+To look around, use the [live app](https://origins-production-8c9b9cb3.up.railway.app/); no keys needed. To run your own copy you need Node.js 22+ and npm.
 
 ```bash
 npm install
