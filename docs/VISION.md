@@ -52,7 +52,7 @@ CoinGecko Pro (core)  +  DeFiLlama  +  Tokens.xyz  +  Helius
   4. **Ep 04 · 2024–25 — *The Top*** *(Live)* — Peak crowd load and on-ramp pressure.
   5. **Ep 05 · 2025 — *Wall Street Moves In*** *(Live)* — TradFi treasuries, ETFs, and tokenized stocks.
   6. **Ep 06 · 2026 — *Busiest Ever*** *(Live)* — Record non-vote traffic, the 29% near miss, and Alpenglow.
-  7. **Ep 07 · Today — *Still Open*** *(In production)* — Live-data finale on mainnet's "beta" sign.
+  7. **Ep 07 · Today — *Still Open*** *(Live)* — Live-data finale on mainnet's "beta" sign.
 
 ## 3. Principles
 

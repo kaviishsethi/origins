@@ -14,14 +14,6 @@ Built for the Analytics, Data & Media track of
 
 1. Open [**/wrapped**](https://origins-production-8c9b9cb3.up.railway.app/wrapped), rip the **Solana 2026** pack, then paste any Solana address (or connect Phantom, Solflare or Backpack read-only) to unbox that wallet's own deck.
 2. Open [**/stories**](https://origins-production-8c9b9cb3.up.railway.app/stories), play an episode, and press **Inspect data** to see the exact endpoints, claim checks and raw JSON behind every line.
-3. Drop the live [launchpad survival embed](https://origins-production-8c9b9cb3.up.railway.app/embed/extinction-lab) into any page, or download [`survival.csv`](https://origins-production-8c9b9cb3.up.railway.app/api/survival.csv).
-
-## What the live data shows
-
-Snapshot from [`/api/extinction-lab`](https://origins-production-8c9b9cb3.up.railway.app/api/extinction-lab) on December 15, 2026. The live endpoint recomputes these numbers.
-
-- **Pump.fun and PumpSwap took 75% of the 30-day fees on 31% of the volume** across the five venues Origins tracks: Pump.fun, PumpSwap, Raydium, Meteora and Orca ($78M of fees, from DeFiLlama).
-- **Few new pools last a month.** Of pools launched 31–45 days earlier, sampled by creation time from CoinGecko's megafilter, PumpSwap kept 5% and Raydium 6.7% still trading $1,000+ a day at day 30. Pump.fun bonding curves show 0%, but a curve stops trading once its token graduates to PumpSwap, so that figure measures the curve, not the token. Megafilter can drop dead pools as they age, so these rates may run high.
 
 <table>
   <tr>
@@ -66,14 +58,14 @@ Opens directly in the 4K Screening Observatory on one shared 60fps procedural HT
 4. **Ep 04 · 2024–25 — *The Top*** *(Live)* — Solana's biggest crowd yet came all at once. The on-ramps buckled, but the road itself never stopped.
 5. **Ep 05 · 2025 — *Wall Street Moves In*** *(Live)* — Solana was built to outcompete Wall Street, and in 2025 Wall Street moved in anyway.
 6. **Ep 06 · 2026 — *Busiest Ever*** *(Live)* — In 2026 Solana's road carried more than it ever had, and at its busiest, it held.
-7. **Ep 07 · Today — *Still Open*** *(In production)* — The finale, on live data: did the little "beta" sign ever come down?
+7. **Ep 07 · Today — *Still Open*** *(Live)* — The finale, on live data: did the little "beta" sign ever come down?
 
 ## Data sources, methodology & verification
 
 Two rules hold everywhere: **real data only** (zero invented numbers) and **code reproduces the media** (every card, chart, film frame, caption, and CSV is computed deterministically from live API responses).
 
 - **Claim-checked films:** Each Solana Stories episode verifies every spoken claim against its live `/api/stories/solana` snapshot in `story.ts` before rendering — if live data contradicts a line, the episode refuses to air stale claims instead of silently printing wrong numbers.
-- **Unbiased cohort sampling & rules:** Launchpad survival cohorts are sampled by creation time (never by volume) with 95% Wilson intervals (`$10k+` liquidity and `$1k+` 24 h volume alive-today rule); wallet decks strip inbound dust spam, reconcile routed multi-hop swaps once, and verify matched-quantity PnL.
+- **Cohort sampling & rules:** Launchpad survival cohorts (the benchmark behind Wrapped's survival stats) are sampled by creation time (never by volume) with 95% Wilson intervals (`$10k+` liquidity and `$1k+` 24 h volume alive-today rule); wallet decks strip inbound dust spam, reconcile routed multi-hop swaps once, and verify matched-quantity PnL.
 - **Automated test suite:** `npm test -w server` runs **170+ offline deterministic unit tests** covering era detection, fossil rules, Wilson bounds, RWA registry merging, wallet trade/PnL accounting, and Wrapped deck uniqueness invariants.
 
 ## Open data, embeds, and exports
@@ -99,7 +91,7 @@ Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`]
 | `/coins/markets`, `/coins/list?include_platform=true`, `/coins/{id}/market_chart` | Ecosystem tokens, SPL mint mapping, xStocks hourly 7-day charts |
 | `/coins/categories`, `/companies/public_treasury/solana` | Sector market caps, public SOL treasuries, regulatory stablecoin slices |
 | `/rwas/gold/market_chart`, `/rwas/{id}/market_chart`, `/rwas/issuers/list` | Tokenized gold strata, spot reference spread, tracked RWA issuers |
-| `/onchain/pools/megafilter`, `/onchain/networks/solana/pools/{address}/ohlcv/day` | Unbiased launchpad cohorts sampled by creation time, Day 1/7/30/Today survival, alive & fossil pool receipts |
+| `/onchain/pools/megafilter`, `/onchain/networks/solana/pools/{address}/ohlcv/day` | Launchpad cohorts sampled by creation time, Day 1/7/30/Today survival, alive & fossil pool receipts |
 | `/onchain/networks/solana/dexes/{dex}/pools`, `/new_pools` | Live 24 h pool activity, buy/sell splits, and launch velocity |
 | `/onchain/networks/solana/tokens/{mint}/info`, `/tokens/{mint}/pools`, `/tokens/multi/…`, `/pools/multi/…` | Solana RWA holders/pools, wallet token metadata, and pool launch timestamps |
 | `/onchain/networks/solana/wallets/{address}/trades`, `/transfers` | Wallet hatch date, rolling 12-month activity, first swap, and hold times |
@@ -107,7 +99,7 @@ Every CoinGecko call goes through one server module ([`server/src/coingecko.ts`]
 
 ## How Solana is used
 
-- **Solana onchain analytics** via CoinGecko's Solana onchain endpoints (`network=solana`): unbiased launchpad cohorts across Solana venues, pool OHLCV, Solana RWA token pools and holders, and wallet trades, transfers, PnL, and balances.
+- **Solana onchain analytics** via CoinGecko's Solana onchain endpoints (`network=solana`): launchpad cohorts across Solana venues, pool OHLCV, Solana RWA token pools and holders, and wallet trades, transfers, PnL, and balances.
 - **Solana mainnet RPC** via Helius `getTransactionsForAddress` ([`server/src/helius.ts`](server/src/helius.ts)): a wallet's first successful transaction and wallet-side swaps, including its associated token accounts.
 - **Read-only Solana wallet connect** via injected Phantom, Solflare, and Backpack providers, or paste any base58 Solana address (never asks to sign).
 
